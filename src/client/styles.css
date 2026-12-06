@@ -52,7 +52,7 @@ button:disabled {
 /* The tablet surface uses unclassed buttons that lean on this default chrome.
    The dashboard/overlay set their own button styles, so keep the visuals scoped here. */
 .tablet-shell button {
-  min-height: 56px;
+  min-height: 48px;
   border: 1px solid var(--border-2);
   border-radius: var(--radius-2);
   background: rgba(255, 255, 255, 0.03);
@@ -686,8 +686,16 @@ nav {
 
 /* ── Tablet ─────────────────────────────────────────────── */
 
+/* panel.css locks html/body to the viewport with overflow hidden (the dashboard is a
+   fixed frame of its own scrolling panels), so the tablet page must be its own
+   scroll container or anything below the fold is unreachable. */
 .tablet-shell {
-  padding: 16px;
+  height: 100%;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  padding: 12px;
   background:
     radial-gradient(1200px 600px at 80% -10%, rgba(61, 43, 107, 0.12), transparent 60%),
     var(--bg-1);
@@ -696,7 +704,7 @@ nav {
 }
 
 .tablet-shell > header {
-  margin-bottom: 20px;
+  margin-bottom: 12px;
 }
 
 .tablet-shell .eyebrow {
@@ -710,7 +718,7 @@ nav {
 
 .tablet-shell h1 {
   font-family: var(--font-display);
-  font-size: 34px;
+  font-size: 24px;
   font-weight: 500;
   letter-spacing: 0.01em;
   color: var(--ivory-50);
@@ -743,14 +751,14 @@ nav {
 .tablet-control-grid {
   display: grid;
   grid-template-columns: minmax(0, 1.4fr) minmax(320px, 0.8fr);
-  gap: 16px;
+  gap: 12px;
   align-items: start;
 }
 
 .tablet-column {
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: 12px;
   min-width: 0;
 }
 
@@ -759,7 +767,7 @@ nav {
   border: 1px solid var(--border-1);
   border-radius: var(--radius-2);
   background: var(--bg-2);
-  padding: 18px;
+  padding: 14px;
 }
 
 /* The chat reuses the dashboard's Chat component (panel.css classes), which expects
@@ -859,13 +867,13 @@ nav {
   align-items: center;
   justify-content: space-between;
   gap: 16px;
-  margin-bottom: 16px;
+  margin-bottom: 10px;
 }
 
 .tablet-panel-header h2 {
   margin: 0;
   font-family: var(--font-display);
-  font-size: 22px;
+  font-size: 18px;
   font-weight: 500;
 }
 
@@ -988,26 +996,26 @@ nav {
 
 .tablet-button-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
-  gap: 10px;
+  grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
+  gap: 8px;
 }
 
 .tablet-button-grid button {
-  min-height: 60px;
-  padding: 10px 12px;
+  min-height: 48px;
+  padding: 6px 10px;
   overflow-wrap: anywhere;
 }
 
 /* Soundboard buttons stay a uniform width instead of stretching to fill: auto-fill
    keeps the empty tracks so a group of three reads at the same size as a group of a
-   dozen. The 165px floor lands on ~7-8 per row at Surface Pro width while keeping
+   dozen. The 140px floor fits more per row at Surface Pro width while keeping
    every button comfortably readable and touchable, and wraps down on smaller screens. */
 .media-panel .tablet-button-grid {
-  grid-template-columns: repeat(auto-fill, minmax(165px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
 }
 
 .media-group + .media-group {
-  margin-top: 16px;
+  margin-top: 12px;
 }
 
 .media-group-label {

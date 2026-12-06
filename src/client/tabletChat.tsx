@@ -126,7 +126,7 @@ export function TabletChatPanel() {
       </div>
       <div className="tablet-chat-body">
         {view === 'chat' ? (
-          <Chat ctx={ctx} canModerate />
+          <Chat ctx={ctx} canModerate revealOnTap />
         ) : (
           <ChattersPanel
             chatters={chatters}

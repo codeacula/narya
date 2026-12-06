@@ -23,6 +23,7 @@ import {
   runPrerollAds,
   updateViewerProfile,
   runGoLive,
+  runEndStream,
   switchObsScene,
   reconnectEventSub,
 } from '../services/dashboard';
@@ -158,6 +159,7 @@ export function DashboardPage({ initialPage = 'dashboard' }: { initialPage?: Das
   const streamInfoLoadSeq = React.useRef(0);
   const [prerollBusy, setPrerollBusy] = useState(false);
   const [goLiveBusy, setGoLiveBusy] = useState(false);
+  const [endStreamBusy, setEndStreamBusy] = useState(false);
   const [actionMessage, setActionMessage] = useState<string | null>(null);
   const [obsStatus, setObsStatus] = useState<ObsStatus>(EMPTY_OBS_STATUS);
   const [sceneSwitching, setSceneSwitching] = useState(false);
@@ -458,6 +460,20 @@ export function DashboardPage({ initialPage = 'dashboard' }: { initialPage?: Das
         setActionMessage(errorMessage(error, 'Go Live failed'));
       })
       .finally(() => setGoLiveBusy(false));
+  }, [refreshDashboardStatus]);
+
+  const handleEndStream = React.useCallback(() => {
+    setEndStreamBusy(true);
+    setActionMessage(null);
+    void runEndStream()
+      .then(() => {
+        setActionMessage('OBS stream stopped');
+        refreshDashboardStatus();
+      })
+      .catch(error => {
+        setActionMessage(errorMessage(error, 'End stream failed'));
+      })
+      .finally(() => setEndStreamBusy(false));
   }, [refreshDashboardStatus]);
 
   // A refusal used to reach only the console: the button simply did nothing. It is
@@ -791,9 +807,11 @@ export function DashboardPage({ initialPage = 'dashboard' }: { initialPage?: Das
         clock24={false}
         starfield={true}
         onGoLive={handleGoLive}
+        onEndStream={handleEndStream}
         onRunPreroll={handleRunPreroll}
         onOpenStreamInfo={handleOpenStreamInfo}
         goLiveBusy={goLiveBusy}
+        endStreamBusy={endStreamBusy}
         prerollBusy={prerollBusy}
         actionMessage={actionMessage}
         twitchMissingScopes={status.twitchMissingScopes}

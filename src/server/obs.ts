@@ -241,6 +241,17 @@ export async function startObsStream(): Promise<ObsStatus> {
   return getObsStatus();
 }
 
+/** Stops OBS streaming. Idempotent: a stream that is already off is left alone. */
+export async function stopObsStream(): Promise<ObsStatus> {
+  await ensureObs();
+  const streamStatus = await obs.call('GetStreamStatus') as { outputActive?: boolean };
+  if (streamStatus.outputActive) {
+    await obs.call('StopStream');
+  }
+  await refreshObsStatus();
+  return getObsStatus();
+}
+
 export async function getObsDashboardStats() {
   type ObsStreamStatus = {
     outputActive?: boolean;

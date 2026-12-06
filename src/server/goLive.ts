@@ -3,7 +3,7 @@ import type { DiscordAnnounceFailedPayload, GoLiveResult, GoLiveSettings, GoLive
 import { db } from './db';
 import { clearDiscordStatusCache, sendDiscordMessage } from './discord';
 import { handle, HttpRouteError } from './http';
-import { getObsStatus, startObsStream, switchObsScene } from './obs';
+import { getObsStatus, startObsStream, stopObsStream, switchObsScene } from './obs';
 import { broadcast } from './realtime';
 import type { RuntimeState } from './runtime';
 import {
@@ -270,6 +270,22 @@ export async function runGoLive(): Promise<GoLiveResult> {
   }
 }
 
+/**
+ * Ends the stream by stopping OBS output. It shares Go Live's guard so a start and a
+ * stop can never race each other. The scene is left as it is: the Ending scene, if
+ * one is used, is something the operator switches to before ending.
+ */
+export async function runEndStream(): Promise<GoLiveResult> {
+  if (goLiveRunning) throw new HttpRouteError(409, 'Go Live is already running.');
+  goLiveRunning = true;
+  try {
+    const obsStatus = await runGoLiveStep<ObsStatus>('OBS stream stop', () => stopObsStream());
+    return { ok: true, obsStatus };
+  } finally {
+    goLiveRunning = false;
+  }
+}
+
 const clearDiscordGoLiveSettingsRow = db.prepare(`
   update go_live_settings
   set discord_guild_id = '', discord_guild_name = '', discord_channel_id = '', discord_channel_name = '',
@@ -298,5 +314,9 @@ export function registerGoLiveRoutes(app: express.Express) {
 
   app.post('/api/go-live', handle(async (_request, response) => {
     response.json(await runGoLive());
+  }));
+
+  app.post('/api/go-live/end', handle(async (_request, response) => {
+    response.json(await runEndStream());
   }));
 }
