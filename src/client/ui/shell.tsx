@@ -130,13 +130,17 @@ function Gauge({
     </div>
   );
 }
+const END_STREAM_ARM_MS = 4000;
+
 export function StatBar({
   clock24,
   starfield,
   onGoLive,
+  onEndStream,
   onRunPreroll,
   onOpenStreamInfo,
   goLiveBusy,
+  endStreamBusy,
   prerollBusy,
   actionMessage,
   twitchMissingScopes,
@@ -166,9 +170,11 @@ export function StatBar({
   clock24: boolean;
   starfield: boolean;
   onGoLive: () => void;
+  onEndStream: () => void;
   onRunPreroll: () => void;
   onOpenStreamInfo: () => void;
   goLiveBusy: boolean;
+  endStreamBusy: boolean;
   prerollBusy: boolean;
   actionMessage: string | null;
   twitchMissingScopes: string[];
@@ -202,6 +208,18 @@ export function StatBar({
   const [currentTime, setCurrentTime] = useState('');
   const [displaySeconds, setDisplaySeconds] = useState(uptimeSeconds ?? 0);
   const [adCountdown, setAdCountdown] = useState<{ seconds: number; mode: 'active' | 'next' | 'preroll' } | null>(null);
+  // Ending a stream is the one stat-bar action that cannot be undone, so it takes two
+  // presses. The arm lapses on its own, so a stray press is never left waiting.
+  const [endArmed, setEndArmed] = useState(false);
+  useEffect(() => {
+    if (!endArmed) return;
+    const timer = setTimeout(() => setEndArmed(false), END_STREAM_ARM_MS);
+    return () => clearTimeout(timer);
+  }, [endArmed]);
+  // Going offline (or OBS dropping) disarms, so the button never comes back armed.
+  useEffect(() => {
+    if (streamActive !== true) setEndArmed(false);
+  }, [streamActive]);
 
   useEffect(() => {
     const update = () => {
@@ -372,16 +390,34 @@ export function StatBar({
       </Gauge>
       <Gauge label="Actions">
         <div className="stat-actions">
-          <button
-            className="stat-action gold"
-            type="button"
-            title={obsConnected ? 'Switch to the starting scene and start OBS streaming' : 'OBS must be connected'}
-            disabled={!obsConnected || goLiveBusy}
-            onClick={onGoLive}
-          >
-            <Icon name="play" size={13} />
-            <span>{goLiveBusy ? 'Starting' : 'Go Live'}</span>
-          </button>
+          {/* One button for both ends of the stream: OBS output decides which. */}
+          {streamActive === true ? (
+            <button
+              className={'stat-action danger' + (endArmed ? ' armed' : '')}
+              type="button"
+              title={!obsConnected ? 'OBS must be connected' : endArmed ? 'Press again to stop OBS streaming' : 'Stop OBS streaming (press twice)'}
+              disabled={!obsConnected || endStreamBusy}
+              onClick={() => {
+                if (!endArmed) { setEndArmed(true); return; }
+                setEndArmed(false);
+                onEndStream();
+              }}
+            >
+              <Icon name="stop" size={13} />
+              <span>{endStreamBusy ? 'Ending' : endArmed ? 'Confirm end' : 'End Stream'}</span>
+            </button>
+          ) : (
+            <button
+              className="stat-action gold"
+              type="button"
+              title={obsConnected ? 'Switch to the starting scene and start OBS streaming' : 'OBS must be connected'}
+              disabled={!obsConnected || goLiveBusy}
+              onClick={onGoLive}
+            >
+              <Icon name="play" size={13} />
+              <span>{goLiveBusy ? 'Starting' : 'Go Live'}</span>
+            </button>
+          )}
           <button
             className="stat-action"
             type="button"

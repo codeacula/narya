@@ -221,6 +221,23 @@ html, body { margin: 0; height: 100%; overflow: hidden; }
 .stat-action.gold:hover:not(:disabled) {
   background: rgba(var(--gold-rgb), 0.2);
 }
+/* End Stream: danger tones, solid once armed so the second press reads as a "sure?". */
+.stat-action.danger {
+  color: var(--danger-fg);
+  border-color: var(--danger-border);
+  background: rgba(224, 122, 107, 0.08);
+}
+.stat-action.danger:hover:not(:disabled) {
+  color: var(--danger-fg);
+  border-color: var(--danger-base);
+  background: rgba(224, 122, 107, 0.16);
+}
+.stat-action.danger.armed,
+.stat-action.danger.armed:hover:not(:disabled) {
+  color: var(--navy-950);
+  border-color: var(--danger-base);
+  background: var(--danger-base);
+}
 .stat-action:disabled {
   cursor: not-allowed;
   opacity: 0.45;
@@ -501,9 +518,20 @@ button.msg-user:focus-visible { outline: 1px solid var(--gold-400); outline-offs
    (minmax(320px, 0.8fr)), so it would occlude message text on every row. */
 .tablet-shell .msg-mod {
   position: static;
-  display: flex; gap: 12px;
-  margin-top: 7px;
+  display: none; gap: 12px;
+  margin-top: 6px;
   opacity: 1; pointer-events: auto;
+}
+/* Tap-to-reveal: a row shows its actions only once tapped (Chat's revealOnTap), so
+   the list reads as one line per message. An armed ban, or keyboard focus inside the
+   row, keeps them showing whatever the selection. */
+.tablet-shell .msg--selected .msg-mod,
+.tablet-shell .msg:has(.msg-mod-btn.armed) .msg-mod,
+.tablet-shell .msg:has(:focus-visible) .msg-mod { display: flex; }
+.tablet-shell .msg--selectable { cursor: pointer; }
+.tablet-shell .msg--selected {
+  background: rgba(var(--gold-rgb), 0.06);
+  box-shadow: inset 2px 0 0 var(--gold-500);
 }
 /* 44px is the touch-target floor: these sit in a list that scrolls under the
    operator's thumb, so a near miss lands on the neighbouring button. */

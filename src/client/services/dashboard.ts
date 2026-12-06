@@ -391,6 +391,10 @@ export async function runGoLive(): Promise<GoLiveResult> {
   return sendJson<GoLiveResult>('/api/go-live', 'POST');
 }
 
+export async function runEndStream(): Promise<GoLiveResult> {
+  return sendJson<GoLiveResult>('/api/go-live/end', 'POST');
+}
+
 export async function getLlmSettings(): Promise<LlmSettings> {
   return fetchJson<LlmSettings>('/api/llm/settings');
 }

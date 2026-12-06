@@ -137,6 +137,8 @@ export function ChatMessageRow({
   emoteMap = {},
   channel = '',
   moderation,
+  selected = false,
+  onSelect,
 }: {
   m: ChatEntry;
   viewer?: Viewer;
@@ -146,6 +148,10 @@ export function ChatMessageRow({
   /** Operator's login, so rows that ping them stand out. Empty disables the check. */
   channel?: string;
   moderation?: ChatRowModeration;
+  /** Tap-to-reveal (tablet): this row's actions are showing. */
+  selected?: boolean;
+  /** Tap-to-reveal (tablet): a tap on the row itself, not on one of its buttons. */
+  onSelect?: (messageId: string) => void;
 }) {
   const color = viewer?.color ?? 'var(--silver-300)';
   const display = viewer?.display ?? m.user;
@@ -184,10 +190,17 @@ export function ChatMessageRow({
   // A row that was just timed out or banned is going to be removed from the overlay;
   // pinning it would only fail (or be cleared again), so it gets no pin either.
   const showActions = moderation && !status && !deleted && (moderatable || moderation.onPin);
+  // Only a row with actions to show is selectable; a tap on a button is that button's.
+  const selectable = Boolean(onSelect && showActions);
   return (
     <div
       className={'msg' + hlClass + (fromThisStream ? '' : ' msg--past') + (isMention ? ' msg--mention' : '')
-        + (status || deleted ? ' msg--moderated' : '') + (deleted ? ' msg--deleted' : '')}
+        + (status || deleted ? ' msg--moderated' : '') + (deleted ? ' msg--deleted' : '')
+        + (selectable ? ' msg--selectable' : '') + (selectable && selected ? ' msg--selected' : '')}
+      onClick={selectable ? event => {
+        if ((event.target as HTMLElement).closest('button, a')) return;
+        onSelect?.(m.id);
+      } : undefined}
     >
       <span className="msg-time">{m.time}</span>
       {deleted && <span className="msg-mod-status removed" title={m.deletedReason || 'removed'}>{m.deletedReason || 'removed'}</span>}
@@ -212,7 +225,15 @@ export function ChatMessageRow({
 // row actions are hover-revealed on the dashboard and always visible + finger-sized
 // on the tablet, because a touch surface has no hover and the first tap would
 // otherwise both reveal and press — see the `.tablet-shell` overrides in panel.css.
-export function Chat({ ctx, canModerate = false }: { ctx: PanelCtx; canModerate?: boolean }) {
+//
+// `revealOnTap` (tablet) hides the row actions until the operator taps a message, so
+// every row is one line instead of carrying a full row of finger-sized buttons. The
+// reveal tap lands on the message, never on a button, so it cannot also press one.
+export function Chat({ ctx, canModerate = false, revealOnTap = false }: { ctx: PanelCtx; canModerate?: boolean; revealOnTap?: boolean }) {
+  const [selectedId, setSelectedId] = React.useState<string | null>(null);
+  const toggleSelected = React.useCallback((messageId: string) => {
+    setSelectedId(current => (current === messageId ? null : messageId));
+  }, []);
   const listRef = React.useRef<HTMLDivElement>(null);
   const atBottomRef = React.useRef(true);
   const lastIdRef = React.useRef(ctx.chat[ctx.chat.length - 1]?.id ?? '');
@@ -451,6 +472,8 @@ export function Chat({ ctx, canModerate = false }: { ctx: PanelCtx; canModerate?
                   onBan: onRowBan,
                   onPin: onRowPin,
                 } : undefined}
+                selected={revealOnTap && selectedId === m.id}
+                onSelect={revealOnTap && canModerate ? toggleSelected : undefined}
               />
             </React.Fragment>
           );
