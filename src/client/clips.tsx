@@ -29,6 +29,11 @@ type ClipFrameStyle = React.CSSProperties & {
   '--clip-width-from-height': string;
 };
 
+/** True once playback has reached the item's play limit. No limit never stops. */
+export function passedPlayLimit(currentTimeSeconds: number, limitMs: number | undefined): boolean {
+  return Boolean(limitMs) && currentTimeSeconds * 1000 >= (limitMs as number);
+}
+
 /** Append unless the id is already queued — a replayed socket event must not double-play. */
 export function enqueue(queue: MediaPlayback[], item: MediaPlayback): MediaPlayback[] {
   // The viewer already spent their points and EventSub recorded the redeem, so
@@ -112,6 +117,17 @@ export function ClipStage({ item, onFinished }: { item: MediaPlayback | null; on
   if (!item) return null;
 
   const finish = () => { onFinished(item.id); };
+  // The asset's play limit: stop and hand the lane to the next item once playback
+  // passes it. timeupdate fires a few times a second, so the cut lands within ~250 ms.
+  const limitMs = item.maxDurationMs;
+  const enforceLimit = limitMs
+    ? (event: React.SyntheticEvent<HTMLMediaElement>) => {
+      const element = event.currentTarget;
+      if (!passedPlayLimit(element.currentTime, limitMs)) return;
+      element.pause();
+      finish();
+    }
+    : undefined;
 
   if (item.kind === 'audio') {
     return (
@@ -119,6 +135,7 @@ export function ClipStage({ item, onFinished }: { item: MediaPlayback | null; on
         key={item.id}
         ref={el => { mediaRef.current = el; }}
         src={item.src}
+        onTimeUpdate={enforceLimit}
         onEnded={finish}
         onError={finish}
       />
@@ -150,6 +167,7 @@ export function ClipStage({ item, onFinished }: { item: MediaPlayback | null; on
             aspectRatio: videoAspectRatio(event.currentTarget.videoWidth, event.currentTarget.videoHeight),
           });
         }}
+        onTimeUpdate={enforceLimit}
         onEnded={finish}
         onError={finish}
       />

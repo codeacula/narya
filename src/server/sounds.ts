@@ -2,6 +2,7 @@ import type { SoundButton, SoundButtonUpdate, SoundPlayback } from '../shared/ap
 import { appConfig } from './appConfig';
 import { db } from './db';
 import { findMediaFile } from './media';
+import { playLimitForSrc } from './mediaAssets';
 import { HttpRouteError } from './http';
 import { createLabeledButtonRepo } from './labeledButtons';
 import { broadcast } from './realtime';
@@ -70,10 +71,12 @@ function normalizeSoundButtonBody(body: unknown): SoundButtonUpdate {
 }
 
 function playSound(src: string, volume = appConfig.soundVolume): SoundPlayback {
-  const payload = {
+  const maxDurationMs = playLimitForSrc(src);
+  const payload: SoundPlayback = {
     id: crypto.randomUUID(),
     src,
     volume,
+    ...(maxDurationMs ? { maxDurationMs } : {}),
   };
   broadcast('sound:play', payload);
   return payload;

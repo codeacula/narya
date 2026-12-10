@@ -44,6 +44,7 @@ function asset(overrides: Partial<MediaAsset> = {}): MediaAsset {
     sourceType: 'local',
     src: '/sounds/airhorn.mp3',
     volume: 0.8,
+    maxDurationMs: null,
     enabled: true,
     available: true,
     createdAt: '2026-01-01T00:00:00.000Z',
@@ -221,6 +222,22 @@ describe('play_media', () => {
     await run(h);
 
     expect(h.calls.played).toEqual([{ kind: 'audio', src: '/sounds/a.mp3', volume: 0.8 }]);
+  });
+
+  test("passes the asset's play limit along, and leaves it off when there is none", async () => {
+    const assets: Record<string, MediaAsset> = {
+      long: asset({ id: 'long', src: '/clips/long.mp4', kind: 'video', maxDurationMs: 8000 }),
+      short: asset({ id: 'short', src: '/sounds/short.mp3' }),
+    };
+    const h = harness(action([mediaStep(['long'], 'first'), mediaStep(['short'], 'first')]), {
+      resolveMedia: (id) => assets[id] ?? null,
+    });
+    await run(h);
+
+    expect(h.calls.played).toEqual([
+      { kind: 'video', src: '/clips/long.mp4', volume: 0.8, maxDurationMs: 8000 },
+      { kind: 'audio', src: '/sounds/short.mp3', volume: 0.8 },
+    ]);
   });
 
   test("selection 'random' picks via the injected chooser", async () => {

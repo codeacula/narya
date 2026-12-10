@@ -68,6 +68,7 @@ function asset(overrides: Partial<MediaAsset> = {}): MediaAsset {
     sourceType: 'local',
     src: '/sounds/horn.mp3',
     volume: 0.8,
+    maxDurationMs: null,
     enabled: true,
     available: true,
     createdAt: '2026-01-01T00:00:00.000Z',
