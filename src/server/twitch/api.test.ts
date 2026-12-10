@@ -11,6 +11,9 @@ import { resetCategoryModuleCoordinator } from '../categoryModules';
 import { recordTagHistory } from '../tags';
 import { REQUIRED_TWITCH_BOT_OAUTH_SCOPES, REQUIRED_TWITCH_OAUTH_SCOPES } from './auth';
 import {
+  CLEAR_TWITCH_CHAT_SCOPE,
+  clearTwitchChat,
+  REAUTHORIZE_TO_CLEAR_CHAT,
   fetchAuthenticatedTwitchUser,
   fetchBroadcasterId,
   fetchCurrentTwitchStream,
@@ -721,6 +724,52 @@ describe('sendTwitchWhisper', () => {
     expect(whisper.url.searchParams.get('from_user_id')).toBe('uid');
     expect(whisper.url.searchParams.get('to_user_id')).toBe('77');
     expect(whisper.body).toBe(JSON.stringify({ message: 'hi' }));
+  });
+});
+
+// --- clearTwitchChat ---------------------------------------------------------
+
+describe('clearTwitchChat', () => {
+  function seedMod(scopes: readonly string[]) {
+    seedUserToken(state, scopes);
+    state.broadcasterId = 'bid';
+    state.twitchSenderId = 'uid';
+    state.twitchSenderLogin = 'mod';
+  }
+
+  test('Narya asks for the scope it needs when Twitch is authorized', () => {
+    expect(REQUIRED_TWITCH_OAUTH_SCOPES).toContain(CLEAR_TWITCH_CHAT_SCOPE);
+  });
+
+  test('DELETEs /moderation/chat for the whole channel: no message_id', async () => {
+    seedMod([CLEAR_TWITCH_CHAT_SCOPE]);
+    installFetch(({ url }) => (url.pathname === '/helix/moderation/chat' ? new Response(null, { status: 204 }) : null));
+    await clearTwitchChat(state);
+    expect(fetchCalls).toHaveLength(1);
+    const call = fetchCalls[0]!;
+    expect(call.method).toBe('DELETE');
+    expect(call.url.searchParams.get('broadcaster_id')).toBe('bid');
+    expect(call.url.searchParams.get('moderator_id')).toBe('uid');
+    expect(call.url.searchParams.has('message_id')).toBe(false);
+  });
+
+  // A token granted before the scope was requested: say how to fix it, and never call Twitch.
+  test('a token without the scope is told to re-authorize, with no request made', async () => {
+    seedMod(['moderator:manage:banned_users']);
+    installFetch(() => null);
+    const err = await catchError(() => clearTwitchChat(state));
+    expect(err).toBeInstanceOf(HttpRouteError);
+    expect(err.message).toBe(REAUTHORIZE_TO_CLEAR_CHAT);
+    expect(fetchCalls).toHaveLength(0);
+  });
+
+  test('Twitch refusing on scope (stale cached scopes) gives the same re-authorize message', async () => {
+    seedMod([CLEAR_TWITCH_CHAT_SCOPE]);
+    installFetch(({ url }) => (url.pathname === '/helix/moderation/chat'
+      ? jsonResponse({ error: 'Unauthorized', status: 401, message: 'Missing scope: moderator:manage:chat_messages' }, 401)
+      : null));
+    const err = await catchError(() => clearTwitchChat(state));
+    expect(err?.message).toBe(REAUTHORIZE_TO_CLEAR_CHAT);
   });
 });
 

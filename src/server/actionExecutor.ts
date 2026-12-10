@@ -38,7 +38,7 @@ import { addQuote, recordQuoteShown, resolveQuote } from './quotes';
 import { playMedia } from './rewardMedia';
 import type { RuntimeState } from './runtime';
 import { speakText } from './tts';
-import { moderateTwitchUser, sendTwitchChatMessage, sendTwitchShoutout, sendTwitchWhisper } from './twitch/api';
+import { clearTwitchChat, moderateTwitchUser, sendTwitchChatMessage, sendTwitchShoutout, sendTwitchWhisper } from './twitch/api';
 import { clearPinnedCard as clearPinnedCardImpl, normalizeTopic, setPinnedTopic as setPinnedTopicImpl } from './pinnedCard';
 import { clearScreenChat as clearScreenChatImpl } from './screenChat';
 import { setWindDownActive } from './windDown';
@@ -99,6 +99,8 @@ export type ActionExecutorDeps = {
   clearPinnedCard?: () => void;
   /** Hides chat received before now from every overlay. Display-only; deletes nothing. */
   clearScreenChat?: () => void;
+  /** Clears Twitch chat for everyone. Throws (failing the step) without the scope. */
+  clearTwitchChat?: (state: RuntimeState) => Promise<unknown>;
   /**
    * Applies an adjust_counter step. Returns null when the counter is gone, which
    * the step reports as a skip.
@@ -173,6 +175,7 @@ export function createActionExecutor(deps: ActionExecutorDeps): ActionExecutor {
     setPinnedTopic = (text, sourceLogin, messageId) => { setPinnedTopicImpl(text, Date.now(), sourceLogin, messageId); },
     clearPinnedCard = clearPinnedCardImpl,
     clearScreenChat = () => { clearScreenChatImpl(); },
+    clearTwitchChat: clearChatOnTwitch = clearTwitchChat,
     adjustCounter = adjustCounterRow,
     resolveCounter = getCounterValue,
   } = deps;
@@ -385,6 +388,12 @@ export function createActionExecutor(deps: ActionExecutorDeps): ActionExecutor {
         // dashboard command bar shows for /clear.
         clearScreenChat();
         return { status: 'succeeded', detail: 'Cleared the on-screen chat.' };
+
+      case 'twitch_clear_chat':
+        // Clears it for every viewer. A token without moderator:manage:chat_messages
+        // throws "Re-authorize Twitch…", which runStep records as this step failing.
+        await clearChatOnTwitch(state);
+        return { status: 'succeeded', detail: 'Cleared Twitch chat for everyone.' };
 
       case 'adjust_counter': {
         const rendered = render(step.payload.amountTemplate).trim();

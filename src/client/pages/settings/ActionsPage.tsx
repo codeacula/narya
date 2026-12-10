@@ -482,6 +482,15 @@ function StepPayloadFields({
         </p>
       );
 
+    case 'twitch_clear_chat':
+      return (
+        <p className="action-hint">
+          Clears Twitch chat for every viewer, the same as typing /clear in Twitch chat. To
+          only hide chat on stream, use "Clear chat on screen" instead. Needs Twitch
+          re-authorized once (Settings → Connections) after this step was added.
+        </p>
+      );
+
     case 'adjust_counter': {
       const counterRef = counterReference(step.payload.counterId, counters.list, counters.load);
       return (

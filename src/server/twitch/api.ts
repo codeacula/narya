@@ -402,6 +402,39 @@ export async function moderateTwitchUser(
   });
 }
 
+export const CLEAR_TWITCH_CHAT_SCOPE = 'moderator:manage:chat_messages';
+export const REAUTHORIZE_TO_CLEAR_CHAT = 'Re-authorize Twitch to allow clearing chat (Settings → Connections → Twitch).';
+
+/**
+ * Clears Twitch chat for EVERYONE (Helix DELETE /moderation/chat with no message_id).
+ * This is the destructive one, unlike the clear_overlay_chat step that only hides chat on
+ * stream. Twitch then sends its own clear notice, which chat.ts's handleChatClear turns
+ * into the usual soft-delete of every stored row.
+ *
+ * A token granted before Narya asked for moderator:manage:chat_messages cannot do this.
+ * That is checked up front (no request is made) and again on Twitch's answer, in case
+ * the cached scope list is stale; both say how to fix it.
+ */
+export async function clearTwitchChat(state: RuntimeState): Promise<void> {
+  if (getMissingTwitchScopes(state, [CLEAR_TWITCH_CHAT_SCOPE]).length > 0) {
+    throw new HttpRouteError(403, REAUTHORIZE_TO_CLEAR_CHAT);
+  }
+  const credentials = await getTwitchActionCredentials(state, [CLEAR_TWITCH_CHAT_SCOPE]);
+  const moderatorId = await getAuthenticatedActionUserId(state, credentials);
+  const params = new URLSearchParams({
+    broadcaster_id: credentials.broadcasterId,
+    moderator_id: moderatorId,
+  });
+
+  const res = await twitchFetch(`https://api.twitch.tv/helix/moderation/chat?${params.toString()}`, {
+    credentials,
+    method: 'DELETE',
+    errorMessage: 'Twitch clear chat failed.',
+    allowStatuses: [401, 403],
+  });
+  if (res.status === 401 || res.status === 403) throw new HttpRouteError(403, REAUTHORIZE_TO_CLEAR_CHAT);
+}
+
 export type AutomodResolveResult = { outcome: 'ok' | 'gone'; moderatorLogin: string };
 
 export async function resolveAutomodMessage(

@@ -55,6 +55,7 @@ const STEP_TYPES = new Set<ActionStepType>([
   'set_pinned_topic',
   'clear_pinned_card',
   'clear_overlay_chat',
+  'twitch_clear_chat',
   'adjust_counter',
   'quote_add',
   'quote_show',
@@ -338,6 +339,7 @@ function normalizeStepPayload(type: ActionStepType, payload: unknown): ActionSte
 
     case 'clear_pinned_card':
     case 'clear_overlay_chat':
+    case 'twitch_clear_chat':
       return {};
 
     case 'adjust_counter': {

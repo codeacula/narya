@@ -754,6 +754,37 @@ describe('clear_overlay_chat', () => {
   });
 });
 
+describe('twitch_clear_chat', () => {
+  test('clears Twitch chat once and reports it', async () => {
+    let cleared = 0;
+    const h = harness(action([step({ type: 'twitch_clear_chat', payload: {} } as never)]), {
+      clearTwitchChat: async () => { cleared += 1; },
+    });
+    const result = await run(h);
+    expect(result.status).toBe('succeeded');
+    expect(result.steps[0]).toMatchObject({ detail: 'Cleared Twitch chat for everyone.' });
+    expect(cleared).toBe(1);
+  });
+
+  // Missing scope must fail the step with the fix in the message, never crash the run
+  // or take the Action's other steps down with it.
+  test('a missing scope fails only this step, saying to re-authorize', async () => {
+    const h = harness(action([
+      step({ id: 'clear', type: 'twitch_clear_chat', payload: {} } as never),
+      step({ id: 'text', type: 'show_text', payload: { template: 'Fresh start', durationMs: 1000, style: 'banner' } } as never),
+    ]), {
+      clearTwitchChat: async () => { throw new HttpRouteError(403, 'Re-authorize Twitch to allow clearing chat (Settings → Connections → Twitch).'); },
+    });
+    const result = await run(h);
+    expect(result.status).toBe('partial');
+    expect(result.steps.find(s => s.stepId === 'clear')).toMatchObject({
+      status: 'failed',
+      detail: 'Re-authorize Twitch to allow clearing chat (Settings → Connections → Twitch).',
+    });
+    expect(result.steps.find(s => s.stepId === 'text')?.status).toBe('succeeded');
+  });
+});
+
 // --- adjust_counter -----------------------------------------------------------
 
 /**

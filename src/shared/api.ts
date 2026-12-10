@@ -1014,6 +1014,7 @@ export type ActionStepType =
   | 'set_pinned_topic'
   | 'clear_pinned_card'
   | 'clear_overlay_chat'
+  | 'twitch_clear_chat'
   | 'adjust_counter'
   | 'quote_add'
   | 'quote_show';
@@ -1109,6 +1110,13 @@ export type ClearPinnedCardPayload = Record<string, never>;
 export type ClearOverlayChatPayload = Record<string, never>;
 
 /**
+ * Clears Twitch chat FOR EVERYONE (Helix DELETE /moderation/chat), the same as typing
+ * /clear in Twitch chat. Needs the moderator:manage:chat_messages scope; a token without
+ * it fails the step with a "re-authorize" message. Nothing to configure.
+ */
+export type TwitchClearChatPayload = Record<string, never>;
+
+/**
  * `add` moves the counter by `amountTemplate`; `set` assigns it. There is no
  * separate `reset` mode because resetting is `set` with `0` — one mode fewer to
  * validate, render, and explain.
@@ -1175,6 +1183,7 @@ export type ActionStep =
   | { id: string; position: number; enabled: boolean; delayMs: number; type: 'set_pinned_topic'; payload: SetPinnedTopicPayload }
   | { id: string; position: number; enabled: boolean; delayMs: number; type: 'clear_pinned_card'; payload: ClearPinnedCardPayload }
   | { id: string; position: number; enabled: boolean; delayMs: number; type: 'clear_overlay_chat'; payload: ClearOverlayChatPayload }
+  | { id: string; position: number; enabled: boolean; delayMs: number; type: 'twitch_clear_chat'; payload: TwitchClearChatPayload }
   | { id: string; position: number; enabled: boolean; delayMs: number; type: 'adjust_counter'; payload: AdjustCounterPayload }
   | { id: string; position: number; enabled: boolean; delayMs: number; type: 'quote_add'; payload: QuoteAddPayload }
   | { id: string; position: number; enabled: boolean; delayMs: number; type: 'quote_show'; payload: QuoteShowPayload };

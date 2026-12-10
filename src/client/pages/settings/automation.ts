@@ -65,6 +65,7 @@ export const STEP_TYPES: ActionStepType[] = [
   'set_pinned_topic',
   'clear_pinned_card',
   'clear_overlay_chat',
+  'twitch_clear_chat',
   'adjust_counter',
   'quote_add',
   'quote_show',
@@ -86,6 +87,7 @@ export const STEP_TYPE_LABELS: Record<ActionStepType, string> = {
   set_pinned_topic: 'Pin a topic',
   clear_pinned_card: 'Clear the pinned card',
   clear_overlay_chat: 'Clear chat on screen',
+  twitch_clear_chat: 'Clear Twitch chat (everyone)',
   adjust_counter: 'Adjust counter',
   quote_add: 'Save a quote',
   quote_show: 'Announce a quote',
@@ -513,6 +515,7 @@ export function newStep(type: ActionStepType): ActionStepInput {
       return { type, enabled: true, delayMs: 0, payload: { template: '' } };
     case 'clear_pinned_card':
     case 'clear_overlay_chat':
+    case 'twitch_clear_chat':
       return { type, enabled: true, delayMs: 0, payload: {} };
     // Defaults to the common case: bump the chosen counter by one.
     case 'adjust_counter':
@@ -628,6 +631,8 @@ export function describeStep(step: ActionStepInput, assets: MediaAsset[] = [], c
       return 'clear the pinned card';
     case 'clear_overlay_chat':
       return 'hide chat on the overlays';
+    case 'twitch_clear_chat':
+      return 'clear Twitch chat for everyone';
     case 'adjust_counter': {
       const counter = counters.find(entry => entry.id === step.payload.counterId);
       const name = counter?.label ?? 'unknown counter';
@@ -853,6 +858,7 @@ export function validateStep(step: ActionStepInput, index: number): string | nul
     case 'set_wind_down':
     case 'clear_pinned_card':
     case 'clear_overlay_chat':
+    case 'twitch_clear_chat':
       return null;
     case 'set_pinned_topic':
       return templateMissing(step.payload.template) ? `${where}: needs a topic.` : null;

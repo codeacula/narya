@@ -19,6 +19,9 @@ export const REQUIRED_TWITCH_OAUTH_SCOPES = [
   'moderator:manage:banned_users',
   'moderator:manage:automod',
   'moderator:manage:shoutouts',
+  // The twitch_clear_chat step. A token granted before this was added lacks it, and the
+  // step says to re-authorize rather than failing obscurely.
+  'moderator:manage:chat_messages',
   'channel:manage:vips',
   'channel:manage:moderators',
   'user:read:chat',
