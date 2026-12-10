@@ -15,6 +15,7 @@ import { ActionsSettingsPage } from './ActionsPage';
 import { AutomationSettingsPage } from './AutomationPage';
 import { ModulesSettingsPage } from './ModulesPage';
 import { CountersPage } from './CountersPage';
+import { ChecklistsPage } from './ChecklistsPage';
 import { ViewerRewardsPage } from '../ViewerRewardsPage';
 import { StreamCategoriesPage } from '../StreamCategoriesPage';
 import { QuotesPage } from './QuotesPage';
@@ -113,6 +114,8 @@ function SettingsBody({
       return <CountersPage />;
     case 'content':
       return <><SettingsHeader section="content" /><ContentSection /></>;
+    case 'checklists':
+      return <ChecklistsPage />;
     case 'speech':
       return <><SettingsHeader section="speech" /><TtsSection /></>;
     case 'ai':

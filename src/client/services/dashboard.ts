@@ -84,6 +84,9 @@ import type {
   HoldingScenesState,
   HoldingScenesText,
   PinnedCard,
+  ChecklistCreated,
+  ChecklistInput,
+  ChecklistsState,
   ScreenChatCleared,
   OverlayAdBreak,
   OverlayPlaceholders,
@@ -638,6 +641,66 @@ export async function saveNextStream(text: string): Promise<HoldingScenesState> 
 /** Replace the holding scenes' wording; an empty field means the scene's default. */
 export async function saveHoldingScenesText(text: HoldingScenesText): Promise<HoldingScenesState> {
   return sendJson<HoldingScenesState>('/api/holding-scenes/text', 'PUT', { text });
+}
+
+// Checklists. Every write answers with the whole operator state, which is also what the
+// `checklists:updated` event carries, so a caller can apply it directly.
+const checklistPath = (id: string) => `/api/checklists/${encodeURIComponent(id)}`;
+const checklistItemPath = (id: string, itemId: string) => `${checklistPath(id)}/items/${encodeURIComponent(itemId)}`;
+
+export async function getChecklists(): Promise<ChecklistsState> {
+  return fetchJson<ChecklistsState>('/api/checklists');
+}
+
+export async function createChecklist(input: ChecklistInput): Promise<ChecklistCreated> {
+  return sendJson<ChecklistCreated>('/api/checklists', 'POST', input);
+}
+
+/** Rename a list and replace its linked games. */
+export async function updateChecklist(id: string, input: ChecklistInput): Promise<ChecklistsState> {
+  return sendJson<ChecklistsState>(checklistPath(id), 'PUT', input);
+}
+
+export async function deleteChecklist(id: string): Promise<ChecklistsState> {
+  return sendJson<ChecklistsState>(checklistPath(id), 'DELETE');
+}
+
+export async function addChecklistItem(id: string, text: string): Promise<ChecklistsState> {
+  return sendJson<ChecklistsState>(`${checklistPath(id)}/items`, 'POST', { text });
+}
+
+export async function updateChecklistItem(
+  id: string,
+  itemId: string,
+  change: { text?: string; done?: boolean },
+): Promise<ChecklistsState> {
+  return sendJson<ChecklistsState>(checklistItemPath(id, itemId), 'PATCH', change);
+}
+
+export async function deleteChecklistItem(id: string, itemId: string): Promise<ChecklistsState> {
+  return sendJson<ChecklistsState>(checklistItemPath(id, itemId), 'DELETE');
+}
+
+/** The list's items in their new order; must be exactly its current item ids (409 otherwise). */
+export async function reorderChecklistItems(id: string, itemIds: string[]): Promise<ChecklistsState> {
+  return sendJson<ChecklistsState>(`${checklistPath(id)}/items/order`, 'PUT', { itemIds });
+}
+
+export async function uncheckAllChecklistItems(id: string): Promise<ChecklistsState> {
+  return sendJson<ChecklistsState>(`${checklistPath(id)}/uncheck-all`, 'POST');
+}
+
+export async function removeCompletedChecklistItems(id: string): Promise<ChecklistsState> {
+  return sendJson<ChecklistsState>(`${checklistPath(id)}/remove-completed`, 'POST');
+}
+
+/** Pick the active list by hand, or none. Holds until the stream category changes. */
+export async function setActiveChecklist(checklistId: string | null): Promise<ChecklistsState> {
+  return sendJson<ChecklistsState>('/api/checklists/active', 'PUT', { checklistId });
+}
+
+export async function setChecklistShowOnStream(show: boolean): Promise<ChecklistsState> {
+  return sendJson<ChecklistsState>('/api/checklists/show', 'PUT', { show });
 }
 
 /** When the chat was last cleared on screen (/clear); null when never. Overlay-readable. */

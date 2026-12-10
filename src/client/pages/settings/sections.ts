@@ -116,6 +116,13 @@ export const SETTINGS_SECTIONS: ReadonlyArray<SettingsSection> = [
     blurb: 'The words on the Starting soon, Be right back and Ending scenes. Leave a field blank to use the default shown in it. Saving updates the scenes on stream right away, no OBS refresh needed.',
   },
   {
+    id: 'checklists',
+    group: 'studio',
+    label: 'Checklists',
+    title: 'Checklists',
+    blurb: 'Lists of things to do in a game, to tick off on stream. Link a list to its Twitch categories and it becomes the active one when you switch to that game; any other game leaves no list active. Pick one by hand from the dashboard and it holds until the category changes.',
+  },
+  {
     id: 'speech',
     group: 'studio',
     label: 'Speech',

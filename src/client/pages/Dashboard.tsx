@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { NavBar, StatBar, Panel, PopWindow } from '../ui/shell';
-import { AttentionDismissAll, AttentionPanel, ChatInput, ControlsPanel, ChattersPanel, ShoutoutsPanel, MODULES, PanelCtx } from '../ui/panels';
+import { AttentionDismissAll, AttentionPanel, ChatInput, ChecklistPanel, ControlsPanel, ChattersPanel, ShoutoutsPanel, MODULES, PanelCtx } from '../ui/panels';
+import { activeChecklist, checklistProgress, useChecklistControls } from '../checklists';
 import { TweaksPanel, TweakSection } from '../ui/tweaks';
 import { OverlayBoundsToggle } from '../overlayPlaceholders';
 import { useAttention, useAttentionSettings } from '../attention';
@@ -60,13 +61,14 @@ const POP_DEFAULTS: Record<string, { w: number; h: number }> = {
   chatters:  { w: 360, h: 500 },
 };
 
-type RightTab = 'chatters' | 'activity' | 'shoutouts' | 'automod';
+type RightTab = 'chatters' | 'activity' | 'shoutouts' | 'checklist' | 'automod';
 
 // The tab strip names the panel on screen; this titles the popped-out window.
 const RIGHT_TAB_TITLE: Record<RightTab, string> = {
   chatters: 'viewers',
   activity: 'activity feed',
   shoutouts: 'shoutouts',
+  checklist: 'checklist',
   automod: 'automod',
 };
 
@@ -167,6 +169,15 @@ export function DashboardPage({ initialPage = 'dashboard' }: { initialPage?: Das
   const [sceneError, setSceneError] = useState<string | null>(null);
   const automodQueue = useAutomodQueue();
   const [rightTab, setRightTab] = useState<RightTab>('chatters');
+  const checklistControls = useChecklistControls(React.useCallback(
+    (message: string) => pushToast({ kind: 'error', title: 'Checklist', message }),
+    [pushToast],
+  ));
+  const liveChecklist = activeChecklist(checklistControls.state);
+  // The tab's badge is what is left to do on the active list.
+  const checklistLeft = liveChecklist
+    ? checklistProgress(liveChecklist).total - checklistProgress(liveChecklist).done
+    : 0;
   // False until the first REST refresh lands, so the attention feed can tell the
   // backlog apart from activity that arrived while you were watching.
   const [seeded, setSeeded] = useState(false);
@@ -665,6 +676,7 @@ export function DashboardPage({ initialPage = 'dashboard' }: { initialPage?: Das
       return <ChattersPanel chatters={feed.liveChatters} viewers={viewers} error={feed.chattersError} loaded={feed.chattersLoaded} onOpenViewer={ctx.openViewerPopout} />;
     }
     if (tab === 'activity') return MODULES.events?.render(ctx);
+    if (tab === 'checklist') return <ChecklistPanel controls={checklistControls} />;
     if (tab === 'shoutouts') {
       return (
         <ShoutoutsPanel
@@ -765,6 +777,7 @@ export function DashboardPage({ initialPage = 'dashboard' }: { initialPage?: Das
             { id: 'chatters', label: 'Viewers', badge: feed.chatters.length },
             { id: 'activity', label: 'Activity', badge: events.length },
             { id: 'shoutouts', label: 'Shoutouts', badge: shoutouts.length },
+            { id: 'checklist', label: 'Checklist', badge: checklistLeft },
             { id: 'automod', label: 'AutoMod', badge: automodQueue.pending.length },
           ]}
           activeTab={rightTab}

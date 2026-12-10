@@ -9,6 +9,7 @@ export { Spotlight } from './Spotlight';
 export { ShoutoutsPanel } from './ShoutoutsPanel';
 export { AttentionDismissAll, AttentionPanel } from './AttentionPanel';
 export { ControlsPanel } from './ControlsPanel';
+export { ChecklistPanel } from './ChecklistPanel';
 export type { RecentChatter } from './ChattersPanel';
 export { chattersFace, mergeRecentChatters, ChattersPanel } from './ChattersPanel';
 export { MODULES } from './modules';

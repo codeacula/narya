@@ -3914,6 +3914,132 @@ button.settings-item-row.is-selected .settings-item-main b { color: var(--fg-acc
 }
 .ctrl-pinned-readout.is-empty { color: var(--fg-3); }
 
+/* ================= CHECKLISTS ================= */
+/* Dashboard tab: the Controls panel's density — a switcher row, the items, an add row. */
+.checklist-head { flex-wrap: wrap; }
+.checklist-select {
+  flex: 1;
+  min-width: 0;
+  min-height: 28px;
+  padding: 4px 6px;
+  border: 1px solid var(--border-2);
+  border-radius: var(--radius-2);
+  background: var(--bg-2);
+  color: var(--fg-1);
+  font-family: var(--font-body);
+  font-size: 12px;
+}
+.checklist-select:focus-visible { outline: 2px solid var(--accent-fg); outline-offset: 1px; }
+.checklist-progress {
+  flex: none;
+  color: var(--fg-3);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+.ctrl-toggle.is-on-stream span { color: var(--success-fg); font-weight: 600; }
+.checklist-note {
+  margin: 0;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--border-1);
+  color: var(--fg-3);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  letter-spacing: 0.03em;
+  line-height: 1.4;
+}
+.checklist-live {
+  list-style: none;
+  margin: 0;
+  padding: 4px 0;
+  border-bottom: 1px solid var(--border-1);
+}
+.checklist-live-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 5px 12px;
+  color: var(--fg-1);
+  font-size: 12px;
+  line-height: 1.4;
+  cursor: pointer;
+}
+.checklist-live-item:hover { background: rgba(255,255,255,0.03); }
+.checklist-live-item input { margin-top: 2px; cursor: pointer; flex: none; }
+.checklist-live-item span { min-width: 0; overflow-wrap: anywhere; }
+.checklist-live-item.is-done span,
+.checklist-item.is-done .checklist-item-text {
+  color: var(--fg-3);
+  text-decoration: line-through;
+}
+
+/* Settings → Checklists: the item editor under the list's title/games form. */
+.checklist-items {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 4px;
+}
+.checklist-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 34px;
+  padding: 4px 6px 4px 10px;
+  border: 1px solid var(--border-1);
+  border-radius: var(--radius-2);
+  background: rgba(255,255,255,0.018);
+}
+.checklist-item > input[type="checkbox"] { flex: none; cursor: pointer; }
+.checklist-item-text {
+  flex: 1;
+  min-width: 0;
+  color: var(--fg-1);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.checklist-item-actions { display: flex; gap: 2px; flex: none; }
+.checklist-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 26px;
+  height: 24px;
+  padding: 0 6px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-1);
+  background: transparent;
+  color: var(--fg-3);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  cursor: pointer;
+}
+.checklist-icon-btn:hover:not(:disabled) { color: var(--fg-1); border-color: var(--border-2); }
+.checklist-icon-btn:disabled { opacity: 0.35; cursor: default; }
+.checklist-icon-btn--danger:hover:not(:disabled) { color: var(--danger-fg); border-color: var(--danger-border); }
+.checklist-item-edit,
+.checklist-add {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1;
+  min-width: 0;
+}
+.checklist-item-edit input,
+.checklist-add input {
+  flex: 1;
+  min-width: 0;
+  min-height: 30px;
+  padding: 5px 9px;
+  border: 1px solid var(--border-2);
+  border-radius: var(--radius-2);
+  background: rgba(255,255,255,0.03);
+  color: var(--fg-1);
+  font-family: var(--font-body);
+  font-size: 13px;
+}
+
 /* ================= VIEWER POPOUT (/viewer) ================= */
 .viewer-window { padding: 12px; background: var(--bg-1); min-height: 100vh; }
 .viewer-window-bar { margin-bottom: 10px; text-align: right; }

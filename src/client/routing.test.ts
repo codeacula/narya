@@ -96,6 +96,7 @@ test('each settings section resolves from its path and back to it', () => {
     ['/settings/counters', 'counters'],
     ['/settings/content', 'content'],
     ['/settings/scenes', 'scenes'],
+    ['/settings/checklists', 'checklists'],
     ['/settings/speech', 'speech'],
     ['/settings/ai', 'ai'],
   ] as const;
