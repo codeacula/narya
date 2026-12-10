@@ -32,6 +32,7 @@ config change, so install Bun and use it for everything below.
 - `http://localhost:5173/overlay/winddown` - stream wind-down countdown
 - `http://localhost:5173/overlay/background` - opaque navy scene background (the holding scenes' gradient, nothing on it); the bottom layer of Just chatting
 - `http://localhost:5173/overlay/chatting` - Just chatting's right column: the pinned topic or question as a headline, then the last five chat messages (they stay up rather than expiring). Use it instead of `/overlay/chat` + `/overlay/pinned` on that scene
+- `http://localhost:5173/overlay/checklist` - the active game checklist (Settings → Checklists): a card top-left, under the top bar and clear of the ad banner, the pinned card and the webcam. Past eight items it shows the open ones first, then "+N more". Draws nothing while the list is off stream or none is active
 
 The overlay is designed for a `1920x1080` browser source, with Twitch chat in the top right and now-playing music in the bottom left.
 Use `/overlay/clips` as its own `1920x1080` browser source. Clips stay centered, preserve their full frame, and scale automatically for portrait or landscape video while the rest of the source remains transparent.

@@ -1627,6 +1627,126 @@ nav {
   }
 }
 
+/* ── Game checklist (/overlay/checklist) ────────────────── */
+
+/* Top-left of a 1920x1080 source. Left 32 lines up with the pinned card and the bars'
+   padding; top 144 is the 120px ad-break band plus a 24px gap, so the card also clears
+   the 48px top bar while an ad runs. At most eight single-line rows plus "+N more", so
+   it ends near y 530, well above the pinned card (its tallest, six lines, starts near
+   y 690) and nowhere near the chat + webcam column on the right. No gold: the bottom
+   bar's uptime already owns it in this scene. */
+.overlay-checklist-widget {
+  position: relative;
+  width: 100vw;
+  height: 100vh;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.checklist-card {
+  position: absolute;
+  left: 32px;
+  top: 144px;
+  width: 400px;
+  box-sizing: border-box;
+  padding: 18px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  background: rgba(19, 27, 45, 0.94);
+  border: 1px solid var(--border-1);
+  border-radius: 4px;
+  color: var(--ivory-50);
+  font-family: var(--font-body);
+  animation: overlayTextIn 480ms var(--ease-out);
+}
+
+.checklist-card-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.checklist-card-eyebrow,
+.checklist-card-progress {
+  font-family: var(--font-mono);
+  font-size: 14px;
+  font-weight: 500;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--silver-400);
+}
+
+.checklist-card-progress {
+  letter-spacing: 0.06em;
+  font-variant-numeric: tabular-nums;
+}
+
+.checklist-card-title {
+  margin: 0 0 4px;
+  font-family: var(--font-display);
+  font-size: 30px;
+  font-weight: 500;
+  line-height: 1.15;
+  color: var(--ivory-50);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.checklist-card-items {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.checklist-card-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  font-size: 19px;
+  line-height: 1.35;
+}
+
+.checklist-card-mark {
+  flex: none;
+  color: var(--silver-400);
+}
+
+/* One line per item, so a long goal cannot push the card down into the pinned card. */
+.checklist-card-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.checklist-card-item.is-done {
+  opacity: 0.5;
+}
+
+.checklist-card-item.is-done .checklist-card-text {
+  text-decoration: line-through;
+  text-decoration-color: rgba(162, 170, 188, 0.7);
+}
+
+.checklist-card-more {
+  margin: 2px 0 0 30px;
+  font-family: var(--font-mono);
+  font-size: 15px;
+  letter-spacing: 0.04em;
+  color: var(--silver-400);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .checklist-card { animation: none; }
+}
+
 /* ── Holding scenes: Starting soon, Be right back, Ending ───────────────────────── */
 
 /* The opaque overlays: a holding scene is a whole OBS scene, not a layer over one, and

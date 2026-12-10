@@ -139,6 +139,7 @@ const OVERLAY_LABELS: Record<string, string> = {
   starting: 'Starting soon scene',
   brb: 'Be right back scene',
   ending: 'Ending scene',
+  checklist: 'Game checklist',
   unknown: 'Unknown overlay',
 };
 

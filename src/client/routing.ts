@@ -46,7 +46,8 @@ export type OverlayName =
   | 'brb'
   | 'ending'
   | 'background'
-  | 'chatting';
+  | 'chatting'
+  | 'checklist';
 
 function normalizePath(pathname: string): string {
   return pathname.replace(/\/+$/, '') || '/';
@@ -71,6 +72,7 @@ const OVERLAY_BY_PATH: Record<string, OverlayName> = {
   '/overlay/ending': 'ending',
   '/overlay/background': 'background',
   '/overlay/chatting': 'chatting',
+  '/overlay/checklist': 'checklist',
   // Retired, but deliberately still routed. Alerts became Actions, so a sub alert is
   // now a `show_text` step landing on /overlay/text. The URL, however, lives in the
   // operator's OBS scene collection, and retiring the route without redirecting it

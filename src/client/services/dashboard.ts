@@ -86,6 +86,7 @@ import type {
   PinnedCard,
   ChecklistCreated,
   ChecklistInput,
+  ChecklistOverlayState,
   ChecklistsState,
   ScreenChatCleared,
   OverlayAdBreak,
@@ -701,6 +702,11 @@ export async function setActiveChecklist(checklistId: string | null): Promise<Ch
 
 export async function setChecklistShowOnStream(show: boolean): Promise<ChecklistsState> {
   return sendJson<ChecklistsState>('/api/checklists/show', 'PUT', { show });
+}
+
+/** The active list as the overlay sees it: title, item text and done flags, show switch. Overlay-readable. */
+export async function getChecklistOverlay(): Promise<ChecklistOverlayState> {
+  return fetchJson<ChecklistOverlayState>('/api/overlay/checklist');
 }
 
 /** When the chat was last cleared on screen (/clear); null when never. Overlay-readable. */

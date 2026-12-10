@@ -68,6 +68,11 @@ test('the Just chatting column resolves to its own source', () => {
   expect(overlayFromPath('/overlay/chatting/')).toBe('chatting');
 });
 
+test('the game checklist resolves to its own source', () => {
+  expect(overlayFromPath('/overlay/checklist')).toBe('checklist');
+  expect(overlayFromPath('/overlay/checklist/')).toBe('checklist');
+});
+
 test('trailing slashes and non-overlay paths are unaffected', () => {
   expect(overlayFromPath('/overlay/chat/')).toBe('chat');
   expect(overlayFromPath('/overlays')).toBeNull();

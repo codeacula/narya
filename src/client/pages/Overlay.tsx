@@ -1,6 +1,7 @@
 import React from 'react';
 import { useAdBreak } from '../adBreak';
 import { ChatPanel } from '../chat';
+import { ChecklistCard, checklistOverlayView, useChecklistOverlay } from '../checklistOverlay';
 import { ClipStage, useMediaQueue } from '../clips';
 import { useCountdown } from '../countdown';
 import { ChattingColumn } from '../chattingColumn';
@@ -199,6 +200,21 @@ export function OverlayChattingPage() {
   );
 }
 
+/**
+ * The active game checklist: a card top-left, below where the ad-break band ends, so it
+ * clears both bars, the ad banner, the pinned card (bottom-left) and the chat + webcam
+ * column (bottom-right). Transparent 1920x1080; draws nothing while the list is off
+ * stream or no list is active.
+ */
+export function OverlayChecklistPage() {
+  const view = checklistOverlayView(useChecklistOverlay());
+  return (
+    <main className="overlay-widget overlay-checklist-widget" aria-label="Checklist overlay">
+      <ChecklistCard view={view} />
+    </main>
+  );
+}
+
 export function OverlayTextPage() {
   const { current, onFinished } = useOverlayTextQueue();
   return (
@@ -233,7 +249,7 @@ export function OverlayUnknownPage({ path }: { path: string }) {
     <main className="overlay-widget overlay-unknown-widget" aria-label="Unknown overlay">
       <div className="overlay-unknown-notice">
         <strong>Narya: no overlay at {path}</strong>
-        <span>Point this browser source at /overlay/chat, /nowplaying, /sounds, /clips, /text, /shoutouts, /status, /winddown, /topbar, /bottombar, /ads, /pinned, /starting, /brb, /ending, /background, or /chatting.</span>
+        <span>Point this browser source at /overlay/chat, /nowplaying, /sounds, /clips, /text, /shoutouts, /status, /winddown, /topbar, /bottombar, /ads, /pinned, /starting, /brb, /ending, /background, /chatting, or /checklist.</span>
       </div>
     </main>
   );
