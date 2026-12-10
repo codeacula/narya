@@ -2029,3 +2029,92 @@ nav {
   letter-spacing: 0.06em;
   font-variant-numeric: tabular-nums;
 }
+
+/* Tablet checklist: every item is a full-width touch target, taller than the 48px
+   default because these get tapped mid-game without looking long. Scoped under
+   .tablet-shell to out-rank the shared button chrome (.tablet-shell button), the same
+   way .transition-button does, so only layout changes and the press states stay. */
+.tablet-shell .checklist-show-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 8px 14px;
+  font-size: 13px;
+  white-space: nowrap;
+}
+
+/* On stream is the state worth noticing: the same green the dashboard toggle uses. */
+.tablet-shell .checklist-show-button.active,
+.tablet-shell .checklist-show-button.active:hover:not(:disabled) {
+  border-color: var(--success-border);
+  background: var(--success-bg);
+  color: var(--success-fg);
+  font-weight: 700;
+}
+
+.checklist-tablet-select {
+  width: 100%;
+  min-height: 48px;
+  margin-bottom: 10px;
+  padding: 0 12px;
+  border: 1px solid var(--border-2);
+  border-radius: var(--radius-2);
+  background: var(--bg-void);
+  color: var(--fg-1);
+  font-family: var(--font-body);
+  font-size: 15px;
+}
+
+.checklist-tablet-note {
+  margin-top: 4px;
+}
+
+.checklist-tablet-items {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.tablet-shell .checklist-tablet-item {
+  width: 100%;
+  min-height: 56px;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 10px 14px;
+  text-align: left;
+  font-size: 16px;
+  line-height: 1.35;
+}
+
+.checklist-tablet-box {
+  flex: none;
+  width: 28px;
+  height: 28px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  border: 1.5px solid var(--silver-400);
+  border-radius: 4px;
+}
+
+.checklist-tablet-text {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.checklist-tablet-item.is-done .checklist-tablet-box {
+  border-color: var(--success-base);
+  background: var(--success-bg);
+  color: var(--success-fg);
+}
+
+.checklist-tablet-item.is-done .checklist-tablet-text {
+  color: var(--fg-3);
+  text-decoration: line-through;
+}

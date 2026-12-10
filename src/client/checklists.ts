@@ -2,7 +2,7 @@ import React from 'react';
 import type { Checklist, ChecklistInput, ChecklistItem, ChecklistsState } from '../shared/api';
 import { draftIsDirty } from './ui/dirtyGuardLogic';
 import { errorMessage } from './errors';
-import { useLiveValueState } from './liveValue';
+import { useLiveValueState, type LiveValueStatus } from './liveValue';
 import {
   addChecklistItem,
   getChecklists,
@@ -47,6 +47,21 @@ export function checklistDraftDirty(draft: ChecklistInput | null, baseline: Chec
     ? { title: input.title, games: [...input.games].sort((a, b) => a.id.localeCompare(b.id)) }
     : input;
   return draftIsDirty(canonical(draft), canonical(baseline));
+}
+
+/**
+ * The tablet's "show on stream" button. An unread switch is neither lit nor dark: the
+ * fallback says off, and a list may well be on stream, so the button names the unknown
+ * and takes no input until the state lands.
+ */
+export function checklistShowFace(status: LiveValueStatus, show: boolean): {
+  pressed: boolean | undefined;
+  locked: boolean;
+  label: string;
+} {
+  if (status === 'loading') return { pressed: undefined, locked: true, label: 'Checking…' };
+  if (status === 'failed') return { pressed: undefined, locked: true, label: 'On stream: unknown' };
+  return { pressed: show, locked: false, label: show ? 'On stream' : 'Off stream' };
 }
 
 /**

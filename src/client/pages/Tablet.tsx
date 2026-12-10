@@ -7,7 +7,9 @@ import { useClipButtons } from '../clips';
 import { useCountdown } from '../countdown';
 import { endsAtFor, useHoldingSceneControls } from '../holdingScenes';
 import { usePinnedCardControls } from '../pinnedCard';
-import { clearOffered, holdingReadoutText, pinnedCardReadout } from '../controlFaces';
+import { activeChecklist, checklistProgress, checklistShowFace, useChecklistControls } from '../checklists';
+import { clearOffered, holdingReadoutText, liveValueProblem, pinnedCardReadout } from '../controlFaces';
+import { ControlProblem } from '../ui/controlProblem';
 import type { LiveValueStatus } from '../liveValue';
 import { useMediaMute } from '../mediaMute';
 import { useSocket } from '../realtime';
@@ -157,6 +159,96 @@ function TabletPinnedCard({ onError }: { onError: (message: string) => void }) {
           Clear
         </button>
       </div>
+    </section>
+  );
+}
+
+/**
+ * The active game checklist, for ticking goals off mid-game with a finger: each item is
+ * a full-width button, plus the "show on stream" switch and a list picker (a game with
+ * a linked list picks its own; this is for the rest). Renaming, adding and reordering
+ * stay in Settings → Checklists and the dashboard.
+ *
+ * Nothing is drawn as known before it is: an unread switch is not "off" and an unread
+ * state is not "no list" (checklistShowFace, liveValueProblem).
+ */
+function TabletChecklist({ onError }: { onError: (message: string) => void }) {
+  const { state, status, stale, retry, busy, setActive, setShow, setDone } = useChecklistControls(onError);
+  const known = status === 'loaded';
+  const active = activeChecklist(state);
+  const progress = active ? checklistProgress(active) : null;
+  const show = checklistShowFace(status, state.showOnStream);
+  return (
+    <section className="tablet-panel checklist-tablet-panel">
+      <div className="tablet-panel-header">
+        <div>
+          <p className="eyebrow">Checklist{progress ? ` · ${progress.done}/${progress.total} done` : ''}</p>
+          <h2>{active ? active.title : 'Checklist'}</h2>
+        </div>
+        <button
+          type="button"
+          className={'checklist-show-button' + (show.pressed ? ' active' : '')}
+          aria-pressed={show.pressed}
+          disabled={busy || show.locked}
+          onClick={event => { blurIfPointer(event); void setShow(!state.showOnStream); }}
+          title="Whether /overlay/checklist draws the active list"
+        >
+          {/* The words are the button's name and state; the glyph only repeats them. */}
+          <Icon name="broadcast" size={18} aria-hidden="true" focusable="false" />
+          <span>{show.label}</span>
+        </button>
+      </div>
+
+      {known && state.lists.length > 0 ? (
+        <select
+          className="checklist-tablet-select"
+          aria-label="Active checklist"
+          value={state.activeChecklistId ?? ''}
+          disabled={busy}
+          onChange={event => { void setActive(event.target.value || null); }}
+        >
+          <option value="">No list</option>
+          {state.lists.map(list => <option key={list.id} value={list.id}>{list.title}</option>)}
+        </select>
+      ) : null}
+
+      {known && state.lists.length === 0 ? (
+        <EmptyState size="note" title="No checklists yet">Make one in Settings → Checklists.</EmptyState>
+      ) : null}
+      {known && state.lists.length > 0 && !active ? (
+        <p className="media-group-label checklist-tablet-note">No list active. Pick one above.</p>
+      ) : null}
+      {known && active && active.items.length === 0 ? (
+        <p className="media-group-label checklist-tablet-note">Nothing on this list yet. Add items on the dashboard.</p>
+      ) : null}
+
+      {active && active.items.length > 0 ? (
+        <ul className="checklist-tablet-items" aria-label={`${active.title} items`}>
+          {active.items.map(item => (
+            <li key={item.id}>
+              <button
+                type="button"
+                className={'checklist-tablet-item' + (item.done ? ' is-done' : '')}
+                aria-pressed={item.done}
+                disabled={busy}
+                onClick={event => { blurIfPointer(event); void setDone(active.id, item.id, !item.done); }}
+              >
+                <span className="checklist-tablet-box" aria-hidden="true">
+                  {item.done ? <Icon name="check" size={18} aria-hidden="true" focusable="false" /> : null}
+                </span>
+                <span className="checklist-tablet-text">{item.text}</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      ) : null}
+
+      <ControlProblem
+        unreadable={liveValueProblem({ status, stale }, 'the checklists')}
+        error={null}
+        onRetry={retry}
+        className="tablet-error tablet-error--action"
+      />
     </section>
   );
 }
@@ -355,6 +447,8 @@ export function TabletPage() {
           <TabletHoldingScenes onError={setCommandError} />
 
           <TabletPinnedCard onError={setCommandError} />
+
+          <TabletChecklist onError={setCommandError} />
 
           <section className="tablet-panel media-panel">
             <div className="tablet-panel-header">

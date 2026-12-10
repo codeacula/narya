@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import type { Checklist } from '../shared/api';
-import { activeChecklist, checklistDraftDirty, checklistProgress, EMPTY_CHECKLISTS, movedItemIds } from './checklists';
+import { activeChecklist, checklistDraftDirty, checklistProgress, checklistShowFace, EMPTY_CHECKLISTS, movedItemIds } from './checklists';
 import { settingsSection } from './pages/settings/sections';
 
 const items = [
@@ -81,4 +81,18 @@ describe('checklistDraftDirty', () => {
 
 test('Checklists is a studio settings section', () => {
   expect(settingsSection('checklists')).toMatchObject({ group: 'studio', label: 'Checklists' });
+});
+
+describe('checklistShowFace (tablet show-on-stream button)', () => {
+  // The fallback state says "off"; drawing that before the server answers would hide a
+  // list that is on stream right now.
+  test('an unread switch is neither lit nor dark, and takes no input', () => {
+    expect(checklistShowFace('loading', false)).toEqual({ pressed: undefined, locked: true, label: 'Checking…' });
+    expect(checklistShowFace('failed', false)).toEqual({ pressed: undefined, locked: true, label: 'On stream: unknown' });
+  });
+
+  test('a known switch draws as itself', () => {
+    expect(checklistShowFace('loaded', true)).toEqual({ pressed: true, locked: false, label: 'On stream' });
+    expect(checklistShowFace('loaded', false)).toEqual({ pressed: false, locked: false, label: 'Off stream' });
+  });
 });
