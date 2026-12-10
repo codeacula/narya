@@ -2,6 +2,7 @@ import type { ClipButton, ClipButtonUpdate, MediaPlayback } from '../shared/api'
 import { HttpRouteError } from './http';
 import { createLabeledButtonRepo } from './labeledButtons';
 import { findMediaFile } from './media';
+import { playLimitForSrc } from './mediaAssets';
 import { playMedia } from './rewardMedia';
 
 function normalizeClipButtonBody(body: unknown): ClipButtonUpdate {
@@ -31,7 +32,8 @@ function normalizeClipButtonBody(body: unknown): ClipButtonUpdate {
 function playClipButton(clip: ClipButton): MediaPlayback | null {
   const media = findMediaFile(clip.filename);
   if (!media) return null;
-  return playMedia({ kind: media.kind, src: clip.filename, volume: 1 });
+  const maxDurationMs = playLimitForSrc(clip.filename);
+  return playMedia({ kind: media.kind, src: clip.filename, volume: 1, ...(maxDurationMs ? { maxDurationMs } : {}) });
 }
 
 const clipButtons = createLabeledButtonRepo<ClipButton, MediaPlayback>({

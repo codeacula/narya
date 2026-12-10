@@ -7,6 +7,7 @@ import {
   deleteMediaAsset,
   findMediaAsset,
   listMediaAssets,
+  playLimitForSrc,
   resolveMediaAssetForPlayback,
   updateMediaAsset,
 } from './mediaAssets';
@@ -278,5 +279,37 @@ describe('listMediaAssets', () => {
 
   test('is empty on a fresh catalog', () => {
     expect(listMediaAssets()).toEqual([]);
+  });
+});
+
+describe('play limit (maxDurationMs)', () => {
+  test('defaults to no limit', () => {
+    expect(createMediaAsset(audioInput()).maxDurationMs).toBeNull();
+  });
+
+  test('stores a limit, keeps it on a partial update, and clears it with null', () => {
+    const created = createMediaAsset(audioInput({ maxDurationMs: 8000 }));
+    expect(created.maxDurationMs).toBe(8000);
+    expect(findMediaAsset(created.id)?.maxDurationMs).toBe(8000);
+    expect(updateMediaAsset(created.id, { label: 'Renamed' }).maxDurationMs).toBe(8000);
+    expect(updateMediaAsset(created.id, { maxDurationMs: 2500.4 }).maxDurationMs).toBe(2500);
+    expect(updateMediaAsset(created.id, { maxDurationMs: null }).maxDurationMs).toBeNull();
+  });
+
+  test('refuses a limit that is not a sane number of ms', () => {
+    for (const bad of [-5, 50, 'ten', Number.NaN, 60 * 60 * 1000 + 1]) {
+      expect(() => createMediaAsset(audioInput({ maxDurationMs: bad }))).toThrow(HttpRouteError);
+    }
+  });
+
+  test('tablet buttons find the limit by file, ignoring disabled and unlimited assets', () => {
+    expect(playLimitForSrc(KNOWN_AUDIO)).toBeUndefined();
+    const unlimited = createMediaAsset(audioInput());
+    expect(playLimitForSrc(KNOWN_AUDIO)).toBeUndefined();
+    const limited = createMediaAsset(audioInput({ maxDurationMs: 4000 }));
+    expect(playLimitForSrc(KNOWN_AUDIO)).toBe(4000);
+    updateMediaAsset(limited.id, { enabled: false });
+    expect(playLimitForSrc(KNOWN_AUDIO)).toBeUndefined();
+    expect(unlimited.id).toBeTruthy();
   });
 });

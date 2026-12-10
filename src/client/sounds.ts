@@ -64,6 +64,16 @@ export function useSoundEvents(audioRefs: React.RefObject<Record<string, HTMLAud
       const audio = audioRefs.current[sound.src] ?? new Audio(sound.src);
       audio.volume = Math.max(0, Math.min(1, sound.volume ?? 1));
       audio.currentTime = 0;
+      // Elements are reused per src, so always overwrite: a replay without a limit
+      // must not inherit the last one's cut-off.
+      const limitMs = sound.maxDurationMs;
+      audio.ontimeupdate = limitMs
+        ? () => {
+          if (audio.currentTime * 1000 < limitMs) return;
+          audio.pause();
+          audio.ontimeupdate = null;
+        }
+        : null;
       void audio.play().catch((err: unknown) => { console.error('Failed to play sound:', err); });
     }, [audioRefs]),
   );

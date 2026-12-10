@@ -33,6 +33,8 @@ type AssetForm = {
   enabled: boolean;
   src: string;
   kind: MediaKind;
+  /** "Stop after" in seconds, as typed. Blank = play to the end. */
+  stopAfter: string;
 };
 
 /** What the right-hand pane is showing: nothing, a new asset, or an existing one. */
@@ -54,7 +56,26 @@ function formFromAsset(asset: MediaAsset): AssetForm {
     enabled: asset.enabled,
     src: asset.src,
     kind: asset.kind,
+    stopAfter: asset.maxDurationMs === null ? '' : String(asset.maxDurationMs / 1000),
   };
+}
+
+/** Blank clears the limit; anything else must be a positive number of seconds. */
+export function parseStopAfter(text: string): number | null | 'invalid' {
+  const trimmed = text.trim();
+  if (!trimmed) return null;
+  const seconds = Number(trimmed);
+  if (!Number.isFinite(seconds) || seconds <= 0) return 'invalid';
+  return Math.round(seconds * 1000);
+}
+
+/** "8s", "1.5s", "2m 30s" for the list tag. */
+export function formatPlayLimit(ms: number): string {
+  const seconds = Math.round(ms / 100) / 10;
+  if (seconds < 60) return `${seconds}s`;
+  const minutes = Math.floor(seconds / 60);
+  const rest = Math.round((seconds - minutes * 60) * 10) / 10;
+  return rest ? `${minutes}m ${rest}s` : `${minutes}m`;
 }
 
 function sortAssets(assets: MediaAsset[]): MediaAsset[] {
@@ -199,10 +220,17 @@ function MediaLibrary() {
   const handleSaveEdit = (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (!edit) return;
+    const maxDurationMs = parseStopAfter(edit.stopAfter);
+    if (maxDurationMs === 'invalid') {
+      setMessage(null);
+      setError('Stop after must be a number of seconds, or blank to play the whole thing.');
+      return;
+    }
     void run(
       updateMediaAsset(edit.id, {
         label: edit.label,
         volume: edit.volume,
+        maxDurationMs,
         enabled: edit.enabled,
         src: edit.src,
         kind: edit.kind,
@@ -283,6 +311,9 @@ function MediaLibrary() {
                     <span className="media-asset-tag">{asset.kind}</span>
                     <span className="media-asset-tag">{asset.sourceType}</span>
                     <span className="media-asset-tag">{volumePercent(asset.volume)}</span>
+                    {asset.maxDurationMs !== null && (
+                      <span className="media-asset-tag">first {formatPlayLimit(asset.maxDurationMs)}</span>
+                    )}
                     {!asset.enabled && <span className="media-asset-tag media-asset-tag--off">disabled</span>}
                     {!asset.available && (
                       <span className="media-asset-tag media-asset-tag--broken">file missing</span>
@@ -297,7 +328,7 @@ function MediaLibrary() {
         <div className="settings-split-detail">
           {selection.mode === 'none' ? (
             <EmptyState size="pane" title="Nothing selected">
-              Pick an asset to rename it, re-point it, or set its playback volume. New adds a file
+              Pick an asset to rename it, re-point it, or set its volume and how long it plays. New adds a file
               from public/clips and public/sounds, or a remote URL.
             </EmptyState>
           ) : selection.mode === 'new' ? (
@@ -321,7 +352,7 @@ function MediaLibrary() {
                 <div className="set-sub">
                   {editing && !editing.available
                     ? 'This asset’s file is missing. Point it at a file that exists, or disable it.'
-                    : 'Rename, re-point, or set the playback volume.'}
+                    : 'Rename, re-point, or set the volume and how long it plays. The limit also applies to tablet buttons for this file.'}
                 </div>
               </div>
               <div className="command-row-actions">
@@ -483,6 +514,20 @@ function MediaLibrary() {
                   value={edit.volume}
                   disabled={busy}
                   onChange={event => setEdit(current => (current ? { ...current, volume: Number(event.target.value) } : current))}
+                />
+              </label>
+
+              <label className="field">
+                <span>Stop after (seconds)</span>
+                <input
+                  type="number"
+                  inputMode="decimal"
+                  min={0.1}
+                  step={0.1}
+                  value={edit.stopAfter}
+                  disabled={busy}
+                  placeholder="Blank plays the whole thing"
+                  onChange={event => setEdit(current => (current ? { ...current, stopAfter: event.target.value } : current))}
                 />
               </label>
 

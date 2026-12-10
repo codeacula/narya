@@ -247,7 +247,12 @@ export function createActionExecutor(deps: ActionExecutorDeps): ActionExecutor {
         const asset = pickAsset(step.payload.assetIds, step.payload.selection);
         if (!asset) return skipped('No media asset for this step is available.');
         const volume = step.payload.volume ?? asset.volume;
-        play({ kind: asset.kind, src: asset.src, volume }, context.actor);
+        play({
+          kind: asset.kind,
+          src: asset.src,
+          volume,
+          ...(asset.maxDurationMs !== null ? { maxDurationMs: asset.maxDurationMs } : {}),
+        }, context.actor);
         return SUCCEEDED;
       }
 

@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import type { MediaPlayback } from '../shared/api';
-import { advance, enqueue, videoAspectRatio } from './clips';
+import { advance, enqueue, passedPlayLimit, videoAspectRatio } from './clips';
 
 function item(id: string): MediaPlayback {
   return { id, kind: 'video', src: `/clips/${id}.mp4`, volume: 0.8 };
@@ -86,5 +86,17 @@ describe('advance', () => {
 
   test('a completion for an item that is not the head is ignored', () => {
     expect(advance([item('a'), item('b')], 'b').map(q => q.id)).toEqual(['a', 'b']);
+  });
+});
+
+describe('passedPlayLimit', () => {
+  test('no limit never stops', () => {
+    expect(passedPlayLimit(9999, undefined)).toBe(false);
+  });
+
+  test('stops at the limit, not before', () => {
+    expect(passedPlayLimit(7.9, 8000)).toBe(false);
+    expect(passedPlayLimit(8, 8000)).toBe(true);
+    expect(passedPlayLimit(8.2, 8000)).toBe(true);
   });
 });

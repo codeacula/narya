@@ -14,6 +14,9 @@ import { findMediaFile, listMediaFiles } from './media';
 import { clampFinite } from './numeric';
 
 const DEFAULT_VOLUME = 0.8;
+/** Bounds for an asset's play limit. Under 0.1 s is a typo, not a clip. */
+const MIN_PLAY_LIMIT_MS = 100;
+const MAX_PLAY_LIMIT_MS = 60 * 60 * 1000;
 
 /** The row as stored. `enabled` is SQLite's 0/1; `available` is never persisted. */
 type MediaAssetRow = {
@@ -23,26 +26,35 @@ type MediaAssetRow = {
   sourceType: MediaSourceType;
   src: string;
   volume: number;
+  maxDurationMs: number | null;
   enabled: number;
   createdAt: string;
   updatedAt: string;
 };
 
 const COLUMNS = `
-  id, label, kind, source_type as sourceType, src, volume, enabled,
+  id, label, kind, source_type as sourceType, src, volume,
+  max_duration_ms as maxDurationMs, enabled,
   created_at as createdAt, updated_at as updatedAt
 `;
 
 const selectAllAssets = db.prepare(`select ${COLUMNS} from media_assets`);
 const selectAsset = db.prepare(`select ${COLUMNS} from media_assets where id = ?`);
 const insertAsset = db.prepare(`
-  insert into media_assets (id, label, kind, source_type, src, volume, enabled, created_at, updated_at)
-  values (?, ?, ?, ?, ?, ?, ?, ?, ?)
+  insert into media_assets (id, label, kind, source_type, src, volume, max_duration_ms, enabled, created_at, updated_at)
+  values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 `);
 const updateAssetRow = db.prepare(`
   update media_assets
-  set label = ?, kind = ?, source_type = ?, src = ?, volume = ?, enabled = ?, updated_at = ?
+  set label = ?, kind = ?, source_type = ?, src = ?, volume = ?, max_duration_ms = ?, enabled = ?, updated_at = ?
   where id = ?
+`);
+// Newest edit wins when two assets wrap the same file with different limits.
+const selectLimitForSrc = db.prepare(`
+  select max_duration_ms as maxDurationMs from media_assets
+  where src = ? and enabled = 1 and max_duration_ms is not null
+  order by updated_at desc
+  limit 1
 `);
 const deleteAssetRow = db.prepare('delete from media_assets where id = ?');
 const selectPlayMediaSteps = db.prepare(
@@ -66,6 +78,7 @@ function toAsset(row: MediaAssetRow): MediaAsset {
     sourceType: row.sourceType,
     src: row.src,
     volume: row.volume,
+    maxDurationMs: row.maxDurationMs ?? null,
     enabled: row.enabled !== 0,
     available: isAvailable(row.sourceType, row.src),
     createdAt: row.createdAt,
@@ -75,6 +88,24 @@ function toAsset(row: MediaAssetRow): MediaAsset {
 
 function clampVolume(value: unknown): number {
   return typeof value === 'number' ? clampFinite(value, 0, 1, DEFAULT_VOLUME) : DEFAULT_VOLUME;
+}
+
+/**
+ * Absent keeps the current limit (PUT is partial). Null, 0, or '' clears it. Anything
+ * else must be a number of ms inside the bounds, so a typo is refused instead of
+ * silently cutting a clip to nothing.
+ */
+function normalizeMaxDuration(value: unknown, current: MediaAssetRow | null): number | null {
+  if (value === undefined) return current?.maxDurationMs ?? null;
+  if (value === null || value === 0 || value === '') return null;
+  if (typeof value !== 'number' || !Number.isFinite(value)) {
+    throw new HttpRouteError(400, 'The play limit must be a number of milliseconds.');
+  }
+  const ms = Math.round(value);
+  if (ms < MIN_PLAY_LIMIT_MS || ms > MAX_PLAY_LIMIT_MS) {
+    throw new HttpRouteError(400, 'The play limit must be between 0.1 seconds and 1 hour.');
+  }
+  return ms;
 }
 
 /**
@@ -149,7 +180,9 @@ function normalize(body: unknown, current: MediaAssetRow | null): MediaAssetInpu
     ? (current ? current.enabled !== 0 : true)
     : Boolean(value.enabled);
 
-  return { label, kind, sourceType, src, volume, enabled };
+  const maxDurationMs = normalizeMaxDuration(value.maxDurationMs, current);
+
+  return { label, kind, sourceType, src, volume, maxDurationMs, enabled };
 }
 
 function requireRow(id: string): MediaAssetRow {
@@ -185,16 +218,18 @@ export function createMediaAsset(body: unknown): MediaAsset {
   const input = normalize(body, null);
   const id = crypto.randomUUID();
   const now = new Date().toISOString();
-  insertAsset.run(id, input.label, input.kind, input.sourceType, input.src, input.volume, input.enabled ? 1 : 0, now, now);
-  return toAsset({ ...input, id, enabled: input.enabled ? 1 : 0, createdAt: now, updatedAt: now });
+  const maxDurationMs = input.maxDurationMs ?? null;
+  insertAsset.run(id, input.label, input.kind, input.sourceType, input.src, input.volume, maxDurationMs, input.enabled ? 1 : 0, now, now);
+  return toAsset({ ...input, id, maxDurationMs, enabled: input.enabled ? 1 : 0, createdAt: now, updatedAt: now });
 }
 
 export function updateMediaAsset(id: string, body: unknown): MediaAsset {
   const current = requireRow(id);
   const input = normalize(body, current);
   const now = new Date().toISOString();
-  updateAssetRow.run(input.label, input.kind, input.sourceType, input.src, input.volume, input.enabled ? 1 : 0, now, id);
-  return toAsset({ ...current, ...input, enabled: input.enabled ? 1 : 0, updatedAt: now });
+  const maxDurationMs = input.maxDurationMs ?? null;
+  updateAssetRow.run(input.label, input.kind, input.sourceType, input.src, input.volume, maxDurationMs, input.enabled ? 1 : 0, now, id);
+  return toAsset({ ...current, ...input, maxDurationMs, enabled: input.enabled ? 1 : 0, updatedAt: now });
 }
 
 /**
@@ -218,6 +253,15 @@ export function resolveMediaAssetForPlayback(id: string): MediaAsset | null {
   const asset = findMediaAsset(id);
   if (!asset || !asset.enabled || !asset.available) return null;
   return asset;
+}
+
+/**
+ * The play limit set in the library for a file, for paths that play by filename
+ * rather than by asset (tablet clip and sound buttons). Undefined = no limit.
+ */
+export function playLimitForSrc(src: string): number | undefined {
+  const row = selectLimitForSrc.get(src) as { maxDurationMs: number } | null;
+  return row?.maxDurationMs ?? undefined;
 }
 
 export function registerMediaAssetRoutes(app: express.Express) {

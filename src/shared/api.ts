@@ -70,6 +70,8 @@ export type SoundPlayback = {
   id: string;
   src: string;
   volume?: number;
+  /** Stop playback this many ms in. Absent = play to the end. */
+  maxDurationMs?: number;
 };
 
 export type SoundButton = {
@@ -383,6 +385,8 @@ export type RewardMedia = {
   kind: MediaKind;
   src: string;
   volume: number;
+  /** Stop playback this many ms in. Absent = play to the end. */
+  maxDurationMs?: number;
 };
 
 export type MediaPlayback = RewardMedia & {
@@ -882,6 +886,11 @@ export type MediaAsset = {
   sourceType: MediaSourceType;
   src: string;
   volume: number;
+  /**
+   * Play only the first this-many ms, then stop. Null = play to the end. The limit
+   * belongs to the file: tablet clip and sound buttons for the same src honor it too.
+   */
+  maxDurationMs: number | null;
   enabled: boolean;
   /** False when a local asset's file is no longer on disk. Derived, never stored. */
   available: boolean;
@@ -895,6 +904,8 @@ export type MediaAssetInput = {
   sourceType: MediaSourceType;
   src: string;
   volume: number;
+  /** Absent on create = no limit; absent on update = keep the current value; null clears it. */
+  maxDurationMs?: number | null;
   enabled: boolean;
 };
 

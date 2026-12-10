@@ -867,6 +867,7 @@ const allowedMigrationTables = new Set([
   'stream_status',
   'automation_triggers',
   'apps',
+  'media_assets',
 ]);
 const allowedMigrationColumns = new Set([
   'account_user_id',
@@ -911,6 +912,7 @@ const allowedMigrationColumns = new Set([
   'conditions_json',
   'token_hash',
   'active_provider',
+  'max_duration_ms',
 ]);
 const allowedMigrationDefinitions: Record<string, string> = {
   account_user_id: 'text',
@@ -985,6 +987,8 @@ const allowedMigrationDefinitions: Record<string, string> = {
   // Which llm_providers row the LLM uses. Per-provider URL/key/model live there;
   // llm_settings keeps only the bot-behaviour fields shared by every provider.
   active_provider: "text not null default 'local'",
+  // Play only the first N ms of a media asset. Null = play to the end.
+  max_duration_ms: 'integer',
 };
 
 function assertMigrationIdentifier(kind: 'table' | 'column', value: string) {
@@ -1028,6 +1032,7 @@ addColumnIfMissing('tts_settings', 'voice_profile_id', "text not null default 'u
 // Chatterbox-era columns these replace.
 addColumnIfMissing('app_config', 'tengwar_base_url', "text not null default 'http://127.0.0.1:8008'");
 addColumnIfMissing('app_config', 'tengwar_api_key', "text not null default ''");
+addColumnIfMissing('media_assets', 'max_duration_ms', 'integer');
 // OBS reports which scenes exist; the operator only configures which of them are
 // switch targets. Replaces app_config.obs_scenes, a hand-maintained duplicate of
 // the live scene list that went stale the moment a scene was renamed in OBS.
