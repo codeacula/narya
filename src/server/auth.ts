@@ -66,6 +66,10 @@ const OVERLAY_PATHS = new Set([
   // null. The POST on the same path is operator-only by the GET-only rule above, so a
   // browser source can read when the screen was cleared but never clear it.
   '/api/overlay/chat-cleared',
+  // The checklist overlay seeds from this: the active list's title, item text and done
+  // flags, and the show switch. Every write lives under /api/checklists, which is
+  // deliberately absent, so a browser source cannot tick an item or put a list on stream.
+  '/api/overlay/checklist',
 ]);
 
 // Events an overlay connection is allowed to receive. Everything else — whispers,
@@ -104,6 +108,10 @@ const OVERLAY_EVENTS = new Set([
   // One nullable timestamp: when the operator cleared the chat on screen. Display-only;
   // no message ids, no moderation detail.
   'overlay:chat-cleared',
+  // The active checklist's title, each item's text and done flag, and the show switch
+  // (getChecklistOverlay). Never the operator's `checklists:updated`, which carries
+  // every list, item id and linked game.
+  'overlay:checklist',
 ]);
 
 // Derived rather than separately configured so the operator has exactly one

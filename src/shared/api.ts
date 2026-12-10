@@ -842,6 +842,64 @@ export type PinnedCard =
   | { kind: 'question'; name: string; text: string }
   | { kind: 'topic'; text: string };
 
+/** Checklist caps, enforced by the server and mirrored as `maxLength` in the editors. */
+export const CHECKLIST_TITLE_MAX = 60;
+export const CHECKLIST_ITEM_TEXT_MAX = 120;
+export const CHECKLIST_MAX_ITEMS = 50;
+export const CHECKLIST_MAX_LISTS = 50;
+export const CHECKLIST_MAX_GAMES = 20;
+
+export type ChecklistItem = {
+  id: string;
+  text: string;
+  done: boolean;
+};
+
+/** A named checklist, its linked Twitch categories, and its items in display order. */
+export type Checklist = {
+  id: string;
+  title: string;
+  /** Categories that make this list the active one when the stream switches to them. */
+  games: RewardStreamCategory[];
+  items: ChecklistItem[];
+  createdAt: string;
+  updatedAt: string;
+};
+
+/** POST /api/checklists and PUT /api/checklists/:id: the title and linked games. Items have their own routes. */
+export type ChecklistInput = {
+  title: string;
+  games: RewardStreamCategory[];
+};
+
+/**
+ * GET /api/checklists, every write's response, and the operator-only
+ * `checklists:updated` event. Never sent to an overlay — see ChecklistOverlayState.
+ */
+export type ChecklistsState = {
+  lists: Checklist[];
+  /** Exactly one list or none. */
+  activeChecklistId: string | null;
+  showOnStream: boolean;
+};
+
+/** POST /api/checklists: the new list plus the state it landed in. */
+export type ChecklistCreated = {
+  checklist: Checklist;
+  state: ChecklistsState;
+};
+
+/**
+ * GET /api/overlay/checklist and the `overlay:checklist` event payload: the active
+ * list's title and items, and whether to show it. Nothing else — no ids, no linked
+ * games, no other lists. `title` is null when no list is active.
+ */
+export type ChecklistOverlayState = {
+  show: boolean;
+  title: string | null;
+  items: Array<{ text: string; done: boolean }>;
+};
+
 /** GET /api/overlay/ad-break and the `overlay:ad-break` event payload. */
 export type OverlayAdBreak = {
   /** RFC3339 end of the running ad break, or null when none (or it already ended). Nothing else about ads. */

@@ -8,6 +8,7 @@ import type {
   RewardStreamCategory,
   StreamCategoryRewardGroup,
 } from '../shared/api';
+import { noteChecklistCategory } from './checklists';
 import { db, isUniqueConstraintError } from './db';
 import { handle, HttpRouteError } from './http';
 import { broadcast } from './realtime';
@@ -583,6 +584,15 @@ export function onCategorySignal(
   gameId: string | null,
   gameName: string | null = null,
 ): Promise<void> {
+  // Checklists follow the category on arrival, outside the queued reward transition:
+  // switching the active list needs no Twitch call, so a reward failure (or a newer
+  // signal superseding this one) must not hold the list back. Arrival order is signal
+  // order, so a rapid A→B→C still lands on C.
+  try {
+    noteChecklistCategory(gameId);
+  } catch (error) {
+    console.error('Checklists: category switch failed:', error);
+  }
   return enqueue(generation => runTransition(state, source, gameId, gameName, generation));
 }
 

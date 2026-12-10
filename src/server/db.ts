@@ -409,6 +409,47 @@ db.exec(`
     cleared_at text not null
   );
 
+  -- Per-game checklists (checklists.ts): named lists the operator can show on stream.
+  -- checklist_games.game_id is the PRIMARY KEY, the same rule category_module_games
+  -- uses: a Twitch category links to at most one checklist, so switching to it can
+  -- only ever activate one list.
+  create table if not exists checklists (
+    id text primary key,
+    title text not null,
+    created_at text not null,
+    updated_at text not null
+  );
+
+  create table if not exists checklist_games (
+    game_id text primary key,
+    checklist_id text not null references checklists(id) on delete cascade,
+    game_name text not null,
+    created_at text not null
+  );
+
+  create table if not exists checklist_items (
+    id text primary key,
+    checklist_id text not null references checklists(id) on delete cascade,
+    text text not null,
+    done integer not null default 0,
+    position integer not null,
+    created_at text not null,
+    updated_at text not null
+  );
+
+  create index if not exists idx_checklist_items_list on checklist_items(checklist_id, position);
+
+  -- Which checklist is active and whether it is on stream. Single row (id = 1).
+  -- last_game_id is the category the active list was last chosen for: a signal for
+  -- that same category (a reconnect, a title-only update) must not undo a manual pick.
+  create table if not exists checklist_state (
+    id integer primary key check (id = 1),
+    active_checklist_id text references checklists(id) on delete set null,
+    show_on_stream integer not null default 0,
+    last_game_id text,
+    updated_at text not null default ''
+  );
+
   -- Settings test-run placeholders the operator changed (testValues.ts). One row per
   -- overridden key; no row means the built-in in src/shared/testRun.ts.
   create table if not exists automation_test_values (

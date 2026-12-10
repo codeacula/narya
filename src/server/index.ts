@@ -10,6 +10,7 @@ import { registerTestValueRoutes } from './testValues';
 import { startAutomaticAds } from './automaticAds';
 import { registerCategoryModuleRoutes } from './categoryModules';
 import { registerChattersRoutes } from './chatters';
+import { registerChecklistRoutes } from './checklists';
 import { registerCounterRoutes } from './counters';
 import {
   migrateLegacyAlerts,
@@ -178,6 +179,7 @@ registerOverlayBarRoutes(app);
 registerOverlayAdRoutes(app, runtimeState);
 registerHoldingSceneRoutes(app);
 registerPinnedCardRoutes(app);
+registerChecklistRoutes(app);
 registerScreenChatRoutes(app);
 registerMediaMuteRoutes(app);
 registerWindDownRoutes(app);
