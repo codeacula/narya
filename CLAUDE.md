@@ -14,7 +14,7 @@ For non-trivial features, write a short plan before implementation. Request conf
 
 Superpowers skills write specs and plans under `docs/superpowers/`, and committing them is fine — no need to relocate them to `.claude/plans/`.
 
-**"Make it so" means do as much of the work as possible.** When the operator says it, treat it as approval of the discussed plan and carry it through without checking in between steps: plan, implement, test, verify, fix what verification finds, and commit. Make reasonable calls yourself and record the assumptions in the handoff rather than stopping to ask. Stop only for something you cannot do or must not do on your own: credentials or OAuth sign-in, a decision that changes security or scope beyond the plan, or an irreversible outward-facing action (pushing to `main`, live Twitch moderation, real chat or Discord messages). "Make it so" does not lift any safety rule in this file. When you hand back, list anything you left undone and why.
+**"Make it so" means do as much of the work as possible.** When the operator says it, treat it as approval of the discussed plan and carry it through without checking in between steps: plan, implement, test, verify, fix what verification finds, and commit. Make reasonable calls yourself and record the assumptions in the handoff rather than stopping to ask. Stop only for something you cannot do or must not do on your own: credentials or OAuth sign-in, a decision that changes security or scope beyond the plan, or an irreversible outward-facing action (live Twitch moderation, real chat or Discord messages). Pushing to `main` is not one of these; see *Commit and PR guidelines*. "Make it so" does not lift any safety rule in this file. When you hand back, list anything you left undone and why.
 
 **Subagent models.** Pick the cheapest model that can do the subtask reliably, and set it explicitly when spawning:
 
@@ -218,6 +218,7 @@ src/
         AutomationPage.tsx    # automation trigger editor
         ModulesPage.tsx       # category module editor
         automation.ts         # React-free step/trigger limits, validation, run-result formatting
+        TestRunView.tsx       # Test values form + test-run result step list
     styles/
       tokens.css        # design tokens (colors, type, spacing, motion)
       panel.css         # cockpit layout + component styles
@@ -234,6 +235,7 @@ src/
     actionTemplates.ts  # {actor} {input} {arg1} {rest} … template renderer
     automation.ts       # composition root: executor + trigger dispatcher
     automationTriggers.ts # trigger repository, routes, seeded slash commands
+    testValues.ts       # Settings test-value overrides (automation_test_values) repo + routes
     categoryModules.ts  # category modules + the reward-group switch coordinator
     clips.ts            # clip buttons over the shared labeled-button repo
     rewardMedia.ts      # the media:play broadcast (reward bindings are Actions now)
@@ -274,6 +276,7 @@ src/
     retention.ts        # 90-day move of chat_messages/chat_events into data/streamer-tools.archive.sqlite + FTS search
     runtime.ts          # RuntimeState (Twitch auth token cache)
     rewardProvenance.ts # reward_id -> owning source; the per-app/operator reward isolation primitive
+    screenChat.ts       # on-screen chat clear watermark (screen_chat_clear) + routes; hides, never moderates
     sounds.ts           # sound buttons + playback events (labeled-button repo)
     static.ts           # serves dist/ for production
     streamCategories.ts # saved stream categories, their tags, and routes
@@ -299,6 +302,7 @@ src/
     api.ts              # client/server API and WebSocket payload contracts
     constants.ts        # shared timing constants
     roles.ts            # Twitch role inference from badges
+    testRun.ts          # test-run step classification (STEP_TEST_BEHAVIOR) + placeholder context
     time.ts             # formatAgo relative-time formatting
     tts.ts              # TTS tone presets
 ```
@@ -317,6 +321,10 @@ src/
 `automation.ts` is the composition root — `eventsub.ts` and `chat.ts` both need the executor and dispatcher, and neither can import `index.ts` (where `RuntimeState` is built) without a cycle.
 
 **Redis / external-apps subsystem** — registered third-party apps (`apps.ts`) exchange events with Narya over Redis Streams, outbound and inbound, entirely optional: every publish and the inbound consumer are true no-ops when `app_config.redisUrl` is unset (`eventBus.ts`, `redisInbound.ts`). Outbound, `eventBus.ts` fire-and-forgets `redeem`/`twitch_event`/`module_switch` envelopes onto `narya:<prefix>:events`; inbound, each app XADDs to its own `narya:<prefix>:inbound:<appId>`, and `redisInbound.ts` consumes those streams as a `narya-inbound` consumer group, turning each entry into a `redis_event` trigger fire through the dispatcher. **Stream keys are dev/prod-isolated by a single prefix resolver** — `streamPrefix()` in `redis.ts` picks `STREAMER_TOOLS_REDIS_PREFIX`, else `NODE_ENV`, else `'prod'` — so the outbound `:events` stream and every inbound `:inbound:<appId>` stream derive from the same function and can never drift apart, and a dev box sharing a `redisUrl` with production cannot cross-deliver. **The inbound consumer is additionally gated by `STREAMER_TOOLS_CONSUME_INBOUND=1`** (`config.ts`), so a dev box never joins the operator's live consumer group by accident even with a shared `redisUrl`. Delivery is **at-least-once with per-entry dedup and poison-message isolation**: `handleEntry` always XACKs after dispatch (or after a caught error) so one malformed entry never stalls the stream, `XAUTOCLAIM` reclaims entries orphaned by a crash between dispatch and XACK, and the dispatcher's `automation_runs` dedup key — namespaced per-app as `${appId}:${envelope.id ?? streamEntryId}` — makes the inevitable XAUTOCLAIM replay a no-op rather than a double-fire. Inbound payloads cross a trust boundary and are bounded (serialized `data` size, field count) and only dispatched through the dispatcher's `REDIS_SAFE_STEP_TYPES` subset, never the full step surface. **Twitch's own reward `canManage` is true for every Narya-minted reward regardless of which app asked** — `reward_provenance.source` (enforced via `rewardProvenance.ts`'s `ownsReward`) is the *only* boundary that keeps one registered app from reading or managing another app's (or the operator's) rewards through `/api/ext/*`. `appEventCatalog.ts`'s per-event data-key catalog is purely advisory (autocomplete/condition-picker hints only) and is capped separately from the per-payload bounds so an app whose keys embed ids or timestamps can't grow the catalog forever.
+
+**Clearing chat on screen is a watermark, not moderation.** `/clear` (the seeded dashboard slash command, Action step `clear_overlay_chat`) writes one row to `screen_chat_clear` (`cleared_at`) through `screenChat.ts` and broadcasts `overlay:chat-cleared { clearedAt }`. Nothing is deleted or marked deleted: `GET /api/chat/recent` returns only messages after both the session start and `cleared_at`, and `useChat` (which backs every on-stream chat surface: `/overlay`, `/overlay/chat`, the holding scenes and `/overlay/chatting`) filters at render time. The dashboard and tablet Chat panels keep every row and show a "Screen chat cleared" divider. `GET /api/overlay/chat-cleared` is on `OVERLAY_PATHS` so a source can seed itself; the POST is operator-only. **Never route an on-screen clear through `handleChatClear`** (`chat.ts`): that is the handler for a real Twitch CLEARCHAT, and it marks every message deleted and clears the pinned question. Clearing Twitch chat for everyone is the separate, opt-in step `twitch_clear_chat` (Helix DELETE /moderation/chat, scope `moderator:manage:chat_messages`), and the seeded `/clear` must stay hide-only. There is no undo: running `/clear` again moves the watermark forward.
+
+**Settings "Test" runs are dry runs outside the overlays.** The Triggers and Actions Test buttons send `{ test: true }`. The server then builds a placeholder context for the trigger's kind (`buildTestContext` in `src/shared/testRun.ts`; the operator's overrides live in `automation_test_values`, `testValues.ts`) and ignores any context the client sent. Only the steps `STEP_TEST_BEHAVIOR` marks `live` run for real: `show_text`, `play_media` and `tts_speak`, whose whole effect is transient overlay output. Every other step is skipped with a `Skipped in test: would …` detail and never reaches Twitch, OBS, Discord, chat, an LLM or stored state, even when it looks visual (`clear_overlay_chat` persists a watermark that blanks the live chat overlay; `set_pinned_topic` replaces the card on stream). A test writes no `automation_runs` row, so it cannot put the real trigger on cooldown. **Every new step type must be classified in `STEP_TEST_BEHAVIOR`.** It is a `Record`, so the typecheck fails until it is, and `src/server/testRun.test.ts` checks it against both step-type lists. Default to `dry_run` unless the step's only effect is overlay output. Quick actions call the same run route without the flag and still run for real.
 
 **Slash commands are server-owned.** Anything the operator types starting with `/` goes to `POST /api/automation/slash` and is executed or **rejected there**. It is never forwarded to Twitch. The client must not parse them: the parser this replaced fell through to `sendChatMessage` on an unknown command, so a typo was published to chat.
 
@@ -405,6 +413,8 @@ The OAuth redirect URIs stay in the environment because they cannot be derived �
 ## Commit and PR guidelines
 
 Before handing work back, commit completed changes unless the user asks not to or the work is intentionally in progress.
+
+**Work directly on `main`; no feature branches, and no need to ask before pushing** (operator decision, 2026-12-10). Once `bun run typecheck`, `bun test`, `bun run build` and `git diff --check` pass, commit on `main`, `git pull --rebase origin main`, and `git push origin main`. Each change is one focused commit that `git revert` undoes cleanly, because reverting is how an unwanted change is backed out. Never force-push or rewrite `main`. Review happens after the push, and review fixes land as new commits.
 
 Keep changes conceptually focused. Judge scope by architectural surface area rather than line count. If unrelated changes cross enough boundaries that correctness cannot be established confidently, split them along those boundaries. Avoid mixing unrelated UI, backend, and config changes in one commit.
 
