@@ -20,7 +20,8 @@ import {
   getCounters,
   getMediaAssets,
   getObsStatus,
-  runAction,
+  getTestValues,
+  testAction,
   updateAction,
 } from '../../services/dashboard';
 import { LlmStepFields } from './LlmStepFields';
@@ -40,6 +41,7 @@ import {
   removeStep,
   obsSceneHint,
   summarizeActionRunResult,
+  testValuesPreview,
   unplayableAssetIds,
   validateAction,
   counterReference,
@@ -47,6 +49,8 @@ import {
 import { EmptyState } from '../../ui/emptyState';
 import { useDirtyGuard, useDraft } from '../../ui/dirtyGuard';
 import { Icon } from '../../ui/icons';
+import type { TestValueOverrides } from '../../../shared/testRun';
+import { RunStepList, TestValuesUsed } from './TestRunView';
 
 const EMPTY_DRAFT: ActionUpsert = { name: '', description: '', enabled: true, quickDisable: false, steps: [] };
 
@@ -753,25 +757,15 @@ function StepRow({
 
 function RunResult({ result }: { result: ActionRunResult }) {
   const tone = actionRunResultTone(result);
-  const failures = result.steps.filter(step => step.status !== 'succeeded');
 
   return (
     <div className={`action-run-result action-run-result--${tone}`}>
       <div className="action-run-head">
-        <span className={`action-run-status action-run-status--${tone}`}>{result.status}</span>
+        <span className={`action-run-status action-run-status--${tone}`}>{result.testContext ? 'test' : result.status}</span>
         <span>{summarizeActionRunResult(result)}</span>
       </div>
-      {failures.length > 0 && (
-        <ul className="action-run-steps">
-          {failures.map(step => (
-            <li key={step.stepId}>
-              <span className={`action-run-step-status action-run-step-status--${step.status}`}>{step.status}</span>
-              <b>{STEP_TYPE_LABELS[step.type]}</b>
-              <span>{step.detail || 'No detail given.'}</span>
-            </li>
-          ))}
-        </ul>
-      )}
+      {result.testContext && <TestValuesUsed context={result.testContext} />}
+      <RunStepList steps={result.steps} />
     </div>
   );
 }
@@ -789,6 +783,15 @@ export function ActionsSettingsPage() {
   const [countersLoad, setCountersLoad] = useState<PickerLoad>(PICKER_LOADING);
   const [countersAttempt, setCountersAttempt] = useState(0);
   const [runs, setRuns] = useState<Record<string, ActionRunResult>>({});
+  // Only feeds the Test button's tooltip; a failed load just shows the built-ins.
+  const [testOverrides, setTestOverrides] = useState<TestValueOverrides>({});
+  useEffect(() => {
+    let cancelled = false;
+    void getTestValues()
+      .then(response => { if (!cancelled) setTestOverrides(response.overrides as TestValueOverrides); })
+      .catch(() => {});
+    return () => { cancelled = true; };
+  }, []);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -931,7 +934,7 @@ export function ActionsSettingsPage() {
     setBusyId(action.id);
     setMessage(null);
     setError(null);
-    void runAction(action.id)
+    void testAction(action.id)
       .then(result => setRuns(current => ({ ...current, [action.id]: result })))
       .catch(caught => setError(errorMessage(caught, 'Could not run the action')))
       .finally(() => setBusyId(null));
@@ -955,7 +958,7 @@ export function ActionsSettingsPage() {
           <div className="settings-split">
             <div className="settings-split-list">
               <div className="split-list-head">
-                <div className="set-sub">Pick an action to edit, run, or delete it.</div>
+                <div className="set-sub">Pick an action to edit, test, or delete it.</div>
                 <button className="modbtn gold" type="button" disabled={busy} onClick={startCreate}>New</button>
               </div>
 
@@ -1013,8 +1016,9 @@ export function ActionsSettingsPage() {
                       type="button"
                       disabled={busy || busyId === editingId}
                       onClick={() => { const action = actions.find(a => a.id === editingId); if (action) handleRun(action); }}
+                      title={`Test with placeholder values: ${testValuesPreview(null, testOverrides)}. Overlay steps run; the rest are dry runs.`}
                     >
-                      {busyId === editingId ? 'Running...' : 'Run'}
+                      {busyId === editingId ? 'Running...' : 'Test'}
                     </button>
                   )}
                   {editingId && (

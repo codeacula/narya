@@ -5,6 +5,7 @@ import type {
   Action,
   ActionRunResult,
   ActionStep,
+  ActionStepResult,
   ActionStepInput,
   ActionStepType,
   ActionUpsert,
@@ -33,6 +34,15 @@ import {
   MAX_LLM_INTERACTION_HISTORY,
   MAX_LLM_SYSTEM_PROMPT_LENGTH,
 } from '../../../shared/api';
+import {
+  buildTestContext,
+  describeTestContext,
+  isTestSkipDetail,
+  resolveTestValues,
+  TEST_SKIP_PREFIX,
+  type TestContextTrigger,
+  type TestValueOverrides,
+} from '../../../shared/testRun';
 import { normalizeProfileTag } from '../../../shared/viewerTags';
 import type { PickerLoad } from './listState';
 
@@ -714,12 +724,14 @@ export function isGlobalTrigger(trigger: AutomationTrigger): boolean {
  * differ (steps vs. actions).
  */
 export function actionRunResultTone(result: ActionRunResult): 'ok' | 'warn' | 'error' {
+  if (result.testContext) return testRunTone(result.steps);
   if (result.status === 'succeeded') return 'ok';
   if (result.status === 'failed') return 'error';
   return 'warn'; // partial and skipped both need explaining, neither is a clean success.
 }
 
 export function summarizeActionRunResult(result: ActionRunResult): string {
+  if (result.testContext) return summarizeTestSteps(result.steps);
   const failed = result.steps.filter(step => step.status === 'failed').length;
   const skipped = result.steps.filter(step => step.status === 'skipped').length;
   const succeeded = result.steps.filter(step => step.status === 'succeeded').length;
@@ -743,12 +755,17 @@ export function summarizeActionRunResult(result: ActionRunResult): string {
  * walk `.actions` instead of `.steps`.
  */
 export function runResultTone(result: TriggerRunResult): 'ok' | 'warn' | 'error' {
+  if (result.testContext) return testRunTone(result.actions.flatMap(action => action.steps));
   if (result.status === 'succeeded') return 'ok';
   if (result.status === 'failed') return 'error';
   return 'warn'; // partial and skipped both need explaining, neither is a clean success.
 }
 
 export function summarizeRunResult(result: TriggerRunResult): string {
+  if (result.testContext) {
+    if (result.actions.length === 0) return 'Test: nothing ran. Every action on this trigger is disabled.';
+    return summarizeTestSteps(result.actions.flatMap(action => action.steps));
+  }
   const failed = result.actions.filter(action => action.status === 'failed').length;
   const skipped = result.actions.filter(action => action.status === 'skipped').length;
   const partial = result.actions.filter(action => action.status === 'partial').length;
@@ -768,6 +785,63 @@ export function summarizeRunResult(result: TriggerRunResult): string {
     case 'skipped':
       return 'Skipped: nothing ran. Every action is disabled, or every asset it plays is unavailable.';
   }
+}
+
+// --- Test runs ---------------------------------------------------------------
+
+/**
+ * A test run skips every outward step on purpose ("Skipped in test: …"), so those
+ * skips are not problems: a test is clean unless a step actually failed, or a live
+ * step skipped for a real reason (an empty template, missing media).
+ */
+export function testRunTone(steps: ActionStepResult[]): 'ok' | 'warn' | 'error' {
+  if (steps.some(step => step.status === 'failed')) return 'error';
+  if (steps.some(step => step.status === 'skipped' && !isTestSkipDetail(step.detail))) return 'warn';
+  return 'ok';
+}
+
+export function summarizeTestSteps(steps: ActionStepResult[]): string {
+  const ran = steps.filter(step => step.status === 'succeeded').length;
+  const dry = steps.filter(step => step.status === 'skipped' && isTestSkipDetail(step.detail)).length;
+  const skipped = steps.filter(step => step.status === 'skipped' && !isTestSkipDetail(step.detail)).length;
+  const failed = steps.filter(step => step.status === 'failed').length;
+  const parts = [`${ran} step${ran === 1 ? '' : 's'} ran for real`];
+  if (dry > 0) parts.push(`${dry} dry run${dry === 1 ? '' : 's'} (not sent)`);
+  if (skipped > 0) parts.push(`${skipped} skipped`);
+  if (failed > 0) parts.push(`${failed} failed`);
+  return `Test: ${parts.join(', ')}.`;
+}
+
+export type RunStepLine = { key: string; label: string; status: string; tone: 'dry' | 'skipped' | 'failed'; detail: string };
+
+/**
+ * The lines a run result lists: every step that did not simply succeed. A test's
+ * dry runs read "dry run" with the "would …" text, minus the prefix the status
+ * already says.
+ */
+export function runStepLines(steps: ActionStepResult[]): RunStepLine[] {
+  return steps
+    .filter(step => step.status !== 'succeeded')
+    .map(step => {
+      const dry = step.status === 'skipped' && isTestSkipDetail(step.detail);
+      return {
+        key: step.stepId,
+        label: STEP_TYPE_LABELS[step.type],
+        status: dry ? 'dry run' : step.status,
+        tone: dry ? 'dry' : step.status === 'failed' ? 'failed' : 'skipped',
+        detail: dry ? step.detail.slice(TEST_SKIP_PREFIX.length) : step.detail || 'No detail given.',
+      };
+    });
+}
+
+/** The compact "what will this test fill in" line shown next to the Test button. */
+export function testValuesPreview(
+  trigger: TestContextTrigger | null,
+  overrides: TestValueOverrides,
+  moduleName?: string | null,
+): string {
+  const line = describeTestContext(buildTestContext(trigger, resolveTestValues(overrides), { moduleName }));
+  return line || 'no viewer values: a real run of this kind carries none';
 }
 
 // --- Validation --------------------------------------------------------------

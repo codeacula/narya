@@ -3508,6 +3508,70 @@ button.settings-item-row.is-selected .settings-item-main b { color: var(--fg-acc
 }
 .action-run-step-status--failed { color: var(--danger-fg); }
 .action-run-step-status--skipped { color: var(--warning-fg); }
+/* A test's dry run is expected, not a problem: info, not warning. */
+.action-run-step-status--dry { color: var(--info-fg); }
+
+/* ---- Test runs: what the placeholders were, and the editable values ---- */
+.test-values-used,
+.test-values-preview {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 12px;
+}
+.test-values-preview { color: var(--fg-3); margin: -4px 0 4px; }
+.test-values-used code,
+.test-values-preview code {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  overflow-wrap: anywhere;
+}
+.test-values-used-label {
+  flex: none;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+.test-values > .set-sub { padding: 10px 14px 0; max-width: 90ch; }
+.test-values form { display: grid; gap: 12px; padding: 12px 14px 14px; }
+.test-values-summary {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  cursor: pointer;
+  list-style-position: inside;
+}
+.test-values:not([open]) .test-values-summary { border-bottom: none; }
+.test-values-count {
+  margin-left: auto;
+  letter-spacing: 0.06em;
+  text-transform: none;
+  color: var(--fg-3);
+}
+.test-values-group { display: grid; gap: 6px; }
+.test-values-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+  gap: 8px 12px;
+}
+/* Tokens are case-sensitive: {actor} works, {ACTOR} does not. Never uppercase them. */
+.test-values-token {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--fg-3);
+}
+.test-values-summary::-webkit-details-marker { display: none; }
+.test-values-summary::before {
+  content: '▸';
+  font-size: 11px;
+  color: var(--fg-3);
+}
+.test-values[open] > .test-values-summary::before { content: '▾'; }
 
 /* ---- Triggers ---- */
 /* Scope is the thing to read at a glance: global = always armed. */

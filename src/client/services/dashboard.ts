@@ -12,6 +12,7 @@ import type {
   CategoryModuleInput,
   CategoryModulesResponse,
   TemplateContext,
+  TestValuesResponse,
   Viewer,
   ViewerDetails,
   ChatEntry,
@@ -785,6 +786,28 @@ export async function deleteAutomationTrigger(id: string): Promise<void> {
 /** Fires a trigger's enabled actions, bypassing its cooldowns. Backs the manual Quick actions buttons. */
 export async function runAutomationTrigger(id: string): Promise<TriggerRunResult> {
   return sendJson<TriggerRunResult>(`/api/automation/triggers/${encodeURIComponent(id)}/run`, 'POST', {});
+}
+
+/**
+ * The Settings Test button: the server fills the trigger kind's placeholder values,
+ * runs only the overlay steps for real, and dry-runs the rest (src/shared/testRun.ts).
+ */
+export async function testAutomationTrigger(id: string): Promise<TriggerRunResult> {
+  return sendJson<TriggerRunResult>(`/api/automation/triggers/${encodeURIComponent(id)}/run`, 'POST', { test: true });
+}
+
+/** A Settings test run of a bare Action, with the generic placeholder values. */
+export async function testAction(id: string): Promise<ActionRunResult> {
+  return sendJson<ActionRunResult>(`/api/actions/${encodeURIComponent(id)}/run`, 'POST', { test: true });
+}
+
+export async function getTestValues(): Promise<TestValuesResponse> {
+  return fetchJson<TestValuesResponse>('/api/automation/test-values');
+}
+
+/** Replaces the overrides: a blank or missing key goes back to its built-in. */
+export async function saveTestValues(overrides: Partial<Record<string, string>>): Promise<TestValuesResponse> {
+  return sendJson<TestValuesResponse>('/api/automation/test-values', 'PUT', { overrides });
 }
 
 export async function getTriggerOverrides(): Promise<TriggerOverride[]> {

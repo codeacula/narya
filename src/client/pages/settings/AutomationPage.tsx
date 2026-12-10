@@ -34,7 +34,7 @@ import {
   getCategoryModules,
   getTriggerOverrides,
   getViewerRewards,
-  runAutomationTrigger,
+  testAutomationTrigger,
   saveTriggerOverride,
   updateAutomationTrigger,
 } from '../../services/dashboard';
@@ -69,6 +69,7 @@ import {
   isLifecycleKind,
   runResultTone,
   summarizeRunResult,
+  testValuesPreview,
   supportsCooldowns,
   supportsOverrides,
   triggerScopeLabel,
@@ -76,6 +77,8 @@ import {
 } from './automation';
 import { EmptyState } from '../../ui/emptyState';
 import { Icon } from '../../ui/icons';
+import type { TestValueOverrides } from '../../../shared/testRun';
+import { RunStepList, TestValuesSection, TestValuesUsed } from './TestRunView';
 
 const ALERT_EVENT_KINDS: AlertEventKind[] = ['sub', 'gift', 'cheer', 'raid', 'follow'];
 
@@ -1169,6 +1172,7 @@ function TriggerEditor({
   onSubmit,
   onClose,
   onTest,
+  testPreview,
   onDelete,
   onSaveOverride,
   onDeleteOverride,
@@ -1208,6 +1212,8 @@ function TriggerEditor({
   onClose: () => void;
   /** Absent on an unsaved draft — there is nothing on the server to fire or remove yet. */
   onTest?: () => void;
+  /** The placeholders a Test press fills in, as one compact line. */
+  testPreview?: string;
   onDelete?: () => void;
   onSaveOverride: (triggerId: string, input: TriggerOverrideInput) => Promise<boolean>;
   onDeleteOverride: (id: string) => Promise<boolean>;
@@ -1245,7 +1251,14 @@ function TriggerEditor({
         </div>
         <div className="command-row-actions">
           {onTest && (
-            <button className="modbtn gold" type="button" disabled={saving || testing} onClick={onTest}>
+            <button
+              className="modbtn gold"
+              type="button"
+              disabled={saving || testing}
+              onClick={onTest}
+              title={testPreview ? `Test with placeholder values: ${testPreview}. Overlay steps run; the rest are dry runs.` : undefined}
+              aria-describedby={testPreview ? 'trigger-test-preview' : undefined}
+            >
               {testing ? 'Running...' : 'Test'}
             </button>
           )}
@@ -1255,6 +1268,13 @@ function TriggerEditor({
           <button className="modbtn" type="button" disabled={saving} onClick={onClose}>Close</button>
         </div>
       </div>
+
+      {onTest && testPreview && (
+        <div className="test-values-preview" id="trigger-test-preview">
+          <span className="test-values-used-label">Test fills</span>
+          <code>{testPreview}</code>
+        </div>
+      )}
 
       <div className="settings-mini-form">
         <label className="field">
@@ -1385,6 +1405,8 @@ export function AutomationSettingsPage() {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [openCount, setOpenCount] = useState(0);
   const [runs, setRuns] = useState<Record<string, TriggerRunResult>>({});
+  // The saved test-value overrides, fed by TestValuesSection, for the Test preview line.
+  const [testOverrides, setTestOverrides] = useState<TestValueOverrides>({});
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -1605,7 +1627,7 @@ export function AutomationSettingsPage() {
     setBusyId(trigger.id);
     setMessage(null);
     setError(null);
-    void runAutomationTrigger(trigger.id)
+    void testAutomationTrigger(trigger.id)
       .then(result => setRuns(current => ({ ...current, [trigger.id]: result })))
       .catch(caught => setError(errorMessage(caught, 'Could not run the trigger')))
       .finally(() => setBusyId(null));
@@ -1659,6 +1681,15 @@ export function AutomationSettingsPage() {
   // Test and Delete act on the saved trigger, so they only exist while one is open.
   const editingTrigger = editingId ? triggers.find(trigger => trigger.id === editingId) ?? null : null;
   const editingRun = editingId ? runs[editingId] ?? null : null;
+  // From the SAVED trigger, like the Test button itself: an unsaved phrase edit is not
+  // what the server will run.
+  const editingPreview = editingTrigger
+    ? testValuesPreview(
+        editingTrigger,
+        testOverrides,
+        editingTrigger.moduleId ? modules.find(module => module.id === editingTrigger.moduleId)?.name ?? null : null,
+      )
+    : undefined;
 
   return (
     <>
@@ -1785,10 +1816,12 @@ export function AutomationSettingsPage() {
                     <div className={`action-run-result action-run-result--${runResultTone(editingRun)}`}>
                       <div className="action-run-head">
                         <span className={`action-run-status action-run-status--${runResultTone(editingRun)}`}>
-                          {editingRun.status}
+                          {editingRun.testContext ? 'test' : editingRun.status}
                         </span>
                         <span>{summarizeRunResult(editingRun)}</span>
                       </div>
+                      {editingRun.testContext && <TestValuesUsed context={editingRun.testContext} />}
+                      <RunStepList steps={editingRun.actions.flatMap(action => action.steps)} />
                     </div>
                   )}
                   <TriggerEditor
@@ -1813,6 +1846,7 @@ export function AutomationSettingsPage() {
                     onSubmit={handleSubmit}
                     onClose={() => discardAllThen(closeEditor)}
                     onTest={editingTrigger ? () => handleRun(editingTrigger) : undefined}
+                    testPreview={editingPreview}
                     onDelete={editingTrigger ? () => handleDelete(editingTrigger) : undefined}
                     onSaveOverride={saveOverride}
                     onDeleteOverride={removeOverride}
@@ -1822,6 +1856,8 @@ export function AutomationSettingsPage() {
             </div>
           </div>
         </div>
+
+        <TestValuesSection onConfirmed={setTestOverrides} />
     </>
   );
 }
