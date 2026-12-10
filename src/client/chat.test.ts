@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import type { ChatMessage, ChatModerationEvent } from '../shared/api';
-import { applyModeration, overlayChatRowClass, overlayChatRows } from './chat';
+import { applyModeration, chatForStream, overlayChatRowClass, overlayChatRows } from './chat';
 
 function message(id: string, username: string): ChatMessage {
   return { id, username, message: 'hi', deletedAt: null, deletedReason: null } as unknown as ChatMessage;
@@ -43,5 +43,22 @@ describe('overlay chat rows', () => {
       .toBe('chat-message first-time mention exiting');
     // A moderated row never reaches the overlay, so it never gets a "moderated" class.
     expect(overlayChatRowClass(row('1', { deletedAt: '2026-11-14T12:00:00.000Z' }), false)).toBe('chat-message');
+  });
+});
+
+describe('chatForStream', () => {
+  const at = (id: string, receivedAt: string) => ({ ...message(id, 'v'), receivedAt }) as ChatMessage;
+  const rows = [at('last-stream', '2026-12-05T20:00:00.000Z'), at('now', '2026-12-10T19:00:00.400Z')];
+
+  test('a stream starting drops chat from before it, keeping its first second', () => {
+    expect(chatForStream(rows, '2026-12-10T19:00:00Z').map(m => m.id)).toEqual(['now']);
+  });
+
+  test('a stream ending clears the chat', () => {
+    expect(chatForStream(rows, null)).toEqual([]);
+  });
+
+  test('an unreadable start time leaves the chat alone rather than blanking it', () => {
+    expect(chatForStream(rows, 'not a date')).toEqual(rows);
   });
 });

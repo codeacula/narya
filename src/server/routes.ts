@@ -6,6 +6,7 @@ import { db } from './db';
 import { getEmoteMap } from './emotes';
 import { handle, HttpRouteError, parseJsonColumn } from './http';
 import { searchChatHistory } from './retention';
+import { getActiveStreamSession } from './streamSession';
 import {
   createClipButton,
   deleteClipButton,
@@ -70,7 +71,20 @@ export function registerCoreRoutes(app: Express, state: RuntimeState) {
     response.json(await clearManualMusic());
   });
 
+  // The overlays' chat seed (only the overlays read this). Scoped to the stream that is
+  // live right now: a browser source that loads before or between streams must not put
+  // the last stream's chat back on screen. Off stream there is nothing to show; chat
+  // that arrives meanwhile still reaches the overlay over the socket.
   app.get('/api/chat/recent', (_request, response) => {
+    const session = getActiveStreamSession();
+    if (!session) {
+      response.json([]);
+      return;
+    }
+    // Twitch's started_at has no milliseconds ("…:02Z") and received_at does
+    // ("…:02.123Z"); as strings the first sorts after the second, so normalise before
+    // comparing or a message from the stream's first second would be dropped.
+    const since = new Date(session.startedAt).toISOString();
     const rows = db
       .prepare(`
         select
@@ -88,10 +102,11 @@ export function registerCoreRoutes(app: Express, state: RuntimeState) {
           is_first_in_session as isFirstThisSession,
           is_first_ever as isFirstEver
         from chat_messages
+        where received_at >= ?
         order by received_at desc
         limit 40
       `)
-      .all()
+      .all(since)
       .reverse()
       .map((row) => {
         const r = row as Record<string, unknown> & { badgesJson: string | null; emotesJson: string | null };
