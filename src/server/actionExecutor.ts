@@ -40,6 +40,7 @@ import type { RuntimeState } from './runtime';
 import { speakText } from './tts';
 import { moderateTwitchUser, sendTwitchChatMessage, sendTwitchShoutout, sendTwitchWhisper } from './twitch/api';
 import { clearPinnedCard as clearPinnedCardImpl, normalizeTopic, setPinnedTopic as setPinnedTopicImpl } from './pinnedCard';
+import { clearScreenChat as clearScreenChatImpl } from './screenChat';
 import { setWindDownActive } from './windDown';
 import {
   applyWindDownTitle as applyWindDownTitleImpl,
@@ -96,6 +97,8 @@ export type ActionExecutorDeps = {
   /** `sourceLogin` is the invoking viewer, so moderation can take a viewer-derived topic down. */
   setPinnedTopic?: (text: string, sourceLogin: string | null, messageId: string | null) => void;
   clearPinnedCard?: () => void;
+  /** Hides chat received before now from every overlay. Display-only; deletes nothing. */
+  clearScreenChat?: () => void;
   /**
    * Applies an adjust_counter step. Returns null when the counter is gone, which
    * the step reports as a skip.
@@ -169,6 +172,7 @@ export function createActionExecutor(deps: ActionExecutorDeps): ActionExecutor {
     applyWindDownTitle = applyWindDownTitleImpl,
     setPinnedTopic = (text, sourceLogin, messageId) => { setPinnedTopicImpl(text, Date.now(), sourceLogin, messageId); },
     clearPinnedCard = clearPinnedCardImpl,
+    clearScreenChat = () => { clearScreenChatImpl(); },
     adjustCounter = adjustCounterRow,
     resolveCounter = getCounterValue,
   } = deps;
@@ -374,6 +378,13 @@ export function createActionExecutor(deps: ActionExecutorDeps): ActionExecutor {
       case 'clear_pinned_card':
         clearPinnedCard();
         return SUCCEEDED;
+
+      case 'clear_overlay_chat':
+        // A watermark, not moderation: no chat row changes and no chat:moderated goes
+        // out, so the dashboard keeps the conversation. The detail is the reply the
+        // dashboard command bar shows for /clear.
+        clearScreenChat();
+        return { status: 'succeeded', detail: 'Cleared the on-screen chat.' };
 
       case 'adjust_counter': {
         const rendered = render(step.payload.amountTemplate).trim();

@@ -400,6 +400,15 @@ db.exec(`
     updated_at text not null default ''
   );
 
+  -- When the operator last cleared the chat on screen (the clear_overlay_chat step,
+  -- /clear). Single row (id = 1); no row means never. Display-only: overlays hide chat
+  -- received before it, and no chat_messages row is touched. Persisted so a restart or
+  -- a refreshed browser source does not put the cleared chat back on stream.
+  create table if not exists screen_chat_clear (
+    id integer primary key check (id = 1),
+    cleared_at text not null
+  );
+
   -- Durable named tallies. The value column is deliberately signed: a counter is
   -- not necessarily a tally, and clamping at zero would discard a deliberate
   -- negative. The key column is the counter template token, and is unique.

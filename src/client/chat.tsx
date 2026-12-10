@@ -1,10 +1,11 @@
 import React from 'react';
 import { OVERLAY_CHAT_EXPIRE_MS, OVERLAY_CHAT_FADE_MS } from '../shared/constants';
 import { getRoleFromBadges, type Role } from '../shared/roles';
-import type { ChatMessage, ChatModerationEvent, OverlayStreamSession } from '../shared/api';
+import type { ChatMessage, ChatModerationEvent, OverlayStreamSession, ScreenChatCleared } from '../shared/api';
 import { isMentionOf, parseLinkToken } from './chatText';
+import { useLiveValue } from './liveValue';
 import { useSocket, useSocketReconnect } from './realtime';
-import { getEmotes, getHealth, getRecentChat } from './services/dashboard';
+import { getEmotes, getHealth, getRecentChat, getScreenChatCleared } from './services/dashboard';
 
 export type { ChatMessage, ChatModerationEvent } from '../shared/api';
 export type { Role } from '../shared/roles';
@@ -116,6 +117,30 @@ export function applyModeration(messages: ChatMessage[], event: ChatModerationEv
   });
 }
 
+/**
+ * Chat received strictly after the operator cleared the screen (/clear); everything when
+ * it was never cleared or the time is unreadable. Applied on top of chatForStream, and
+ * at render time rather than to stored state, so a seed fetch that lands after a clear
+ * cannot bring the cleared rows back. Nothing is deleted: the rows simply are not shown.
+ */
+export function chatAfterScreenClear<T extends { receivedAt: string }>(messages: T[], clearedAt: string | null): T[] {
+  if (!clearedAt) return messages;
+  const since = Date.parse(clearedAt);
+  if (Number.isNaN(since)) return messages;
+  return messages.filter(message => Date.parse(message.receivedAt) > since);
+}
+
+const NEVER_CLEARED: ScreenChatCleared = { clearedAt: null };
+
+const fetchScreenChatCleared = (): Promise<ScreenChatCleared> =>
+  getScreenChatCleared().then(clearedAt => ({ clearedAt }));
+
+/** The /clear watermark, seeded from REST and kept current over `overlay:chat-cleared`. */
+export function useScreenChatClearedAt(): string | null {
+  const [state] = useLiveValue<ScreenChatCleared>(fetchScreenChatCleared, 'overlay:chat-cleared', NEVER_CLEARED);
+  return state.clearedAt;
+}
+
 /** Chat from the stream that started at `startedAt`; none when off stream. */
 export function chatForStream(messages: ChatMessage[], startedAt: string | null): ChatMessage[] {
   if (!startedAt) return [];
@@ -207,7 +232,11 @@ export function useChat(expireAfterMs = 0) {
     }, []),
   );
 
-  return messages;
+  // useChat backs only the on-stream surfaces (ChatPanel, HoldingChat), so the /clear
+  // watermark applies to every one of them here. The dashboard and tablet render chat
+  // through their own feed and keep every message.
+  const clearedAt = useScreenChatClearedAt();
+  return React.useMemo(() => chatAfterScreenClear(messages, clearedAt), [messages, clearedAt]);
 }
 
 // Shared across every useEmotes() caller in a document so a page with multiple

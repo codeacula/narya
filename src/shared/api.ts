@@ -740,6 +740,17 @@ export type LatestEvents = {
   raid: LatestEvent | null;
 };
 
+/**
+ * GET /api/overlay/chat-cleared and the `overlay:chat-cleared` event payload: when the
+ * operator last cleared the chat ON SCREEN (the `clear_overlay_chat` step, `/clear`).
+ * Overlay chat shows only messages received after it. Nothing is deleted or moderated;
+ * the dashboard keeps every message and draws a divider here. Null when never cleared.
+ */
+export type ScreenChatCleared = {
+  /** RFC3339 (server clock), or null. */
+  clearedAt: string | null;
+};
+
 /** GET /api/overlay/stream-session and the `overlay:stream-session` event payload. */
 export type OverlayStreamSession = {
   /** RFC3339 start of the active stream session, or null when off-stream. */
@@ -1002,6 +1013,7 @@ export type ActionStepType =
   | 'set_wind_down'
   | 'set_pinned_topic'
   | 'clear_pinned_card'
+  | 'clear_overlay_chat'
   | 'adjust_counter'
   | 'quote_add'
   | 'quote_show';
@@ -1090,6 +1102,13 @@ export type SetPinnedTopicPayload = { template: string };
 export type ClearPinnedCardPayload = Record<string, never>;
 
 /**
+ * Clears the chat ON SCREEN only (see ScreenChatCleared): overlays stop showing what
+ * was said before now. Nothing is deleted or moderated, and Twitch chat is untouched.
+ * Nothing to configure.
+ */
+export type ClearOverlayChatPayload = Record<string, never>;
+
+/**
  * `add` moves the counter by `amountTemplate`; `set` assigns it. There is no
  * separate `reset` mode because resetting is `set` with `0` — one mode fewer to
  * validate, render, and explain.
@@ -1155,6 +1174,7 @@ export type ActionStep =
   | { id: string; position: number; enabled: boolean; delayMs: number; type: 'set_wind_down'; payload: SetWindDownPayload }
   | { id: string; position: number; enabled: boolean; delayMs: number; type: 'set_pinned_topic'; payload: SetPinnedTopicPayload }
   | { id: string; position: number; enabled: boolean; delayMs: number; type: 'clear_pinned_card'; payload: ClearPinnedCardPayload }
+  | { id: string; position: number; enabled: boolean; delayMs: number; type: 'clear_overlay_chat'; payload: ClearOverlayChatPayload }
   | { id: string; position: number; enabled: boolean; delayMs: number; type: 'adjust_counter'; payload: AdjustCounterPayload }
   | { id: string; position: number; enabled: boolean; delayMs: number; type: 'quote_add'; payload: QuoteAddPayload }
   | { id: string; position: number; enabled: boolean; delayMs: number; type: 'quote_show'; payload: QuoteShowPayload };

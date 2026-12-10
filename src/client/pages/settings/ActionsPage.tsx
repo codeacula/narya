@@ -473,6 +473,15 @@ function StepPayloadFields({
     case 'clear_pinned_card':
       return <p className="action-hint">Takes down the pinned card, whether it is a question or a topic.</p>;
 
+    case 'clear_overlay_chat':
+      return (
+        <p className="action-hint">
+          Hides the chat that is on stream now, on every overlay. Nothing is deleted: the
+          dashboard keeps every message and marks where the screen was cleared, and Twitch
+          chat is untouched.
+        </p>
+      );
+
     case 'adjust_counter': {
       const counterRef = counterReference(step.payload.counterId, counters.list, counters.load);
       return (

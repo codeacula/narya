@@ -8,7 +8,7 @@ import {
   timeoutViewer,
 } from '../../services/dashboard';
 import type { ChatEntry, Viewer, ChatSender } from '../../../shared/api';
-import { renderContent, useEmotes } from '../../chat';
+import { renderContent, useEmotes, useScreenChatClearedAt } from '../../chat';
 import { isMentionOf } from '../../chatText';
 import { errorMessage } from '../../errors';
 import {
@@ -21,6 +21,7 @@ import { loadPhase } from '../../refreshHealth';
 import { StaleNotice } from '../staleNotice';
 import { chatEmpty } from './feedEmpty';
 import { FeedEmptyState } from './FeedEmptyState';
+import { screenClearDividerIndex, screenClearLabel } from './screenClear';
 
 /** How long an armed ban stays armed before reverting. Long enough to read the
  *  relabelled button and press it, short enough that walking away disarms it. */
@@ -416,6 +417,17 @@ export function Chat({ ctx, canModerate = false, revealOnTap = false }: { ctx: P
     [displayedChat, ctx.currentSessionId],
   );
 
+  // Where the operator last cleared the chat on screen (/clear). The overlays hide what
+  // is above it; here every row stays and the divider says what viewers can see.
+  const screenClearedAt = useScreenChatClearedAt();
+  const screenClearIndex = React.useMemo(
+    () => screenClearDividerIndex(displayedChat, screenClearedAt),
+    [displayedChat, screenClearedAt],
+  );
+  const screenClearDivider = screenClearIndex >= 0 && screenClearedAt ? (
+    <div className="chat-divider screen-cleared" role="separator">{screenClearLabel(screenClearedAt)}</div>
+  ) : null;
+
   // Says why the list is empty: loading, a failed load, a quiet chat, or a search
   // that matched nothing (feedEmpty.ts).
   const empty = chatEmpty({
@@ -458,6 +470,7 @@ export function Chat({ ctx, canModerate = false, revealOnTap = false }: { ctx: P
           return (
             <React.Fragment key={m.id}>
               {index === currentSessionStart && <div className="chat-divider">this stream</div>}
+              {index === screenClearIndex && screenClearDivider}
               <ChatMessageRow
                 m={m}
                 viewer={ctx.viewers[login]}
@@ -478,6 +491,7 @@ export function Chat({ ctx, canModerate = false, revealOnTap = false }: { ctx: P
             </React.Fragment>
           );
         })}
+        {screenClearIndex === displayedChat.length && screenClearDivider}
       </div>
     </>
   );

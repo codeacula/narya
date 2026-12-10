@@ -54,6 +54,7 @@ const STEP_TYPES = new Set<ActionStepType>([
   'set_wind_down',
   'set_pinned_topic',
   'clear_pinned_card',
+  'clear_overlay_chat',
   'adjust_counter',
   'quote_add',
   'quote_show',
@@ -336,6 +337,7 @@ function normalizeStepPayload(type: ActionStepType, payload: unknown): ActionSte
       return { template: requireTemplate(value.template, 'Pinned topic steps need a template.') };
 
     case 'clear_pinned_card':
+    case 'clear_overlay_chat':
       return {};
 
     case 'adjust_counter': {

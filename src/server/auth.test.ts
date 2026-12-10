@@ -164,6 +164,20 @@ describe('requireDashboardToken', () => {
     expect(call.nextCalled).toBe(false);
   });
 
+  test('lets the overlay token read the screen-chat watermark', () => {
+    setToken(OPERATOR);
+    const call = callMiddleware({ path: '/api/overlay/chat-cleared', token: getOverlayToken()! });
+    expect(call.nextCalled).toBe(true);
+  });
+
+  // A browser source that could POST here would blank the chat on every other source.
+  test('blocks the overlay token from clearing the screen chat', () => {
+    setToken(OPERATOR);
+    const call = callMiddleware({ method: 'POST', path: '/api/overlay/chat-cleared', token: getOverlayToken()! });
+    expect(call.status).toBe(403);
+    expect(call.nextCalled).toBe(false);
+  });
+
   test('blocks the overlay token from reading wind-down settings', () => {
     setToken(OPERATOR);
     const call = callMiddleware({ path: '/api/wind-down/settings', token: getOverlayToken()! });

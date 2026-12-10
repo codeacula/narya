@@ -83,6 +83,7 @@ import type {
   HoldingScenesState,
   HoldingScenesText,
   PinnedCard,
+  ScreenChatCleared,
   OverlayAdBreak,
   OverlayPlaceholders,
   OverlayStreamSession,
@@ -636,6 +637,11 @@ export async function saveNextStream(text: string): Promise<HoldingScenesState> 
 /** Replace the holding scenes' wording; an empty field means the scene's default. */
 export async function saveHoldingScenesText(text: HoldingScenesText): Promise<HoldingScenesState> {
   return sendJson<HoldingScenesState>('/api/holding-scenes/text', 'PUT', { text });
+}
+
+/** When the chat was last cleared on screen (/clear); null when never. Overlay-readable. */
+export async function getScreenChatCleared(): Promise<string | null> {
+  return (await fetchJson<ScreenChatCleared>('/api/overlay/chat-cleared')).clearedAt;
 }
 
 export async function getPinnedCard(): Promise<PinnedCard | null> {

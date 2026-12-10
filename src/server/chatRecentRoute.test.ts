@@ -22,6 +22,7 @@ beforeAll(async () => {
 });
 
 beforeEach(() => {
+  db.exec('delete from screen_chat_clear');
   db.exec('delete from chat_messages');
   db.exec('delete from stream_session_chatters');
   db.exec('delete from stream_sessions');
@@ -63,6 +64,34 @@ test('a message in the stream\'s first second is kept though Twitch\'s start has
   getOrStartStreamSession('twitch:recent-2', '2026-12-10T19:00:00Z');
   insertChat('first-second', '2026-12-10T19:00:00.400Z');
   expect(await recentIds()).toEqual(['first-second']);
+});
+
+// /clear hides the chat on screen. A browser source refreshed after it must not seed the
+// cleared rows back, and the rows themselves are left exactly as they were.
+test('after /clear only chat received since the clear is seeded, and nothing is deleted', async () => {
+  getOrStartStreamSession('twitch:recent-clear', '2026-12-10T19:00:00Z');
+  insertChat('before', '2026-12-10T20:41:00.000Z');
+  insertChat('at-the-clear', '2026-12-10T20:42:00.000Z');
+  insertChat('after', '2026-12-10T20:43:00.000Z');
+  db.prepare("insert into screen_chat_clear (id, cleared_at) values (1, '2026-12-10T20:42:00.000Z')").run();
+  try {
+    expect(await recentIds()).toEqual(['after']);
+    const deleted = db.prepare('select count(*) as n from chat_messages where deleted_at is not null').get() as { n: number };
+    expect(deleted.n).toBe(0);
+  } finally {
+    db.exec('delete from screen_chat_clear');
+  }
+});
+
+test('a clear from before the stream started changes nothing', async () => {
+  db.prepare("insert into screen_chat_clear (id, cleared_at) values (1, '2026-12-05T21:00:00.000Z')").run();
+  try {
+    getOrStartStreamSession('twitch:recent-old-clear', '2026-12-10T19:00:00Z');
+    insertChat('a', '2026-12-10T19:05:00.000Z');
+    expect(await recentIds()).toEqual(['a']);
+  } finally {
+    db.exec('delete from screen_chat_clear');
+  }
 });
 
 test('once the stream ends its chat is no longer seeded', async () => {

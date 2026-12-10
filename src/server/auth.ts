@@ -62,6 +62,10 @@ const OVERLAY_PATHS = new Set([
   // live under /api/pinned-card and are deliberately absent, so a browser source cannot
   // put text on stream. No message id or author login is on the payload.
   '/api/overlay/pinned-card',
+  // Overlay chat seeds its "cleared on screen" watermark from this: one timestamp or
+  // null. The POST on the same path is operator-only by the GET-only rule above, so a
+  // browser source can read when the screen was cleared but never clear it.
+  '/api/overlay/chat-cleared',
 ]);
 
 // Events an overlay connection is allowed to receive. Everything else — whispers,
@@ -97,6 +101,9 @@ const OVERLAY_EVENTS = new Set([
   // The top bar's four latest names (and cheer/raid amounts) — the same field-by-field
   // payload as GET /api/overlay/latest-events, nothing else.
   'overlay:latest-events',
+  // One nullable timestamp: when the operator cleared the chat on screen. Display-only;
+  // no message ids, no moderation detail.
+  'overlay:chat-cleared',
 ]);
 
 // Derived rather than separately configured so the operator has exactly one

@@ -6,6 +6,7 @@ import { db } from './db';
 import { getEmoteMap } from './emotes';
 import { handle, HttpRouteError, parseJsonColumn } from './http';
 import { searchChatHistory } from './retention';
+import { getScreenChatCleared } from './screenChat';
 import { getActiveStreamSession } from './streamSession';
 import {
   createClipButton,
@@ -85,6 +86,11 @@ export function registerCoreRoutes(app: Express, state: RuntimeState) {
     // ("…:02.123Z"); as strings the first sorts after the second, so normalise before
     // comparing or a message from the stream's first second would be dropped.
     const since = new Date(session.startedAt).toISOString();
+    // And only what arrived after the operator last cleared the screen (/clear), so a
+    // refreshed browser source does not bring the cleared chat back. Strictly after,
+    // matching the overlays' own filter (chatAfterScreenClear). '' when never cleared
+    // sorts below every timestamp.
+    const clearedAt = getScreenChatCleared().clearedAt ?? '';
     const rows = db
       .prepare(`
         select
@@ -102,11 +108,11 @@ export function registerCoreRoutes(app: Express, state: RuntimeState) {
           is_first_in_session as isFirstThisSession,
           is_first_ever as isFirstEver
         from chat_messages
-        where received_at >= ?
+        where received_at >= ? and received_at > ?
         order by received_at desc
         limit 40
       `)
-      .all(since)
+      .all(since, clearedAt)
       .reverse()
       .map((row) => {
         const r = row as Record<string, unknown> & { badgesJson: string | null; emotesJson: string | null };

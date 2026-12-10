@@ -378,6 +378,9 @@ html, body { margin: 0; height: 100%; overflow: hidden; }
   border-top: 1px solid var(--border-1); border-bottom: 1px solid var(--border-1);
 }
 .chat-divider::after { content: ''; flex: 1; height: 1px; background: var(--border-1); }
+/* /clear: above this line the overlays show nothing; the rows are still here. */
+.chat-divider.screen-cleared { color: var(--info-fg); background: var(--info-bg); border-color: var(--info-border); }
+.chat-divider.screen-cleared::after { background: var(--info-border); }
 .msg .badges { display: inline-flex; gap: 4px; vertical-align: middle; margin-right: 6px; }
 .cbadge {
   width: 16px; height: 16px; border-radius: 3px;

@@ -578,31 +578,67 @@ const SEED_COMMANDS: SeedCommand[] = [
   },
 ];
 
+/**
+ * `/clear` hides the chat on stream without deleting it (the clear_overlay_chat step).
+ * Seeded under its own runOnce key, after the four above: their key has already run on
+ * existing installs, so adding this to SEED_COMMANDS would never reach them. It does
+ * NOT clear Twitch chat; that would be a different step the operator adds on purpose.
+ */
+const SEED_CLEAR_COMMAND: SeedCommand = {
+  name: 'Clear screen chat',
+  description: 'Hide the chat on stream (overlays only). Nothing is deleted, and Twitch chat is untouched. Usage: /clear',
+  command: '/clear',
+  aliases: [],
+  step: { type: 'clear_overlay_chat', enabled: true, delayMs: 0, payload: {} },
+};
+
+const selectSlashConfigs = db.prepare("select config_json as configJson from automation_triggers where kind = 'dashboard_slash'");
+
+/** Whether any dashboard command (enabled or not) already answers to `word`. */
+function slashWordTaken(word: string): boolean {
+  return (selectSlashConfigs.all() as { configJson: string }[]).some(row => {
+    try {
+      const config = JSON.parse(row.configJson) as { command?: unknown; aliases?: unknown };
+      return config.command === word || (Array.isArray(config.aliases) && config.aliases.includes(word));
+    } catch {
+      return false;
+    }
+  });
+}
+
+function insertSeedCommand(seed: SeedCommand, now: string): void {
+  const actionId = crypto.randomUUID();
+  insertSeedAction.run(actionId, availableActionName(seed.name), seed.description, now, now);
+  insertSeedStep.run(crypto.randomUUID(), actionId, seed.step.type, JSON.stringify(seed.step.payload), now, now);
+  const triggerId = crypto.randomUUID();
+  insertTriggerRow.run(
+    triggerId,
+    'dashboard_slash',
+    seed.name,
+    actionId,
+    null,
+    1,
+    JSON.stringify({ command: seed.command, aliases: seed.aliases }),
+    JSON.stringify([]),
+    0,
+    0,
+    now,
+    now,
+  );
+  insertTriggerActionRow.run(triggerId, actionId, 0, 1);
+}
+
 /** Idempotent via runOnce: the operator's later edits and deletions are never undone. */
 export function seedBuiltInSlashCommands(): void {
   runOnce('seed-builtin-dashboard-slash-commands', () => {
     const now = new Date().toISOString();
-    for (const seed of SEED_COMMANDS) {
-      const actionId = crypto.randomUUID();
-      insertSeedAction.run(actionId, availableActionName(seed.name), seed.description, now, now);
-      insertSeedStep.run(crypto.randomUUID(), actionId, seed.step.type, JSON.stringify(seed.step.payload), now, now);
-      const triggerId = crypto.randomUUID();
-      insertTriggerRow.run(
-        triggerId,
-        'dashboard_slash',
-        seed.name,
-        actionId,
-        null,
-        1,
-        JSON.stringify({ command: seed.command, aliases: seed.aliases }),
-        JSON.stringify([]),
-        0,
-        0,
-        now,
-        now,
-      );
-      insertTriggerActionRow.run(triggerId, actionId, 0, 1);
-    }
+    for (const seed of SEED_COMMANDS) insertSeedCommand(seed, now);
+  });
+  runOnce('seed-builtin-dashboard-slash-clear', () => {
+    // An operator who already made their own /clear keeps it; a second trigger on the
+    // same word would only shadow one or the other.
+    if (slashWordTaken(SEED_CLEAR_COMMAND.command)) return;
+    insertSeedCommand(SEED_CLEAR_COMMAND, new Date().toISOString());
   });
 }
 

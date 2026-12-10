@@ -193,6 +193,16 @@ function summarizeResults(results: ActionRunResult[]): string {
   return results.map(detailOf).filter(Boolean).join('; ').slice(0, MAX_DETAIL_LENGTH);
 }
 
+/** What succeeded steps reported (most report nothing), for a slash command's reply. */
+function successDetails(results: ActionRunResult[]): string {
+  return results
+    .flatMap(result => result.steps)
+    .filter(step => step.status === 'succeeded' && step.detail)
+    .map(step => step.detail)
+    .join(' ')
+    .slice(0, MAX_DETAIL_LENGTH);
+}
+
 function tokenize(text: string): string[] {
   return text.split(/\s+/).filter(Boolean);
 }
@@ -619,9 +629,12 @@ export function createTriggerDispatcher(deps: TriggerDispatcherDeps): TriggerDis
 
     const status = summary.status;
     const ok = status === 'succeeded' || status === 'partial';
+    // A step that has something to say on success (/clear's "Cleared the on-screen
+    // chat.", a counter's new value) is the reply; otherwise a plain "ran".
     // A skipped run means every step rendered empty — almost always a missing argument.
+    const said = status === 'succeeded' ? successDetails(summary.actions) : '';
     const message = ok
-      ? `${word} ran.`
+      ? said || `${word} ran.`
       : status === 'skipped'
         ? `${word} did nothing — check the command's arguments.`
         : `${word} failed. ${summarizeResults(summary.actions)}`.trim();

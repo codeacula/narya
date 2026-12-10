@@ -540,17 +540,17 @@ describe('seedBuiltInSlashCommands', () => {
     db.exec("delete from schema_migrations where id like 'seed-builtin%'");
   });
 
-  test('seeds shoutout, whisper, timeout, and ban as editable rows', () => {
+  test('seeds shoutout, whisper, timeout, ban, and clear as editable rows', () => {
     seedBuiltInSlashCommands();
 
     const triggers = listEnabledTriggersOfKind('dashboard_slash');
-    expect(triggers).toHaveLength(4);
+    expect(triggers).toHaveLength(5);
 
     const byCommand = new Map(triggers.map(item => {
       if (item.kind !== 'dashboard_slash') throw new Error('unreachable');
       return [item.config.command, item];
     }));
-    expect([...byCommand.keys()].sort()).toEqual(['/ban', '/shoutout', '/timeout', '/whisper']);
+    expect([...byCommand.keys()].sort()).toEqual(['/ban', '/clear', '/shoutout', '/timeout', '/whisper']);
 
     const shoutout = byCommand.get('/shoutout');
     if (shoutout?.kind !== 'dashboard_slash') throw new Error('unreachable');
@@ -592,26 +592,103 @@ describe('seedBuiltInSlashCommands', () => {
     seedBuiltInSlashCommands();
     seedBuiltInSlashCommands();
 
-    expect(listEnabledTriggersOfKind('dashboard_slash')).toHaveLength(4);
+    expect(listEnabledTriggersOfKind('dashboard_slash')).toHaveLength(5);
   });
 
   test('does not collide with an action the operator already named "Shoutout"', () => {
     createAction({ name: 'Shoutout', description: '', enabled: true, steps: [{ type: 'obs_transition', enabled: true, delayMs: 0, payload: {} }] });
 
     expect(() => seedBuiltInSlashCommands()).not.toThrow();
-    expect(listEnabledTriggersOfKind('dashboard_slash')).toHaveLength(4);
+    expect(listEnabledTriggersOfKind('dashboard_slash')).toHaveLength(5);
   });
 
   test('writes exactly one join row (position 0, enabled) and a non-empty name for each seeded trigger', () => {
     seedBuiltInSlashCommands();
 
     const triggers = listEnabledTriggersOfKind('dashboard_slash');
-    expect(triggers).toHaveLength(4);
+    expect(triggers).toHaveLength(5);
     for (const trigger of triggers) {
       expect(trigger.name.trim().length).toBeGreaterThan(0);
       expect(trigger.actions).toHaveLength(1);
       expect(trigger.actions[0]).toMatchObject({ position: 0, enabled: true });
       expect(trigger.actions[0]!.actionId.length).toBeGreaterThan(0);
     }
+  });
+
+  function clearTrigger() {
+    return listAutomationTriggers().find(item => item.kind === 'dashboard_slash' && item.config.command === '/clear');
+  }
+
+  test('/clear runs only the hide-only screen clear, never a Twitch clear', () => {
+    seedBuiltInSlashCommands();
+
+    const clear = clearTrigger();
+    expect(clear).toBeDefined();
+    expect(clear!.globalCooldownMs).toBe(0);
+    expect(clear!.userCooldownMs).toBe(0);
+    const steps = db.prepare('select step_type as stepType from action_steps where action_id = ?')
+      .all(clear!.actions[0]!.actionId) as { stepType: string }[];
+    expect(steps.map(row => row.stepType)).toEqual(['clear_overlay_chat']);
+  });
+
+  // The original key has already run on the operator's database, so /clear must ride
+  // its own key or it would never arrive there.
+  test('/clear reaches an install whose original four were seeded before it existed', () => {
+    seedBuiltInSlashCommands();
+    deleteAutomationTrigger(clearTrigger()!.id);
+    db.exec("delete from schema_migrations where id = 'seed-builtin-dashboard-slash-clear'");
+
+    seedBuiltInSlashCommands();
+
+    const commands = listEnabledTriggersOfKind('dashboard_slash')
+      .map(item => (item.kind === 'dashboard_slash' ? item.config.command : ''))
+      .sort();
+    expect(commands).toEqual(['/ban', '/clear', '/shoutout', '/timeout', '/whisper']);
+  });
+
+  test('a deleted /clear stays deleted', () => {
+    seedBuiltInSlashCommands();
+    deleteAutomationTrigger(clearTrigger()!.id);
+
+    seedBuiltInSlashCommands();
+    expect(clearTrigger()).toBeUndefined();
+  });
+
+  test('an edited /clear keeps the operator\'s edits', () => {
+    seedBuiltInSlashCommands();
+    const clear = clearTrigger()!;
+    if (clear.kind !== 'dashboard_slash') throw new Error('unreachable');
+    updateAutomationTrigger(clear.id, {
+      kind: 'dashboard_slash',
+      name: 'Wipe',
+      moduleId: null,
+      enabled: true,
+      globalCooldownMs: 0,
+      userCooldownMs: 0,
+      config: { command: '/clear', aliases: ['/cls'] },
+      actions: clear.actions,
+      conditions: [],
+    });
+
+    seedBuiltInSlashCommands();
+    const after = clearTrigger();
+    expect(after?.name).toBe('Wipe');
+    if (after?.kind !== 'dashboard_slash') throw new Error('unreachable');
+    expect(after.config.aliases).toEqual(['/cls']);
+  });
+
+  test('an operator who already made their own /clear keeps it, with no second one', () => {
+    createAutomationTrigger(input({
+      kind: 'dashboard_slash',
+      name: 'My clear',
+      globalCooldownMs: 0,
+      userCooldownMs: 0,
+      config: { command: '/clear', aliases: [] },
+    }));
+
+    seedBuiltInSlashCommands();
+
+    const clears = listAutomationTriggers().filter(item => item.kind === 'dashboard_slash' && item.config.command === '/clear');
+    expect(clears.map(item => item.name)).toEqual(['My clear']);
   });
 });

@@ -735,6 +735,25 @@ describe('the pinned card steps', () => {
   });
 });
 
+describe('clear_overlay_chat', () => {
+  // Hide-only: it moves the on-screen watermark and nothing else — no moderation
+  // broadcast, no Twitch call, no chat message.
+  test('clears the screen chat and reports it, touching nothing else', async () => {
+    let cleared = 0;
+    const h = harness(action([step({ type: 'clear_overlay_chat', payload: {} } as never)]), {
+      clearScreenChat: () => { cleared += 1; },
+    });
+    const result = await run(h);
+    expect(result.status).toBe('succeeded');
+    expect(result.steps[0]).toMatchObject({ status: 'succeeded', detail: 'Cleared the on-screen chat.' });
+    expect(cleared).toBe(1);
+    expect(h.calls.broadcasts).toEqual([]);
+    expect(h.calls.chats).toEqual([]);
+    expect(h.calls.timeouts).toEqual([]);
+    expect(h.calls.bans).toEqual([]);
+  });
+});
+
 // --- adjust_counter -----------------------------------------------------------
 
 /**
