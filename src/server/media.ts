@@ -39,7 +39,7 @@ export function mediaScanRoot(): string {
 }
 
 /** Folders under the media root that hold redeem-playable media. */
-const MEDIA_ROOTS = ['clips', 'sounds'];
+export const MEDIA_ROOTS = ['clips', 'sounds'] as const;
 
 const KIND_BY_EXTENSION: Record<string, MediaKind> = {
   '.mp4': 'video',
