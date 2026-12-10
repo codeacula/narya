@@ -376,6 +376,16 @@ db.exec(`
     updated_at text not null default ''
   );
 
+  -- The operator's wording for each holding scene. A row per edited scene; an empty
+  -- field (or no row) means the scene draws its default copy (HOLDING_SCENE_TEXT_DEFAULTS).
+  create table if not exists holding_scene_text (
+    scene text primary key check (scene in ('starting', 'brb', 'ending')),
+    eyebrow text not null default '',
+    headline text not null default '',
+    line text not null default '',
+    updated_at text not null default ''
+  );
+
   -- The one pinned card on stream: a viewer's question or the operator's own topic.
   -- Single row (id = 1); no row, or a null kind, means no card. message_id and
   -- author_login exist only so moderation can find the card to clear — they are never

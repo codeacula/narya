@@ -1,5 +1,14 @@
 import type express from 'express';
-import type { HoldingScene, HoldingScenesState } from '../shared/api';
+import {
+  EMPTY_HOLDING_SCENES_TEXT,
+  HOLDING_SCENE_IDS,
+  HOLDING_SCENE_TEXT_LIMITS,
+  type HoldingScene,
+  type HoldingSceneId,
+  type HoldingSceneText,
+  type HoldingScenesState,
+  type HoldingScenesText,
+} from '../shared/api';
 import { db } from './db';
 import { HttpRouteError, handle } from './http';
 import { broadcast } from './realtime';
@@ -29,13 +38,37 @@ const writeEndsAt: Record<HoldingScene, ReturnType<typeof db.prepare>> = {
   `),
 };
 
+type TextRow = { scene: string; eyebrow: string; headline: string; line: string };
+
+const selectText = db.prepare(`select scene, eyebrow, headline, line from holding_scene_text`);
+
+const writeText = db.prepare(`
+  insert into holding_scene_text (scene, eyebrow, headline, line, updated_at) values (?, ?, ?, ?, ?)
+  on conflict(scene) do update set
+    eyebrow = excluded.eyebrow, headline = excluded.headline, line = excluded.line, updated_at = excluded.updated_at
+`);
+
 const writeNextStream = db.prepare(`
   insert into holding_scenes (id, next_stream, updated_at) values (1, ?, ?)
   on conflict(id) do update set next_stream = excluded.next_stream, updated_at = excluded.updated_at
 `);
 
+/** Every scene's text, field by field (see getHoldingScenes); unknown rows are ignored. */
+function getHoldingScenesText(): HoldingScenesText {
+  const text: HoldingScenesText = {
+    starting: { ...EMPTY_HOLDING_SCENES_TEXT.starting },
+    brb: { ...EMPTY_HOLDING_SCENES_TEXT.brb },
+    ending: { ...EMPTY_HOLDING_SCENES_TEXT.ending },
+  };
+  for (const row of selectText.all() as TextRow[]) {
+    if (!(HOLDING_SCENE_IDS as ReadonlyArray<string>).includes(row.scene)) continue;
+    text[row.scene as HoldingSceneId] = { eyebrow: row.eyebrow, headline: row.headline, line: row.line };
+  }
+  return text;
+}
+
 /**
- * What the overlay may know: two end times and one line of display text.
+ * What the overlay may know: two end times and the scenes' display text.
  *
  * Built field by field, not spread from the row — this reaches the overlay role over
  * both REST and the broadcast, and broadcasts are filtered by event name only, so a
@@ -47,6 +80,7 @@ export function getHoldingScenes(): HoldingScenesState {
     startingEndsAt: row?.startingEndsAt ?? null,
     brbEndsAt: row?.brbEndsAt ?? null,
     nextStream: row?.nextStream ?? '',
+    text: getHoldingScenesText(),
   };
 }
 
@@ -117,6 +151,37 @@ export function setNextStream(text: unknown, nowMs = Date.now()): HoldingScenesS
   return publish();
 }
 
+function parseSceneText(value: unknown, scene: HoldingSceneId): HoldingSceneText {
+  if (typeof value !== 'object' || value === null) {
+    throw new HttpRouteError(400, `text.${scene} must be an object`);
+  }
+  const fields = value as Record<string, unknown>;
+  const out = {} as HoldingSceneText;
+  for (const field of Object.keys(HOLDING_SCENE_TEXT_LIMITS) as Array<keyof HoldingSceneText>) {
+    const raw = fields[field];
+    if (typeof raw !== 'string') throw new HttpRouteError(400, `text.${scene}.${field} must be a string`);
+    // Collapsed to one line: every field is drawn as a single line on the scene.
+    out[field] = raw.replace(/\s+/g, ' ').trim().slice(0, HOLDING_SCENE_TEXT_LIMITS[field]);
+  }
+  return out;
+}
+
+/**
+ * Replace every scene's text at once (the Settings form saves the whole thing). Fields
+ * are trimmed, collapsed to one line and capped; an empty field means the default. The
+ * whole body is validated before anything is written, so a bad scene saves nothing.
+ */
+export function setHoldingScenesText(input: unknown, nowMs = Date.now()): HoldingScenesState {
+  if (typeof input !== 'object' || input === null) throw new HttpRouteError(400, 'text must be an object');
+  const body = input as Record<string, unknown>;
+  const parsed = HOLDING_SCENE_IDS.map(scene => [scene, parseSceneText(body[scene], scene)] as const);
+  const updatedAt = new Date(nowMs).toISOString();
+  db.transaction(() => {
+    for (const [scene, text] of parsed) writeText.run(scene, text.eyebrow, text.headline, text.line, updatedAt);
+  })();
+  return publish();
+}
+
 export function registerHoldingSceneRoutes(app: express.Express) {
   // On OVERLAY_PATHS in auth.ts: the holding scenes seed themselves from it.
   app.get('/api/overlay/holding-scenes', (_request, response) => {
@@ -137,5 +202,11 @@ export function registerHoldingSceneRoutes(app: express.Express) {
 
   app.put('/api/holding-scenes/next-stream', handle((request, response) => {
     response.json(setNextStream((request.body as { text?: unknown } | null)?.text));
+  }));
+
+  // Operator-only like the writes above: the scenes' wording is display text, but a
+  // browser source must not be able to rewrite what every other source shows.
+  app.put('/api/holding-scenes/text', handle((request, response) => {
+    response.json(setHoldingScenesText((request.body as { text?: unknown } | null)?.text));
   }));
 }

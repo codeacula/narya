@@ -1,5 +1,5 @@
 import React from 'react';
-import type { HoldingScene, HoldingScenesState } from '../shared/api';
+import { EMPTY_HOLDING_SCENES_TEXT, type HoldingScene, type HoldingScenesState } from '../shared/api';
 import { errorMessage } from './errors';
 import { useLiveValue, useLiveValueState } from './liveValue';
 import {
@@ -9,7 +9,7 @@ import {
   setHoldingCountdown,
 } from './services/dashboard';
 
-const EMPTY: HoldingScenesState = { startingEndsAt: null, brbEndsAt: null, nextStream: '' };
+const EMPTY: HoldingScenesState = { startingEndsAt: null, brbEndsAt: null, nextStream: '', text: EMPTY_HOLDING_SCENES_TEXT };
 
 /** REST seed + live `overlay:holding-scenes`; shared by the scenes and the operator controls. */
 export function useHoldingScenes(): [HoldingScenesState, React.Dispatch<React.SetStateAction<HoldingScenesState>>] {

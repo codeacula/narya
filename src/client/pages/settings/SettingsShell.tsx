@@ -7,6 +7,7 @@ import { ConnectionsSettingsPage } from '../SettingsPage';
 import { AppsPage } from './AppsPage';
 import { GoLiveSection } from './GoLiveSection';
 import { WindDownSection } from './WindDownSection';
+import { SceneTextSection } from './SceneTextSection';
 import { ContentSection } from './ContentSection';
 import { TtsSection } from './TtsSection';
 import { LlmSection } from './LlmSection';
@@ -94,6 +95,8 @@ function SettingsBody({
       return <><SettingsHeader section="golive" /><GoLiveSection /></>;
     case 'winddown':
       return <><SettingsHeader section="winddown" /><WindDownSection /></>;
+    case 'scenes':
+      return <><SettingsHeader section="scenes" /><SceneTextSection /></>;
     case 'categories':
       return <StreamCategoriesPage />;
     case 'rewards':

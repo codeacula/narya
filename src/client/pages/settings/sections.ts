@@ -109,6 +109,13 @@ export const SETTINGS_SECTIONS: ReadonlyArray<SettingsSection> = [
     blurb: 'The clips and sounds Narya is allowed to play, and the buttons that reach them from the tablet and the overlays.',
   },
   {
+    id: 'scenes',
+    group: 'studio',
+    label: 'Scenes',
+    title: 'Scene text',
+    blurb: 'The words on the Starting soon, Be right back and Ending scenes. Leave a field blank to use the default shown in it. Saving updates the scenes on stream right away, no OBS refresh needed.',
+  },
+  {
     id: 'speech',
     group: 'studio',
     label: 'Speech',

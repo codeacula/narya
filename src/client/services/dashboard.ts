@@ -81,6 +81,7 @@ import type {
   LatestEvents,
   HoldingScene,
   HoldingScenesState,
+  HoldingScenesText,
   PinnedCard,
   OverlayAdBreak,
   OverlayPlaceholders,
@@ -630,6 +631,11 @@ export async function adjustHoldingCountdown(scene: HoldingScene, deltaMinutes: 
 
 export async function saveNextStream(text: string): Promise<HoldingScenesState> {
   return sendJson<HoldingScenesState>('/api/holding-scenes/next-stream', 'PUT', { text });
+}
+
+/** Replace the holding scenes' wording; an empty field means the scene's default. */
+export async function saveHoldingScenesText(text: HoldingScenesText): Promise<HoldingScenesState> {
+  return sendJson<HoldingScenesState>('/api/holding-scenes/text', 'PUT', { text });
 }
 
 export async function getPinnedCard(): Promise<PinnedCard | null> {

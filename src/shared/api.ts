@@ -759,7 +759,68 @@ export type HoldingScenesState = {
   brbEndsAt: string | null;
   /** The Ending scene's "next stream" line; empty when unset. */
   nextStream: string;
+  /** The operator's wording for each scene; see HoldingScenesText. */
+  text: HoldingScenesText;
 };
+
+/** Every full-screen holding scene, Ending included (HoldingScene is only the two with a countdown). */
+export type HoldingSceneId = 'starting' | 'brb' | 'ending';
+
+export const HOLDING_SCENE_IDS: ReadonlyArray<HoldingSceneId> = ['starting', 'brb', 'ending'];
+
+/** The three lines a holding scene draws under its orb: small caps, headline, tagline. */
+export type HoldingSceneText = { eyebrow: string; headline: string; line: string };
+
+/**
+ * Operator overrides, per scene and per field. An empty field means "use the default"
+ * (HOLDING_SCENE_TEXT_DEFAULTS), so clearing a field is how a scene goes back to stock
+ * wording, and a scene nobody has edited keeps the design's copy.
+ * PUT /api/holding-scenes/text takes the whole object and replaces it.
+ */
+export type HoldingScenesText = Record<HoldingSceneId, HoldingSceneText>;
+
+/** The design mockups' copy: what a scene shows for any field left empty. */
+export const HOLDING_SCENE_TEXT_DEFAULTS: HoldingScenesText = {
+  starting: {
+    eyebrow: 'stream starting',
+    headline: 'Starting soon',
+    line: 'The greatest orbs to ponder are the stars above.',
+  },
+  brb: {
+    eyebrow: 'intermission',
+    headline: 'Be right back',
+    line: 'Stepped away from the keyboard. The stars will keep.',
+  },
+  ending: {
+    eyebrow: 'end of stream',
+    headline: 'Until next time',
+    line: 'Teach, build, and share.',
+  },
+};
+
+/** Per-field caps (characters), enforced by the server and shown as counters in Settings. */
+export const HOLDING_SCENE_TEXT_LIMITS: Readonly<Record<keyof HoldingSceneText, number>> = {
+  eyebrow: 40,
+  headline: 60,
+  line: 160,
+};
+
+export const EMPTY_HOLDING_SCENES_TEXT: HoldingScenesText = {
+  starting: { eyebrow: '', headline: '', line: '' },
+  brb: { eyebrow: '', headline: '', line: '' },
+  ending: { eyebrow: '', headline: '', line: '' },
+};
+
+/** What a scene actually draws: each override, or the default where it is empty. */
+export function resolveHoldingSceneText(scene: HoldingSceneId, text: HoldingScenesText | undefined): HoldingSceneText {
+  const defaults = HOLDING_SCENE_TEXT_DEFAULTS[scene];
+  const override = text?.[scene];
+  return {
+    eyebrow: override?.eyebrow || defaults.eyebrow,
+    headline: override?.headline || defaults.headline,
+    line: override?.line || defaults.line,
+  };
+}
 
 /**
  * GET /api/overlay/pinned-card (as `{ card }`) and the `overlay:pinned-card` event

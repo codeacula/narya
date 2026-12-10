@@ -3,49 +3,25 @@ import { Countdown } from './countdown';
 import { CrystalOrb, type CrystalOrbVariant } from './crystalOrb';
 import { endsAtFor, useHoldingScenes } from './holdingScenes';
 import { BottomBar, TopBar } from './overlayBars';
-import type { HoldingScene as HoldingSceneKey } from '../shared/api';
+import { resolveHoldingSceneText, type HoldingScene as HoldingSceneKey } from '../shared/api';
 
 const CHAT_ROWS = 4;
 
-type SceneCopy = {
+type SceneLayout = {
   orb: CrystalOrbVariant;
-  eyebrow: string;
-  headline: string;
-  line: string;
   /** Which countdown the scene shows; Ending has none. */
   countdown: HoldingSceneKey | null;
   /** The bottom row's operator line: stream status as "today", or the next-stream text. */
   operatorLine: 'today' | 'next-stream';
 };
 
-// Fixed copy, taken from the design mockups: only the countdown and the operator line
-// are operator-controlled.
+// Fixed per scene. The wording (eyebrow, headline, line) is not here: it is the
+// operator's, from Settings → Scenes, falling back to HOLDING_SCENE_TEXT_DEFAULTS.
 const SCENES = {
-  starting: {
-    orb: 'arcane',
-    eyebrow: 'stream starting',
-    headline: 'Starting soon',
-    line: 'The greatest orbs to ponder are the stars above.',
-    countdown: 'starting',
-    operatorLine: 'today',
-  },
-  brb: {
-    orb: 'moon',
-    eyebrow: 'intermission',
-    headline: 'Be right back',
-    line: 'Stepped away from the keyboard. The stars will keep.',
-    countdown: 'brb',
-    operatorLine: 'today',
-  },
-  ending: {
-    orb: 'moon',
-    eyebrow: 'end of stream',
-    headline: 'Until next time',
-    line: 'Teach, build, and share.',
-    countdown: null,
-    operatorLine: 'next-stream',
-  },
-} as const satisfies Record<string, SceneCopy>;
+  starting: { orb: 'arcane', countdown: 'starting', operatorLine: 'today' },
+  brb: { orb: 'moon', countdown: 'brb', operatorLine: 'today' },
+  ending: { orb: 'moon', countdown: null, operatorLine: 'next-stream' },
+} as const satisfies Record<string, SceneLayout>;
 
 export type HoldingSceneName = keyof typeof SCENES;
 
@@ -85,12 +61,13 @@ export function HoldingChat({ rows = CHAT_ROWS, className = 'holding-chat' }: { 
  * formatCountdown), which tells viewers the stream meant to be back by now.
  */
 export function HoldingScene({ scene }: { scene: HoldingSceneName }) {
-  const copy: SceneCopy = SCENES[scene];
+  const copy: SceneLayout = SCENES[scene];
   const [state] = useHoldingScenes();
+  const text = resolveHoldingSceneText(scene, state.text);
   const countdownEnd = copy.countdown ? endsAtFor(state, copy.countdown) : null;
 
   return (
-    <main className="holding-scene" aria-label={`${copy.headline} scene`}>
+    <main className="holding-scene" aria-label={`${text.headline} scene`}>
       <div className="holding-stars" aria-hidden="true">
         <div className="holding-stars-layer holding-stars-far" />
         <div className="holding-stars-layer holding-stars-near" />
@@ -101,9 +78,9 @@ export function HoldingScene({ scene }: { scene: HoldingSceneName }) {
           <CrystalOrb variant={copy.orb} size={240} />
           <div className="holding-orbit" aria-hidden="true" />
         </div>
-        <div className="holding-eyebrow">{copy.eyebrow}</div>
-        <div className="holding-headline">{copy.headline}</div>
-        <div className="holding-line">{copy.line}</div>
+        <div className="holding-eyebrow">{text.eyebrow}</div>
+        <div className="holding-headline">{text.headline}</div>
+        <div className="holding-line">{text.line}</div>
         {copy.countdown ? (
           // Always rendered so the block below it does not jump when a countdown is
           // set or cleared while the scene is on screen.

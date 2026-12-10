@@ -22,6 +22,7 @@ export type SettingsRoute =
   | 'modules'
   | 'counters'
   | 'content'
+  | 'scenes'
   | 'speech'
   | 'ai';
 
@@ -115,6 +116,7 @@ const PATH_BY_ROUTE: Record<Exclude<DashboardRoute, 'viewer'>, string> = {
   modules: '/settings/modules',
   counters: '/settings/counters',
   content: '/settings/content',
+  scenes: '/settings/scenes',
   speech: '/settings/speech',
   ai: '/settings/ai',
 };
@@ -124,7 +126,7 @@ const ROUTE_BY_PATH = new Map<string, DashboardRoute>(
 );
 
 const SETTINGS_ROUTES: ReadonlySet<string> = new Set<SettingsRoute>([
-  'settings', 'apps', 'golive', 'winddown', 'categories', 'rewards', 'quotes', 'actions', 'automation', 'modules', 'counters', 'content', 'speech', 'ai',
+  'settings', 'apps', 'golive', 'winddown', 'categories', 'rewards', 'quotes', 'actions', 'automation', 'modules', 'counters', 'content', 'scenes', 'speech', 'ai',
 ]);
 
 /** Whether a route lives inside the settings shell — which is what lights the top nav's settings link. */
