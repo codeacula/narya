@@ -27,6 +27,9 @@ import {
 import { db, isUniqueConstraintError } from './db';
 import { HttpRouteError } from './http';
 import { getViewerTags } from './viewerIdentity';
+import type { RunActionOptions } from './actionExecutor';
+import { buildTestContext, isTestSkipDetail, type TestValues } from '../shared/testRun';
+import { getResolvedTestValues } from './testValues';
 
 /**
  * The safe subset an inbound external event (a Redis trigger) is allowed to run:
@@ -44,7 +47,11 @@ export const REDIS_SAFE_STEP_TYPES: ReadonlySet<ActionStepType> = new Set([
 ]);
 
 export type TriggerDispatcherDeps = {
-  runAction: (actionId: string, context: TemplateContext, options?: { allowedStepTypes?: ReadonlySet<ActionStepType> }) => Promise<ActionRunResult>;
+  runAction: (actionId: string, context: TemplateContext, options?: RunActionOptions) => Promise<ActionRunResult>;
+  /** The operator's test-run placeholders (built-ins + overrides). Seam for tests. */
+  loadTestValues?: () => TestValues;
+  /** A module's display name, so a lifecycle trigger's test renders the real {module}. */
+  getModuleName?: (moduleId: string) => string | null;
   /** Id of the module matching the live Twitch category, or null when none matches. */
   getActiveModuleId: () => string | null;
   /** Login of Narya's own bot identity, for loop prevention. */
@@ -109,8 +116,16 @@ export type TriggerDispatcher = {
     moduleId: string,
     moduleName?: string,
   ): Promise<TriggerRunSummary[]>;
-  runTriggerManually(triggerId: string, context?: TemplateContext): Promise<TriggerRunResult>;
+  runTriggerManually(triggerId: string, context?: TemplateContext, options?: ManualRunOptions): Promise<TriggerRunResult>;
 };
+
+/**
+ * `test` is a Settings "Test" press: the context is built from the test-value
+ * placeholders for the trigger's kind (any passed context is ignored), only overlay
+ * steps run for real, and no automation_runs row is written — so a test neither
+ * shows up as a real invocation nor puts the real trigger on cooldown.
+ */
+export type ManualRunOptions = { test?: boolean };
 
 const MAX_DETAIL_LENGTH = 500;
 
@@ -251,6 +266,8 @@ export function createTriggerDispatcher(deps: TriggerDispatcherDeps): TriggerDis
     now = () => new Date(),
     findCounterByKey = findCounterByKeyRow,
     adjustCounterByKey = adjustCounterByKeyRow,
+    loadTestValues = getResolvedTestValues,
+    getModuleName = () => null,
   } = deps;
 
   /** A trigger with a moduleId is armed only while that module is the live one. */
@@ -301,6 +318,8 @@ export function createTriggerDispatcher(deps: TriggerDispatcherDeps): TriggerDis
      * internal source) is unrestricted.
      */
     allowedStepTypes?: ReadonlySet<ActionStepType>;
+    /** A Settings test run: no run row, dry-run steps. See ManualRunOptions. */
+    test?: boolean;
   };
 
   async function invoke(
@@ -308,7 +327,8 @@ export function createTriggerDispatcher(deps: TriggerDispatcherDeps): TriggerDis
     context: TemplateContext,
     options: InvokeOptions = {},
   ): Promise<TriggerRunSummary | null> {
-    const { eventId = null, actorLogin = null, enforceGates = true, allowedStepTypes } = options;
+    const { eventId = null, actorLogin = null, enforceGates = true, allowedStepTypes, test = false } = options;
+    const runOptions: RunActionOptions = test ? { allowedStepTypes, test } : { allowedStepTypes };
     const at = now();
 
     if (enforceGates && !isArmed(trigger)) return null;
@@ -331,7 +351,12 @@ export function createTriggerDispatcher(deps: TriggerDispatcherDeps): TriggerDis
     if (enforceGates && isOnCooldown(trigger, actorLogin, at)) return null;
 
     const runId = crypto.randomUUID();
-    if (!claim(runId, trigger, eventId, actorLogin, at)) return null;
+    // A test writes no run row: automation_runs is the cooldown source, so a test
+    // press would otherwise put the real trigger on cooldown with a fake viewer.
+    if (!test && !claim(runId, trigger, eventId, actorLogin, at)) return null;
+    const finish = (status: ActionRunStatus, detail: string) => {
+      if (!test) finishRun.run(status, detail.slice(0, MAX_DETAIL_LENGTH), runId);
+    };
 
     // Per-viewer substitution: the override decides WHICH Action(s) this one claimed
     // invocation runs — never whether a second one runs. An override resolves to a
@@ -345,10 +370,13 @@ export function createTriggerDispatcher(deps: TriggerDispatcherDeps): TriggerDis
     try {
       // Concurrent, mirroring the executor's own Promise.all over an Action's steps:
       // the trigger's actions all start together rather than queueing behind each other.
-      results = await Promise.all(list.map(id => runAction(id, context, { allowedStepTypes })));
+      results = await Promise.all(list.map(id => runAction(id, context, runOptions)));
       status = rollUpActions(results);
 
-      if (overrideActionId && status === 'skipped') {
+      // In a test, an override that only "skipped" because its steps were dry runs
+      // would really have run, so it must not fall back to the base actions.
+      const skippedForTest = test && results.some(result => result.steps.some(step => isTestSkipDetail(step.detail)));
+      if (overrideActionId && status === 'skipped' && !skippedForTest) {
         // A skipped run broadcast nothing (executor invariant), so the base actions can
         // still deliver the generic alert — the viewer gets fallback, not silence, once.
         // Capture the override run's own skip reason before `results` is overwritten by
@@ -356,18 +384,18 @@ export function createTriggerDispatcher(deps: TriggerDispatcherDeps): TriggerDis
         // silently degraded to the generic one.
         const skipReason = detailOf(results[0]!);
         detailPrefix = `Override for ${actorLogin} skipped${skipReason ? ` (${skipReason})` : ''}; ran the base actions. `;
-        results = await Promise.all(enabled.map(action => runAction(action.actionId, context, { allowedStepTypes })));
+        results = await Promise.all(enabled.map(action => runAction(action.actionId, context, runOptions)));
         status = rollUpActions(results);
       }
     } catch (error) {
       const detail = errorText(error);
       console.error(`Automation: trigger ${trigger.id} failed:`, error);
-      finishRun.run('failed', `${detailPrefix}${detail}`.slice(0, MAX_DETAIL_LENGTH), runId);
+      finish('failed', `${detailPrefix}${detail}`);
       const failed: ActionRunResult[] = list.map(id => ({ actionId: id, status: 'failed', steps: [], ranAt: at.toISOString() }));
       return { triggerId: trigger.id, status: 'failed', actions: failed };
     }
 
-    finishRun.run(status, `${detailPrefix}${summarizeResults(results)}`.slice(0, MAX_DETAIL_LENGTH), runId);
+    finish(status, `${detailPrefix}${summarizeResults(results)}`);
     return { triggerId: trigger.id, status, actions: results };
   }
 
@@ -642,9 +670,28 @@ export function createTriggerDispatcher(deps: TriggerDispatcherDeps): TriggerDis
     return { ok, message, run: { status: summary.status, actions: summary.actions } };
   }
 
-  async function runTriggerManually(triggerId: string, context: TemplateContext = {}): Promise<TriggerRunResult> {
+  async function runTriggerManually(
+    triggerId: string,
+    context: TemplateContext = {},
+    options: ManualRunOptions = {},
+  ): Promise<TriggerRunResult> {
     const trigger = getAutomationTrigger(triggerId);
     if (!trigger) throw new HttpRouteError(404, 'Trigger not found.');
+
+    if (options.test) {
+      // Built here, not taken from the request: what a test renders is decided by the
+      // trigger's kind and the stored test values, the same on every client.
+      const testContext = buildTestContext(trigger, loadTestValues(), {
+        moduleName: trigger.moduleId ? getModuleName(trigger.moduleId) : null,
+      });
+      const summary = await invoke(trigger, testContext, {
+        actorLogin: testContext.login || null,
+        enforceGates: false,
+        test: true,
+      });
+      if (!summary) return { status: 'skipped', actions: [], testContext };
+      return { status: summary.status, actions: summary.actions, testContext };
+    }
 
     const summary = await invoke(trigger, context, {
       actorLogin: stripAt(context.login?.trim() ?? '').toLowerCase() || null,

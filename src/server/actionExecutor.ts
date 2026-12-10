@@ -19,7 +19,8 @@ import { DEFAULT_TIMEOUT_SECONDS, MAX_TIMEOUT_SECONDS } from '../shared/api';
 import { getActionById } from './actions';
 import type { CounterResolver } from './actionTemplates';
 import { renderActionTemplate } from './actionTemplates';
-import { adjustCounter as adjustCounterRow, getCounterValue, parseCounterAmount } from './counters';
+import { STEP_TEST_BEHAVIOR, TEST_SKIP_PREFIX } from '../shared/testRun';
+import { adjustCounter as adjustCounterRow, findCounter as findCounterRow, getCounterValue, parseCounterAmount } from './counters';
 import { getPersonalityPrompt, runLlmRequest } from './llm';
 // NOT './chat': chat.ts imports automation.ts, which imports this file. Adding the
 // reverse edge closes a load-time cycle and fails at boot rather than as a clean error.
@@ -106,6 +107,8 @@ export type ActionExecutorDeps = {
    * the step reports as a skip.
    */
   adjustCounter?: (id: string, mode: CounterAdjustMode, amount: number) => Counter | null;
+  /** Read-only counter lookup, so a test run can name the counter it would change. */
+  findCounter?: (id: string) => Counter | null;
   /** Live per-render lookup for {counter:key}. See CounterResolver. */
   resolveCounter?: CounterResolver;
 };
@@ -117,7 +120,16 @@ export type ActionExecutorDeps = {
  * time, not save time, because Actions are shared and independently editable. Omitted
  * (the default) is UNRESTRICTED: every existing source runs every step.
  */
-export type RunActionOptions = { allowedStepTypes?: ReadonlySet<ActionStepType> };
+export type RunActionOptions = {
+  allowedStepTypes?: ReadonlySet<ActionStepType>;
+  /**
+   * A Settings "Test" run with placeholder values. Only the steps STEP_TEST_BEHAVIOR
+   * marks `live` (overlay text, media, TTS) run; every other step is skipped with a
+   * "Skipped in test: would …" detail and never reaches Twitch, OBS, an LLM, or the
+   * database. Omitted (every real source) runs everything.
+   */
+  test?: boolean;
+};
 
 export type ActionExecutor = {
   runAction(actionId: string, context: TemplateContext, options?: RunActionOptions): Promise<ActionRunResult>;
@@ -177,6 +189,7 @@ export function createActionExecutor(deps: ActionExecutorDeps): ActionExecutor {
     clearScreenChat = () => { clearScreenChatImpl(); },
     clearTwitchChat: clearChatOnTwitch = clearTwitchChat,
     adjustCounter = adjustCounterRow,
+    findCounter = findCounterRow,
     resolveCounter = getCounterValue,
   } = deps;
 
@@ -446,6 +459,74 @@ export function createActionExecutor(deps: ActionExecutorDeps): ActionExecutor {
   }
 
   /**
+   * What a dry-run step WOULD have done, rendered with the test context so the
+   * operator can check the templates without anything reaching Twitch or the
+   * database. Reads only: renders templates and looks a counter up by id.
+   */
+  function describeDryRun(step: ActionStep, context: TemplateContext): string {
+    const render = (template: string) => renderActionTemplate(template, context, resolveCounter);
+    const quoted = (text: string) => {
+      const trimmed = text.trim().replace(/\s+/g, ' ');
+      if (!trimmed) return '(empty)';
+      return `"${trimmed.length > 120 ? `${trimmed.slice(0, 119)}…` : trimmed}"`;
+    };
+    const target = (template: string) => normalizeLogin(render(template)) || '(nobody: the target rendered empty)';
+    const withReason = (template: string) => {
+      const reason = render(template).trim();
+      return reason ? ` (reason: ${quoted(reason)})` : '';
+    };
+
+    switch (step.type) {
+      case 'send_chat':
+        return `would send to chat as ${step.payload.sender}: ${quoted(render(step.payload.template))}`;
+      case 'llm_response':
+        return `would ask the LLM ${quoted(render(step.payload.template))} and post its reply in chat`;
+      case 'obs_scene':
+        return `would switch OBS to the scene "${step.payload.sceneName}"`;
+      case 'obs_transition':
+        return 'would run the OBS studio-mode transition';
+      case 'twitch_shoutout':
+        return `would shout out ${target(step.payload.loginTemplate)}`;
+      case 'twitch_whisper':
+        return `would whisper ${target(step.payload.loginTemplate)}: ${quoted(render(step.payload.template))}`;
+      case 'twitch_timeout':
+        return `would time out ${target(step.payload.loginTemplate)} for `
+          + `${renderTimeoutSeconds(step.payload.secondsTemplate, context)}s${withReason(step.payload.reasonTemplate)}`;
+      case 'twitch_ban':
+        return `would ban ${target(step.payload.loginTemplate)}${withReason(step.payload.reasonTemplate)}`;
+      case 'set_wind_down':
+        return `would turn wind-down ${step.payload.active ? 'on' : 'off'} (overlay and Twitch title)`;
+      case 'set_pinned_topic':
+        return `would pin the topic ${quoted(render(step.payload.template))}`;
+      case 'clear_pinned_card':
+        return 'would clear the pinned card';
+      case 'clear_overlay_chat':
+        return 'would clear the on-screen chat';
+      case 'twitch_clear_chat':
+        return 'would clear Twitch chat for everyone';
+      case 'adjust_counter': {
+        const counter = findCounter(step.payload.counterId);
+        const name = counter ? `the counter "${counter.key}"` : 'a counter that no longer exists';
+        const amount = render(step.payload.amountTemplate).trim() || '(empty)';
+        return step.payload.mode === 'set'
+          ? `would set ${name} to ${amount}`
+          : `would add ${amount} to ${name}`;
+      }
+      case 'quote_add':
+        return `would save the quote ${quoted(render(step.payload.textTemplate))} and announce it in chat`;
+      case 'quote_show': {
+        const query = render(step.payload.queryTemplate).trim();
+        return `would look up ${query ? `the quote ${quoted(query)}` : 'a random quote'} and announce it in chat`;
+      }
+      // Live steps never get here; named so the switch stays exhaustive.
+      case 'show_text':
+      case 'play_media':
+      case 'tts_speak':
+        return `would run ${step.type}`;
+    }
+  }
+
+  /**
    * delayMs is relative to the start of the invocation, not to the previous step:
    * every step waits out its own delay from the same t0 and is then started in
    * stored order WITHOUT awaiting the step before it, so a banner, a video, and a
@@ -457,8 +538,9 @@ export function createActionExecutor(deps: ActionExecutorDeps): ActionExecutor {
   async function runStep(
     step: ActionStep,
     context: TemplateContext,
-    allowedStepTypes?: ReadonlySet<ActionStepType>,
+    options: RunActionOptions = {},
   ): Promise<ActionStepResult> {
+    const { allowedStepTypes, test = false } = options;
     const result = (outcome: StepOutcome): ActionStepResult => ({
       stepId: step.id,
       type: step.type,
@@ -474,6 +556,17 @@ export function createActionExecutor(deps: ActionExecutorDeps): ActionExecutor {
     // to skipped and broadcasts nothing.
     if (allowedStepTypes && !allowedStepTypes.has(step.type)) {
       return result(skipped(`Step type "${step.type}" is not allowed from an external event.`));
+    }
+
+    // A test run carries fake placeholder values, so anything outside the overlay-only
+    // set is described instead of dispatched — before the delay, so it neither waits
+    // nor touches Twitch, OBS, an LLM, or stored state. Same skip semantics as above.
+    if (test && STEP_TEST_BEHAVIOR[step.type] !== 'live') {
+      try {
+        return result(skipped(`${TEST_SKIP_PREFIX}${describeDryRun(step, context)}`));
+      } catch (error) {
+        return result(skipped(`${TEST_SKIP_PREFIX}would run ${step.type} (${errorDetail(error)})`));
+      }
     }
 
     try {
@@ -511,7 +604,7 @@ export function createActionExecutor(deps: ActionExecutorDeps): ActionExecutor {
       return { actionId, status: 'skipped', steps: [], ranAt };
     }
 
-    const steps = await Promise.all(action.steps.map(step => runStep(step, context, options?.allowedStepTypes)));
+    const steps = await Promise.all(action.steps.map(step => runStep(step, context, options)));
     return { actionId, status: rollUp(steps), steps, ranAt };
   }
 

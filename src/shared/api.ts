@@ -1234,6 +1234,12 @@ export type ActionRunResult = {
   status: ActionRunStatus;
   steps: ActionStepResult[];
   ranAt: string;
+  /**
+   * Present only on a Settings test run (`{ test: true }`): the placeholder context
+   * the run used. Steps outside the test-safe set were dry runs whose detail starts
+   * with "Skipped in test: " (see src/shared/testRun.ts).
+   */
+  testContext?: TemplateContext;
 };
 
 /**
@@ -1393,7 +1399,22 @@ export type TriggerAction = { actionId: string; position: number; enabled: boole
  * The rolled-up outcome of firing every enabled action on a trigger. `status` follows the
  * same 4-way roll-up as `ActionRunStatus` (see `ActionRunResult`), computed across `actions`.
  */
-export type TriggerRunResult = { status: ActionRunStatus; actions: ActionRunResult[] };
+export type TriggerRunResult = {
+  status: ActionRunStatus;
+  actions: ActionRunResult[];
+  /** Present only on a Settings test run; see ActionRunResult.testContext. */
+  testContext?: TemplateContext;
+};
+
+/**
+ * GET/PUT /api/automation/test-values — the placeholders a Settings test run fills
+ * in. `overrides` holds only what the operator changed (blank = built-in);
+ * `builtIns` is every default, so the form can show them as placeholders.
+ */
+export type TestValuesResponse = {
+  overrides: Partial<Record<string, string>>;
+  builtIns: Record<string, string>;
+};
 
 /**
  * The trigger's actions live entirely in `actions[]` (ordered, individually-toggleable).

@@ -23,8 +23,10 @@ import {
   MAX_LLM_SYSTEM_PROMPT_LENGTH,
   MAX_TIMEOUT_SECONDS,
 } from '../shared/api';
+import { buildTestContext } from '../shared/testRun';
 import { normalizeProfileTag } from '../shared/viewerTags';
 import type { ActionExecutor } from './actionExecutor';
+import { getResolvedTestValues } from './testValues';
 import { parseCounterAmount } from './counters';
 import { db, isUniqueConstraintError } from './db';
 import { handle, HttpRouteError } from './http';
@@ -39,7 +41,8 @@ const MIN_TEXT_DURATION_MS = 1000;
 const MAX_TEXT_DURATION_MS = 60_000;
 const MAX_ASSETS_PER_STEP = 25;
 
-const STEP_TYPES = new Set<ActionStepType>([
+// Exported for testRun.test.ts, which fails when a step type here has no test-run class.
+export const STEP_TYPES = new Set<ActionStepType>([
   'show_text',
   'play_media',
   'tts_speak',
@@ -587,6 +590,16 @@ export function registerActionRoutes(app: express.Express, executor: ActionExecu
   app.post('/api/actions/:id/run', handle<{ id: string }>(async (request, response) => {
     const id = request.params.id;
     if (!getActionRow.get(id)) throw new HttpRouteError(404, 'Action not found.');
+    // `{ test: true }` is the Settings Test button: a bare Action may be bound to any
+    // trigger, so it gets the generic placeholder context, and only overlay steps
+    // run for real (see src/shared/testRun.ts).
+    const body = request.body && typeof request.body === 'object' ? request.body as Record<string, unknown> : {};
+    if (body.test === true) {
+      const testContext = buildTestContext(null, getResolvedTestValues());
+      const result = await executor.runAction(id, testContext, { test: true });
+      response.json({ ...result, testContext });
+      return;
+    }
     response.json(await executor.runAction(id, normalizeRunContext(request.body)));
   }));
 }

@@ -1,6 +1,6 @@
 import type { ActionExecutor } from './actionExecutor';
 import { createActionExecutor } from './actionExecutor';
-import { getCategoryModulesResponse } from './categoryModules';
+import { getCategoryModule, getCategoryModulesResponse } from './categoryModules';
 import { resolveMediaAssetForPlayback } from './mediaAssets';
 import { getMediaMuted } from './mediaMute';
 import type { RuntimeState } from './runtime';
@@ -32,6 +32,7 @@ export function initAutomation(state: RuntimeState): void {
   dispatcher = createTriggerDispatcher({
     runAction: (actionId, context, options) => executor!.runAction(actionId, context, options),
     getActiveModuleId: () => getCategoryModulesResponse().activeModuleId,
+    getModuleName: moduleId => getCategoryModule(moduleId)?.name ?? null,
     // Loop prevention: without this, a send_chat step whose text matches its own
     // chat_phrase trigger would re-fire itself forever.
     getBotLogin: () => state.twitchBotLogin,

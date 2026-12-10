@@ -676,8 +676,11 @@ export function registerAutomationTriggerRoutes(app: express.Express, dispatcher
     response.status(204).end();
   }));
 
+  // `{ test: true }` is the Settings Test button: placeholder values and dry-run steps
+  // (see runTriggerManually). Without it this is a real run — Quick actions use it.
   app.post('/api/automation/triggers/:id/run', handle<{ id: string }>(async (request, response) => {
-    response.json(await dispatcher.runTriggerManually(request.params.id, runContext(request.body)));
+    const test = asRecord(request.body).test === true;
+    response.json(await dispatcher.runTriggerManually(request.params.id, test ? {} : runContext(request.body), { test }));
   }));
 
   // Always 200: an unknown command is a normal `ok: false` outcome, not an HTTP error,

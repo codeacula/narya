@@ -409,6 +409,13 @@ db.exec(`
     cleared_at text not null
   );
 
+  -- Settings test-run placeholders the operator changed (testValues.ts). One row per
+  -- overridden key; no row means the built-in in src/shared/testRun.ts.
+  create table if not exists automation_test_values (
+    key text primary key,
+    value text not null
+  );
+
   -- Durable named tallies. The value column is deliberately signed: a counter is
   -- not necessarily a tally, and clamping at zero would discard a deliberate
   -- negative. The key column is the counter template token, and is unique.

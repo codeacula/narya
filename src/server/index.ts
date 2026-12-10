@@ -6,6 +6,7 @@ import { getOverlayToken, requireAppToken, requireDashboardToken } from './auth'
 import { getActionExecutor, getTriggerDispatcher, initAutomation } from './automation';
 import { registerAutomationTriggerRoutes, seedBuiltInSlashCommands } from './automationTriggers';
 import { registerTriggerOverrideRoutes } from './triggerOverrides';
+import { registerTestValueRoutes } from './testValues';
 import { startAutomaticAds } from './automaticAds';
 import { registerCategoryModuleRoutes } from './categoryModules';
 import { registerChattersRoutes } from './chatters';
@@ -165,6 +166,7 @@ registerAppsRoutes(app);
 registerMediaAssetRoutes(app);
 registerActionRoutes(app, getActionExecutor());
 registerAutomationTriggerRoutes(app, getTriggerDispatcher());
+registerTestValueRoutes(app);
 registerTriggerOverrideRoutes(app);
 registerCategoryModuleRoutes(app, runtimeState);
 registerStreamCategoryRoutes(app);
