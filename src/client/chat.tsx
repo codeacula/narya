@@ -1,7 +1,7 @@
 import React from 'react';
 import { OVERLAY_CHAT_EXPIRE_MS, OVERLAY_CHAT_FADE_MS } from '../shared/constants';
 import { getRoleFromBadges, type Role } from '../shared/roles';
-import type { ChatMessage, ChatModerationEvent } from '../shared/api';
+import type { ChatMessage, ChatModerationEvent, OverlayStreamSession } from '../shared/api';
 import { isMentionOf, parseLinkToken } from './chatText';
 import { useSocket, useSocketReconnect } from './realtime';
 import { getEmotes, getHealth, getRecentChat } from './services/dashboard';
@@ -116,6 +116,14 @@ export function applyModeration(messages: ChatMessage[], event: ChatModerationEv
   });
 }
 
+/** Chat from the stream that started at `startedAt`; none when off stream. */
+export function chatForStream(messages: ChatMessage[], startedAt: string | null): ChatMessage[] {
+  if (!startedAt) return [];
+  const since = Date.parse(startedAt);
+  if (Number.isNaN(since)) return messages;
+  return messages.filter(message => Date.parse(message.receivedAt) >= since);
+}
+
 export function useChat(expireAfterMs = 0) {
   const [messages, setMessages] = React.useState<ChatMessage[]>([]);
   // Messages and moderation that arrive over the socket while a (re)fetch is in flight,
@@ -154,6 +162,19 @@ export function useChat(expireAfterMs = 0) {
   useSocketReconnect(React.useCallback(() => {
     if (expireAfterMs === 0) loadRecent(false);
   }, [expireAfterMs, loadRecent]));
+
+  // OBS keeps a browser source loaded between streams, so the chat it showed at the end
+  // of the last one would still be on screen when the next one starts. The seed is
+  // scoped to the live stream (GET /api/chat/recent), so trim to match the moment a
+  // stream starts or ends, then refetch for anything that landed in between.
+  useSocket<OverlayStreamSession>(
+    'overlay:stream-session',
+    React.useCallback(({ startedAt }) => {
+      if (expireAfterMs > 0) return;
+      setMessages(current => chatForStream(current, startedAt));
+      loadRecent(false);
+    }, [expireAfterMs, loadRecent]),
+  );
 
   useSocket<ChatMessage>(
     'chat:message',
