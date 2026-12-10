@@ -1,26 +1,22 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { Icon } from '../../ui/icons';
 import { useConfirm } from '../../ui/confirm';
 import type {
   CategoryModule,
   CategoryModuleInput,
   CategoryModulesResponse,
   CategoryModuleStatus,
-  RewardStreamCategory,
-  TwitchCategorySuggestion,
   ViewerRewardCategory,
 } from '../../../shared/api';
 import {
   createCategoryModule,
   deleteCategoryModule,
   getCategoryModules,
-  getCategorySuggestions,
   getViewerRewards,
   reconcileCategoryModules,
   updateCategoryModule,
 } from '../../services/dashboard';
 import { useSocket } from '../../realtime';
-import { suggestionFace, suggestionFailedText, useDebouncedSuggestions } from '../../suggestions';
+import { GamePicker } from './GamePicker';
 import { ListUnavailable, SettingsHeader, SettingsStatus } from './shared';
 import { asSentence, listFace, PICKER_LOADING, type PickerLoad } from './listState';
 import { moduleDraftDirty } from './moduleDraft';
@@ -53,97 +49,6 @@ function moduleToInput(module: CategoryModule): CategoryModuleInput {
     games: module.games,
     rewardGroupIds: module.rewardGroups.map(group => group.id),
   };
-}
-
-/** Type-ahead over Twitch categories. A game already claimed elsewhere is marked, not hidden — the
- *  server is the authority on the claim and returns 409, so the picker only warns. */
-function GamePicker({
-  games,
-  claimedElsewhere,
-  disabled,
-  onChange,
-}: {
-  games: RewardStreamCategory[];
-  claimedElsewhere: Map<string, string>;
-  disabled: boolean;
-  onChange: (next: RewardStreamCategory[]) => void;
-}) {
-  const [query, setQuery] = useState('');
-  const fetcher = useCallback((value: string) => getCategorySuggestions(value), []);
-  const { suggestions, loading, error: searchError } = useDebouncedSuggestions<TwitchCategorySuggestion>(query, fetcher);
-  const searchFace = suggestionFace({ loading, error: searchError, count: suggestions.length });
-
-  const add = (suggestion: TwitchCategorySuggestion) => {
-    if (games.some(game => game.id === suggestion.id)) return;
-    onChange([...games, { id: suggestion.id, name: suggestion.name }]);
-    setQuery('');
-  };
-
-  return (
-    <div className="field settings-wide-field">
-      <span>Twitch categories that activate this module</span>
-
-      <div className="module-game-list">
-        {games.length === 0 ? (
-          <div className="command-empty">No categories claimed. This module can never become active.</div>
-        ) : games.map(game => {
-          const owner = claimedElsewhere.get(game.id);
-          return (
-            <span className={'module-game' + (owner ? ' module-game--conflict' : '')} key={game.id}>
-              {game.name}
-              {owner && <em> — claimed by {owner}</em>}
-              <button
-                className="module-game-remove"
-                type="button"
-                disabled={disabled}
-                title={`Remove ${game.name}`}
-                aria-label={`Remove ${game.name}`}
-                onClick={() => onChange(games.filter(entry => entry.id !== game.id))}
-              >
-                <Icon name="x" size={12} aria-hidden="true" />
-              </button>
-            </span>
-          );
-        })}
-      </div>
-
-      <input
-        value={query}
-        disabled={disabled}
-        placeholder="Search Twitch categories…"
-        onChange={event => setQuery(event.target.value)}
-      />
-
-      {query.trim().length >= 2 && (
-        <div className="module-suggestions">
-          {searchFace === 'searching' && <div className="command-empty">Searching…</div>}
-          {searchFace === 'failed' && <div className="command-empty command-empty--error">{suggestionFailedText(searchError ?? '')}</div>}
-          {searchFace === 'none' && <div className="command-empty">No matches</div>}
-          {suggestions.map(suggestion => {
-            const owner = claimedElsewhere.get(suggestion.id);
-            const already = games.some(game => game.id === suggestion.id);
-            return (
-              <button
-                className="module-suggestion"
-                type="button"
-                key={suggestion.id}
-                disabled={disabled || already}
-                onClick={() => add(suggestion)}
-              >
-                <span>{suggestion.name}</span>
-                {already && <span className="media-asset-tag">added</span>}
-                {!already && owner && <span className="media-asset-tag media-asset-tag--broken">claimed by {owner}</span>}
-              </button>
-            );
-          })}
-        </div>
-      )}
-
-      <small className="action-hint">
-        A Twitch category belongs to at most one module. Claiming one that another module already owns is refused.
-      </small>
-    </div>
-  );
 }
 
 function StatusBadge({ module, active }: { module: CategoryModule; active: boolean }) {
@@ -519,6 +424,9 @@ export function ModulesSettingsPage() {
                 </label>
 
                 <GamePicker
+                  label="Twitch categories that activate this module"
+                  emptyText="No categories claimed. This module can never become active."
+                  hint="A Twitch category belongs to at most one module. Claiming one that another module already owns is refused."
                   games={draft.games}
                   claimedElsewhere={claimedElsewhere}
                   disabled={busy}
