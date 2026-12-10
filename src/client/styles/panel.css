@@ -1409,8 +1409,15 @@ button.settings-item-row.is-selected {
 }
 button.settings-item-row.is-selected .settings-item-main b { color: var(--fg-accent); }
 .settings-item-main {
+  /* Fill the row and let it shrink. The column is minmax(0, 1fr), not the implicit
+     `auto`: an auto track is at least its widest item's min-content, and a nowrap
+     description chip's min-content is the whole sentence. The track then grew past
+     the list column, and `.settings-mini-list`'s overflow-x clip cut the row's right
+     edge off instead of the chip ellipsizing. */
+  flex: 1 1 auto;
   min-width: 0;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 3px;
 }
 .settings-item-main b {
@@ -1440,8 +1447,12 @@ button.settings-item-row.is-selected .settings-item-main b { color: var(--fg-acc
    description ("Ban a viewer. Usage: …") cannot shrink below its content, so it has to
    be clamped or it runs straight out of a narrow list column. */
 .settings-item-main .media-asset-tag {
-  display: inline-flex;
-  align-items: center;
+  /* inline-block, not inline-flex: text-overflow only ellipsizes text in a block
+     container, so as a flex box the chip clipped mid-word with no "…". min-width: 0
+     because a flex item (it sits in .media-asset-tags) defaults to its min-content,
+     which for nowrap text is the whole sentence. Chips hold text only. */
+  display: inline-block;
+  min-width: 0;
   max-width: 100%;
   padding: 1px 7px;
   border: 1px solid var(--border-1);
