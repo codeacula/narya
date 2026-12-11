@@ -11,7 +11,7 @@ import { activeChecklist, checklistProgress, checklistShowFace, useChecklistCont
 import { clearOffered, holdingReadoutText, liveValueProblem, pinnedCardReadout } from '../controlFaces';
 import { ControlProblem } from '../ui/controlProblem';
 import type { LiveValueStatus } from '../liveValue';
-import { useMediaMute } from '../mediaMute';
+import { MEDIA_MUTE_LABEL, useMediaMute } from '../mediaMute';
 import { useSocket } from '../realtime';
 import { useSoundButtons } from '../sounds';
 import { sceneLabel, switchableScenes } from '../scenes';
@@ -462,11 +462,11 @@ export function TabletPage() {
                 aria-pressed={muteKnown ? media.muted : undefined}
                 disabled={media.busy || !muteKnown}
                 onClick={event => { blurIfPointer(event); media.toggle(!media.muted); }}
-                title="Silences sound and video commands. Redemptions on unflagged actions still play."
+                title="Silences media commands (Actions marked Quick Disable). Redemptions on unflagged actions still play."
               >
                 {/* The words are the button's name; the glyph only repeats them. */}
                 <Icon name={muteKnown && media.muted ? 'speaker-off' : 'speaker'} size={18} aria-hidden="true" focusable="false" />
-                <span>{!muteKnown ? 'Mute state unknown' : media.muted ? 'Commands muted' : 'Mute commands'}</span>
+                <span>{!muteKnown ? 'Mute state unknown' : media.muted ? 'Media commands muted' : MEDIA_MUTE_LABEL}</span>
               </button>
             </div>
 

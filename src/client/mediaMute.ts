@@ -4,6 +4,13 @@ import { getMediaMute, setMediaMute } from './services/dashboard';
 import { useLiveValueState, type LiveValueStatus } from './liveValue';
 import { errorMessage } from './errors';
 
+/**
+ * The switch's one name, on every surface (Live controls, the tablet, the Action
+ * editor's hint). Each surface used to word it differently, which read like two
+ * different switches.
+ */
+export const MEDIA_MUTE_LABEL = 'Mute media commands';
+
 const UNMUTED: MediaMuteState = { muted: false };
 
 /**
@@ -35,7 +42,7 @@ export function useMediaMute(): {
     setError(null);
     setMediaMute(next)
       .then(setState)
-      .catch((caught: unknown) => setError(errorMessage(caught, next ? 'Could not mute commands' : 'Could not unmute commands')))
+      .catch((caught: unknown) => setError(errorMessage(caught, next ? 'Could not mute media commands' : 'Could not unmute media commands')))
       .finally(() => setBusy(false));
   }, [setState]);
 

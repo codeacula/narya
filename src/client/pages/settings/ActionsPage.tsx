@@ -1077,7 +1077,7 @@ export function ActionsSettingsPage() {
                   <span>Quick Disable</span>
                 </label>
                 <small className="action-hint">
-                  Quick Disable lets the "Mute sound/video commands" button in Stream Controls silence this action.
+                  Quick Disable lets the "Mute media commands" switch (Live controls and the tablet) silence this action.
                 </small>
               </div>
 

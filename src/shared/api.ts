@@ -1261,7 +1261,7 @@ export type Action = {
   name: string;
   description: string;
   enabled: boolean;
-  /** When true, the master media mute (Stream Controls) silences this Action. */
+  /** When true, the master media mute ("Mute media commands") silences this Action. */
   quickDisable: boolean;
   steps: ActionStep[];
   createdAt: string;

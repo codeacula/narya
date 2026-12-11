@@ -5,7 +5,7 @@ import { endsAtFor, useHoldingSceneControls } from '../../holdingScenes';
 import { usePinnedCardControls } from '../../pinnedCard';
 import { useToast } from '../notifications';
 import { sceneLabel, switchableScenes } from '../../scenes';
-import { useMediaMute } from '../../mediaMute';
+import { MEDIA_MUTE_LABEL, useMediaMute } from '../../mediaMute';
 import { useWindDown } from '../../windDown';
 import { useDirtyGuard } from '../dirtyGuard';
 import { ControlProblem } from '../controlProblem';
@@ -104,7 +104,7 @@ export function ControlsPanel({
 }
 
 /**
- * The master "mute sound/video commands" switch. While engaged, the server skips
+ * The master "Mute media commands" switch (MEDIA_MUTE_LABEL). While engaged, the server skips
  * every Action flagged Quick Disable — spammed sound/video commands go quiet at
  * once, while unflagged redemptions keep working. Persisted, so a restart keeps it
  * lit until the operator turns it off.
@@ -124,7 +124,7 @@ function MediaMuteToggle() {
           disabled={busy || !known}
           onChange={event => toggle(event.target.checked)}
         />
-        <span>Mute sound/video commands</span>
+        <span>{MEDIA_MUTE_LABEL}</span>
       </label>
       {known && muted && (
         <p className="ctrl-inline-warning" role="status">
