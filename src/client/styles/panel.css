@@ -1228,8 +1228,9 @@ button.msg-user:focus-visible { outline: 1px solid var(--gold-400); outline-offs
    stack of buttons. */
 .rail-meridian {
   position: relative;
-  flex: 1;
-  min-height: 0;
+  /* Grows to push the footnote down, never shrinks under its sections: on a short
+     window the rail scrolls instead of drawing the footnote over them. */
+  flex: 1 0 auto;
 }
 .rail-meridian::before {
   content: "";
