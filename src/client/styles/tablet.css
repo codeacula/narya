@@ -558,7 +558,9 @@ input:checked + .tb-switch::after { left: 18px; background: var(--ivory-50); }
   color: var(--navy-900);
   font-weight: 700;
 }
-.tb-shell .tb-needs .att-more { height: 44px; font-size: 11px; }
+/* 48px: the tablet's touch minimum (`.tablet-shell button`), stated here so a snapped
+   bar (panel.css) grows from the height it really has. */
+.tb-shell .tb-needs .att-more { --att-more-h: 48px; font-size: 11px; }
 
 /* Chat: the dashboard's Chat with its toolbar at touch size. */
 .tb-chat { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; }

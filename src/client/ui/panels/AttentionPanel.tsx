@@ -349,6 +349,7 @@ export function AttentionPanel({
   deps,
   health,
   onRetry,
+  snapRows = false,
 }: {
   items: AttentionItem[];
   acked: Set<string>;
@@ -363,6 +364,12 @@ export function AttentionPanel({
    */
   health?: RefreshHealth;
   onRetry?: () => void;
+  /**
+   * Snap the visible rows (the tablet): the "more below" bar also covers a row the
+   * list's edge cuts, so it sits under the last whole row and a half-shown row's
+   * buttons are never left to be tapped half-hidden.
+   */
+  snapRows?: boolean;
 }) {
   const listRef = React.useRef<HTMLDivElement>(null);
   // A fresh array only when a highlight actually changes, so the measuring effect
@@ -419,7 +426,15 @@ export function AttentionPanel({
               than a chip over the list, so the cue never covers a row it is pointing at;
               its ::before is the fade over the clipped edge. */}
           {below.count > 0 && (
-            <button type="button" className="att-more" onClick={showBelow}>
+            <button
+              type="button"
+              className={'att-more' + (snapRows && below.cut > 0 ? ' att-more--snapped' : '')}
+              onClick={showBelow}
+              // Pulled up over the cut row and grown by the same amount (panel.css), so
+              // the list keeps its height (no re-measure loop) and the label sits under a
+              // whole row.
+              style={snapRows && below.cut > 0 ? { '--att-cut': `${below.cut}px` } as React.CSSProperties : undefined}
+            >
               <Icon name="chevron-down" size={11} />
               {overflowLabel(below)}
             </button>

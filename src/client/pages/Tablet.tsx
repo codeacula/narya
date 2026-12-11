@@ -575,6 +575,7 @@ function TabletNeedsYou({ live, automod }: { live: TabletLive; automod: AutomodQ
           deps={deps}
           health={live.feed.feedHealth}
           onRetry={live.reload}
+          snapRows
         />
       </div>
     </section>

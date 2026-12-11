@@ -3550,7 +3550,7 @@ button.settings-item-row.is-selected .settings-item-main b { color: var(--fg-acc
 .att-more {
   position: relative; flex: none;
   display: flex; align-items: center; justify-content: center; gap: 5px;
-  width: 100%; height: 26px; padding: 0 12px;
+  width: 100%; --att-more-h: 26px; height: var(--att-more-h); padding: 0 12px;
   font-family: var(--font-mono); font-size: 9.5px; letter-spacing: 0.12em; text-transform: uppercase;
   white-space: nowrap;
   color: var(--fg-2); background: var(--bg-2);
@@ -3566,6 +3566,19 @@ button.settings-item-row.is-selected .settings-item-main b { color: var(--fg-acc
   pointer-events: none;
 }
 .att-more:hover { color: var(--accent-fg); background: rgba(255,255,255,0.03); }
+/* Snapped (the tablet): the bar is pulled up over the row the list's edge cuts
+   (--att-cut, set from the measured rows) and grown by as much, so its label sits under
+   the last whole row while the list keeps its height. Opaque and above the rows'
+   buttons; the fade would only dim the whole row above it. */
+.att-more.att-more--snapped {
+  z-index: 2;
+  height: calc(var(--att-more-h) + var(--att-cut, 0px));
+  margin-top: calc(-1 * var(--att-cut, 0px));
+  padding-bottom: var(--att-cut, 0px);
+  background: var(--bg-2);
+}
+.att-more--snapped::before { display: none; }
+.att-more.att-more--snapped:hover { background: var(--bg-2); }
 .att-more:focus-visible { outline: 1px solid var(--gold-400); outline-offset: -2px; }
 @keyframes att-cue-in { from { opacity: 0; } to { opacity: 1; } }
 @media (prefers-reduced-motion: reduce) {
