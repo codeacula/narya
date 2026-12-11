@@ -95,6 +95,8 @@ import {
   validateTrigger,
 } from './automation';
 import { EmptyState } from '../../ui/emptyState';
+import { SettingsLink } from '../../ui/settingsLink';
+import { settingsSection } from './sections';
 import { Icon } from '../../ui/icons';
 import type { TestValueOverrides } from '../../../shared/testRun';
 import { RunStepList, TestValuesSection, TestValuesUsed } from './TestRunView';
@@ -368,7 +370,7 @@ function RedisEventConfigFields({
           ))}
         </select>
         {appsLoaded && apps.length === 0 && (
-          <small className="action-hint">No apps registered. Register one in Settings → Apps.</small>
+          <small className="action-hint">No apps registered. Register one in <SettingsLink section="apps" />.</small>
         )}
         {appsError && (
           <small className="action-hint" role="alert">
@@ -399,7 +401,7 @@ function RedisEventConfigFields({
         </select>
         {config.appId && eventsLoaded && !loadingEvents && events.length === 0 && (
           <small className="action-hint">
-            No events declared for this app yet. Declare one in Settings → Apps.
+            No events declared for this app yet. Declare one in <SettingsLink section="apps" />.
           </small>
         )}
       </label>
@@ -487,7 +489,7 @@ function TriggerConfigFields({
             ))}
           </select>
           {pickerConfirmedEmpty(rewardsLoad, rewards.length) && (
-            <small className="action-hint">No rewards yet. Create one in Viewer rewards.</small>
+            <small className="action-hint">No rewards yet. Create one in <SettingsLink section="rewards" />.</small>
           )}
           {rewardsLoad.status === 'failed' && (
             <small className="action-hint" role="alert">
@@ -1766,7 +1768,7 @@ export function AutomationSettingsPage() {
   const noActionsNote = noActions ? (
     <p className="wb-note">
       No actions exist yet, and a trigger has to run one.{' '}
-      <button type="button" className="wb-link" onClick={() => nav.goTo('actions')}>Make one in Actions →</button>
+      <button type="button" className="wb-link" onClick={() => nav.goTo('actions')}>Make one in {settingsSection('actions').label} →</button>
     </p>
   ) : null;
 

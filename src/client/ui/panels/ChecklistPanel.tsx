@@ -4,6 +4,7 @@ import { activeChecklist, checklistProgress, type useChecklistControls } from '.
 import { liveValueProblem } from '../../controlFaces';
 import { ControlProblem } from '../controlProblem';
 import { useDirtyGuard } from '../dirtyGuard';
+import { SettingsLink } from '../settingsLink';
 
 export type ChecklistControls = ReturnType<typeof useChecklistControls>;
 
@@ -57,7 +58,7 @@ export function ChecklistPanel({ controls }: { controls: ChecklistControls }) {
       {known && !active ? (
         <p className="checklist-note">
           {state.lists.length === 0
-            ? 'No checklists yet. Make one in Settings → Checklists.'
+            ? <>No checklists yet. Make one in <SettingsLink section="checklists" />.</>
             : 'No list active. Pick one above, or switch to a game with a linked list.'}
         </p>
       ) : null}

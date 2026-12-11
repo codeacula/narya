@@ -1,5 +1,7 @@
 import React from 'react';
 import { Icon } from './icons';
+import type { SettingsRoute } from '../routing';
+import { SettingsLink } from './settingsLink';
 
 export type ToastKind = 'info' | 'success' | 'error';
 
@@ -8,6 +10,8 @@ export type Toast = {
   kind: ToastKind;
   title: string;
   message?: string;
+  /** A settings section that fixes what the toast reports, shown as a link under it. */
+  link?: SettingsRoute;
 };
 
 type ToastInput = Omit<Toast, 'id'> & { durationMs?: number };
@@ -51,6 +55,7 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
             <div className="toast-body">
               <div className="toast-title">{toast.title}</div>
               {toast.message ? <div className="toast-message">{toast.message}</div> : null}
+              {toast.link ? <div className="toast-message toast-link"><SettingsLink section={toast.link} /></div> : null}
             </div>
             <button type="button" className="toast-close" aria-label="Dismiss" onClick={() => dismissToast(toast.id)}>
               <Icon name="x" size={14} aria-hidden="true" focusable="false" />

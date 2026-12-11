@@ -26,7 +26,7 @@ describe('EmptyState', () => {
 
   test('the sentence renders only when given', () => {
     expect(render({ title: 'Loading…', size: 'note' })).not.toContain('es-sub');
-    expect(render({ title: 'No clips yet', size: 'note', children: 'Add clip buttons in Settings → Content.' }))
-      .toContain('<div class="es-sub">Add clip buttons in Settings → Content.</div>');
+    expect(render({ title: 'No clips yet', size: 'note', children: 'Add clip buttons first.' }))
+      .toContain('<div class="es-sub">Add clip buttons first.</div>');
   });
 });

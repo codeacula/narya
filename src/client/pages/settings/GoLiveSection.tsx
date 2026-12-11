@@ -6,6 +6,8 @@ import type {
   GoLiveSettings,
 } from '../../../shared/api';
 import { Icon } from '../../ui/icons';
+import { SettingsLink } from '../../ui/settingsLink';
+import { settingsSection } from './sections';
 import { Modal, ModalTitle } from '../../ui/modal';
 import { withToken } from '../../auth';
 import { FormUnavailable, SettingsRow, SettingsStatus } from './shared';
@@ -75,9 +77,9 @@ export function GoLiveSection() {
   const discordConnectionSub = face !== 'form'
     ? 'Checking the Discord bot…'
     : !discordStatus.clientIdConfigured
-    ? 'Set the Discord client ID under Connections to enable bot install'
+    ? `Set the Discord client ID under ${settingsSection('settings').label} to enable bot install`
     : !discordStatus.botTokenConfigured
-      ? 'Set the Discord bot token under Connections after creating the bot'
+      ? `Set the Discord bot token under ${settingsSection('settings').label} after creating the bot`
       : discordStatus.ready
         ? `Connected as ${discordStatus.botUser ?? 'Discord bot'}`
         : discordStatus.error ?? 'Discord bot unavailable';
@@ -312,11 +314,11 @@ export function GoLiveSection() {
             </li>
             <li>
               Under <b>Bot</b>, click <b>Add Bot</b>, then copy the token.
-              Paste it into <b>Discord bot token</b> under Connections &amp; credentials.
+              Paste it into <b>Discord bot token</b> in <SettingsLink section="settings" />.
             </li>
             <li>
               Copy the <b>Application ID</b> from the General Information page.
-              Paste it into <b>Discord client ID</b> under Connections &amp; credentials.
+              Paste it into <b>Discord client ID</b> in <SettingsLink section="settings" />.
             </li>
             <li>
               Under <b>OAuth2 → Redirects</b>, add the redirect URI that matches your setup:

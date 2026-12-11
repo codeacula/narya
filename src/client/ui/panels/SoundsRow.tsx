@@ -4,6 +4,7 @@ import { playSoundButton } from '../../services/dashboard';
 import { errorMessage } from '../../errors';
 import { listFace } from '../../pages/settings/listState';
 import { ListUnavailable } from '../../pages/settings/shared';
+import { SettingsLink } from '../settingsLink';
 
 /** How many sound buttons the row shows before "more…". */
 export const SOUNDS_COLLAPSED_COUNT = 8;
@@ -30,7 +31,7 @@ export function SoundsRow({ onError }: { onError: (message: string) => void }) {
 
   if (face === 'unavailable') return <ListUnavailable size="note" title="Sounds unavailable" onRetry={sounds.retry} retrying={sounds.loading} />;
   if (face === 'loading') return <p className="lc-note">Loading sounds…</p>;
-  if (face === 'empty') return <p className="lc-note">No sounds yet. Add sound buttons in Settings → Media.</p>;
+  if (face === 'empty') return <p className="lc-note">No sounds yet. Add sound buttons in <SettingsLink section="content" />.</p>;
 
   const { shown, hidden } = visibleSounds(sounds.items, expanded);
   return (

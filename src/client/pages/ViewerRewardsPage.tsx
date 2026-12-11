@@ -26,6 +26,8 @@ import { StaleNotice, useRefreshHealth } from '../ui/staleNotice';
 import { neverLoaded } from './settings/listState';
 import { useDirtyGuard, useDraft } from '../ui/dirtyGuard';
 import { EmptyState } from '../ui/emptyState';
+import { SettingsLink } from '../ui/settingsLink';
+import { TRIGGER_KIND_LABELS } from './settings/automation';
 
 const EMPTY_REWARD: ViewerRewardUpsert = {
   title: '',
@@ -218,8 +220,8 @@ function RewardEditor({
         <legend className="reward-legend">On redeem</legend>
         <div className="set-sub">
           What a redeem does — play a clip or sound, speak with TTS, show overlay text, run several
-          of those together — is an <strong>action</strong> now, fired by a channel-point reward
-          trigger. Set it up in <code>Settings → Automation triggers → Channel point reward</code>.
+          of those together — is an <strong>action</strong> now, fired by a “{TRIGGER_KIND_LABELS.reward}”
+          trigger. Set it up in <SettingsLink section="automation" />.
           Your existing media and TTS bindings were migrated there automatically.
         </div>
       </fieldset>

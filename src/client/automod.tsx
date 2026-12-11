@@ -9,6 +9,7 @@ import { EmptyState } from './ui/emptyState';
 import { ListUnavailable } from './pages/settings/shared';
 import { listFace } from './pages/settings/listState';
 import { serviceStateTitle } from './connectionWords';
+import { SettingsLink } from './ui/settingsLink';
 
 // Mirrors the server-side pending cap so the two agree on how many holds a
 // spam wave can accumulate before the oldest overflow is dropped.
@@ -208,7 +209,7 @@ export function AutomodPanel({
     <div className="automod-panel">
       {subscriptionInactive ? (
         <p className="automod-notice">
-          {serviceStateTitle('AutoMod', false)}: reconnect Twitch in Settings to grant
+          {serviceStateTitle('AutoMod', false)}: reconnect Twitch in <SettingsLink section="settings" /> to grant
           <code> moderator:manage:automod</code> and start receiving held messages.
         </p>
       ) : null}

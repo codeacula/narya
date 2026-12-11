@@ -1,9 +1,11 @@
 import type { DashboardStatus } from '../../shared/api';
+import type { SettingsRoute } from '../routing';
 import { OBS_OFFLINE, serviceStateTitle } from '../connectionWords';
 
 export type ServiceSnapshot = { obs: boolean; eventSub: boolean; redis: boolean };
 
-export type ServiceToast = { kind: 'success' | 'error'; title: string; message?: string };
+/** `link`: the settings section that fixes it, drawn as a "Settings → …" link (settingsLink.tsx). */
+export type ServiceToast = { kind: 'success' | 'error'; title: string; message?: string; link?: SettingsRoute };
 
 export function serviceSnapshot(status: DashboardStatus): ServiceSnapshot {
   return { obs: status.obsConnected, eventSub: status.eventSubConnected, redis: status.redisConnected };
@@ -22,7 +24,8 @@ export function serviceTransitionToasts(prev: ServiceSnapshot | null, status: Da
     toasts.push({
       kind: 'error',
       title: OBS_OFFLINE,
-      message: 'Check the OBS WebSocket URL and password in Settings → Connections.',
+      message: 'Check the OBS WebSocket URL and password.',
+      link: 'settings',
     });
   } else if (!prev.obs && status.obsConnected) {
     toasts.push({ kind: 'success', title: serviceStateTitle('OBS', true) });
@@ -33,7 +36,8 @@ export function serviceTransitionToasts(prev: ServiceSnapshot | null, status: Da
       kind: 'error',
       title: serviceStateTitle('Twitch EventSub', false),
       message: status.eventSubError
-        ?? 'Reconnect Twitch or check the client ID/secret in Settings → Connections.',
+        ?? 'Reconnect Twitch or check the client ID and secret.',
+      link: 'settings',
     });
   } else if (!prev.eventSub && status.eventSubConnected) {
     toasts.push({ kind: 'success', title: serviceStateTitle('Twitch EventSub', true) });
@@ -43,7 +47,8 @@ export function serviceTransitionToasts(prev: ServiceSnapshot | null, status: Da
     toasts.push({
       kind: 'error',
       title: serviceStateTitle('Redis', false),
-      message: status.lastPublishError ?? 'Check the Redis URL in Settings → Connections.',
+      message: status.lastPublishError ?? 'Check the Redis URL.',
+      link: 'settings',
     });
   } else if (!prev.redis && status.redisConnected) {
     toasts.push({ kind: 'success', title: serviceStateTitle('Redis', true) });

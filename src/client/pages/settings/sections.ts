@@ -1,4 +1,4 @@
-import type { SettingsRoute } from '../../routing';
+import { pathForDashboardRoute, type SettingsRoute } from '../../routing';
 
 /**
  * Every settings section, in rail order. This is the only place a section is declared:
@@ -179,6 +179,26 @@ export function settingsSection(id: SettingsRoute): SettingsSection {
   const section = BY_ID.get(id);
   if (!section) throw new Error(`Unknown settings section: ${id}`);
   return section;
+}
+
+export type SettingsLinkTarget = {
+  section: SettingsRoute;
+  /** The section's URL, the same one the rail navigates to. */
+  href: string;
+  /** "Settings → Media": the rail's own label for the section. */
+  label: string;
+};
+
+/**
+ * A pointer to a settings section, built from this registry. Copy that sends the
+ * operator somewhere ("add sound buttons in Settings → Media") uses this, through
+ * `<SettingsLink>` (ui/settingsLink.tsx), never a typed-out path: hand-written ones went
+ * stale when Content became Media and Automation became Triggers.
+ * `settingsLink.test.ts` fails on any "Settings →" written into source.
+ */
+export function settingsLink(id: SettingsRoute): SettingsLinkTarget {
+  const section = settingsSection(id);
+  return { section: id, href: pathForDashboardRoute(id), label: `Settings → ${section.label}` };
 }
 
 export function sectionsInGroup(group: SettingsGroupId): SettingsSection[] {

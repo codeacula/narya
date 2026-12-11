@@ -48,6 +48,7 @@ import {
   counterReference,
 } from './automation';
 import { EmptyState } from '../../ui/emptyState';
+import { SettingsLink } from '../../ui/settingsLink';
 import { useDirtyGuard, useDraft } from '../../ui/dirtyGuard';
 import { Icon } from '../../ui/icons';
 import type { TestValueOverrides } from '../../../shared/testRun';
@@ -445,7 +446,7 @@ function StepPayloadFields({
         <p className="action-hint">
           Clears Twitch chat for every viewer, the same as typing /clear in Twitch chat. To
           only hide chat on stream, use "Clear chat on screen" instead. Needs Twitch
-          re-authorized once (Settings → Connections) after this step was added.
+          re-authorized once (<SettingsLink section="settings" />) after this step was added.
         </p>
       );
 

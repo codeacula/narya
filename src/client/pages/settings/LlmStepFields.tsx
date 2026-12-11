@@ -9,6 +9,7 @@ import {
 } from '../../../shared/api';
 import { addProfileTag } from '../../../shared/viewerTags';
 import { Icon } from '../../ui/icons';
+import { SettingsLink } from '../../ui/settingsLink';
 
 type LlmStep = Extract<ActionStepInput, { type: 'llm_response' }>;
 
@@ -120,7 +121,7 @@ export function LlmStepFields({
           onChange={event => patch({ systemPrompt: event.target.value })}
         />
         <small className="action-hint">
-          Leave empty to use the personality prompt from Settings &rarr; LLM on its own.
+          Leave empty to use the personality prompt from <SettingsLink section="ai" /> on its own.
         </small>
       </label>
 

@@ -10,6 +10,7 @@ import { formatAgo } from '../../../shared/time';
 import { useDirtyGuard, useOpenIds } from '../../ui/dirtyGuard';
 import { draftsDiffer, keepOpenInView } from '../../ui/dirtyGuardLogic';
 import { EmptyState } from '../../ui/emptyState';
+import { SettingsLink } from '../../ui/settingsLink';
 
 type Draft = { text: string; slug: string; submittedBy: string };
 
@@ -262,7 +263,7 @@ export function QuotesPage() {
           {face === 'unavailable' && <ListUnavailable title="Quotes unavailable" onRetry={() => setLoadAttempt(n => n + 1)} retrying={loading} />}
           {face === 'empty' && (
             <EmptyState title="No quotes yet">
-              Add one above, or wire a viewer command to a “Save a quote” step in Settings → Actions.
+              Add one above, or wire a viewer command to a “Save a quote” step in <SettingsLink section="actions" />.
             </EmptyState>
           )}
           {!loading && quotes.length > 0 && visible.length === 0 && (

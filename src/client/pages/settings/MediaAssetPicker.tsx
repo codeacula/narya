@@ -1,6 +1,7 @@
 import React from 'react';
 import type { MediaAsset } from '../../../shared/api';
 import { MAX_ASSETS_PER_STEP } from './automation';
+import { settingsSection } from './sections';
 import { assetChips, assetPickerOptions } from './assetPickerLogic';
 import { useSettingsNav } from './settingsNav';
 
@@ -43,7 +44,7 @@ export function MediaAssetPicker({
     return (
       <div className="command-empty">
         No media assets yet.{' '}
-        <button type="button" className="wb-link" onClick={() => nav.goTo('content')}>Add them in Media →</button>
+        <button type="button" className="wb-link" onClick={() => nav.goTo('content')}>Add them in {settingsSection('content').label} →</button>
       </div>
     );
   }

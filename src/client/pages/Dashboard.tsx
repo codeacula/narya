@@ -47,7 +47,9 @@ import {
   pathForViewer,
   viewerLoginFromPath,
   type DashboardRoute,
+  type SettingsRoute,
 } from '../routing';
+import { useSettingsLinkNavigation } from '../ui/settingsLink';
 import { ViewersPage } from './ViewersPage';
 import { StreamInfoModal, type StreamInfoForm } from './StreamInfoModal';
 import { useAutomodQueue, AutomodPanel } from '../automod';
@@ -202,6 +204,8 @@ export function DashboardPage({ initialPage = 'dashboard' }: { initialPage?: Das
     const route = dashboardRouteFromName(nextPage);
     return leaveThen(pathForDashboardRoute(route), () => setPage(route));
   }, [leaveThen]);
+  // "Settings → X" links in copy and toasts (ui/settingsLink.tsx) change page this way.
+  useSettingsLinkNavigation(React.useCallback((route: SettingsRoute) => { void changePage(route); }, [changePage]));
 
   // Navigate to a single viewer's page (/viewers/<login>). Kept separate from
   // changePage because the destination carries a per-viewer path segment.

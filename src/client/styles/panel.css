@@ -1758,6 +1758,15 @@ button.msg-user:focus-visible { outline: 1px solid var(--gold-400); outline-offs
   text-underline-offset: 2px;
   cursor: pointer;
 }
+/* "Settings → Media" wherever copy points at a section (ui/settingsLink.tsx). Kept on
+   one line so the arrow never strands at a line end. */
+.settings-link {
+  color: var(--fg-accent);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  white-space: nowrap;
+}
+.settings-link:hover { color: var(--accent-fg); }
 
 /* One line, about 36px: the name, then chips. */
 .wb-row {

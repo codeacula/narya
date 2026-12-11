@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Icon } from '../../ui/icons';
+import { SettingsLink } from '../../ui/settingsLink';
 import type { AppConfig } from '../../../shared/api';
 import { getAppConfig, updateAppConfig } from '../../services/dashboard';
 import { errorMessage } from '../../errors';
@@ -224,7 +225,7 @@ export function ConnectionsSection({
           <Icon name="info" className="settings-alert-icon" aria-hidden="true" />
           <span>
             Redis is optional. Set a Redis URL below to publish redeems and other events onto a
-            stream for external apps (see Settings → Apps) to consume — Narya works exactly the
+            stream for external apps (see <SettingsLink section="apps" />) to consume — Narya works exactly the
             same without it.
           </span>
         </div>
@@ -389,7 +390,7 @@ export function ConnectionsSection({
             />
             <small className="field-note">
               Optional. Publishes reward redeems and other events onto a Redis stream for
-              registered apps (Settings → Apps) to consume.
+              registered apps (<SettingsLink section="apps" />) to consume.
             </small>
           </label>
           {appConfigForm.redisConfigured && (

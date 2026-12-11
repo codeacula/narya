@@ -23,6 +23,7 @@ import { moduleDraftDirty } from './moduleDraft';
 import { useDirtyGuard, useDraft } from '../../ui/dirtyGuard';
 import { errorMessage } from '../../errors';
 import { EmptyState } from '../../ui/emptyState';
+import { SettingsLink } from '../../ui/settingsLink';
 import {
   Chip,
   EditorActionBar,
@@ -511,7 +512,7 @@ export function ModulesSettingsPage() {
                       </EmptyState>
                     ) : rewardGroups.length === 0 ? (
                       <div className="command-empty">
-                        No reward groups. Create them in Viewer rewards, then claim them here.
+                        No reward groups. Create them in <SettingsLink section="rewards" />, then claim them here.
                       </div>
                     ) : rewardGroups.map(group => {
                       const owner = groupOwners.get(group.id);
@@ -532,7 +533,7 @@ export function ModulesSettingsPage() {
                   </div>
                   <small className="action-hint">
                     A module-owned group is switched on and off by the module, so it can no longer be toggled by hand
-                    in Viewer rewards.
+                    in <SettingsLink section="rewards" />.
                   </small>
                 </div>
               </div>

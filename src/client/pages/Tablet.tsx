@@ -9,6 +9,7 @@ import { activeChecklist, checklistProgress, checklistShowFace, useChecklistCont
 import { clearOffered, liveValueProblem, pinnedCardReadout } from '../controlFaces';
 import { ControlProblem } from '../ui/controlProblem';
 import { MEDIA_MUTE_LABEL, useMediaMute } from '../mediaMute';
+import { SettingsLink } from '../ui/settingsLink';
 import { useSocket } from '../realtime';
 import { useSoundButtons } from '../sounds';
 import { sceneLabel, switchableScenes } from '../scenes';
@@ -369,7 +370,7 @@ function TabletPads({ portrait, dimmed, onError }: { portrait: boolean; dimmed: 
       {clips.error ? <ListUnavailable size="note" title="Clips unavailable" onRetry={clips.retry} retrying={clips.loading} /> : null}
       {loading ? <p className="tb-note">Loading sounds and clips…</p> : null}
       {!loading && pads.length === 0 && !sounds.error && !clips.error ? (
-        <p className="tb-note">No sounds or clips yet. Add sound and clip buttons in Settings → Content.</p>
+        <p className="tb-note">No sounds or clips yet. Add sound and clip buttons in <SettingsLink section="content" />.</p>
       ) : null}
       <div className="tb-pads" role="group" aria-label="Pads">
         {shown.map((pad, index) => {
@@ -460,7 +461,7 @@ function TabletChecklistCard({ onError }: { onError: (message: string) => void }
           {state.lists.map(list => <option key={list.id} value={list.id}>{list.title}</option>)}
         </select>
       ) : null}
-      {known && state.lists.length === 0 ? <p className="tb-note">No checklists yet. Make one in Settings → Checklists.</p> : null}
+      {known && state.lists.length === 0 ? <p className="tb-note">No checklists yet. Make one in <SettingsLink section="checklists" />.</p> : null}
       {known && active && active.items.length === 0 ? <p className="tb-note">Nothing on this list yet. Add items on the dashboard.</p> : null}
       {active && active.items.length > 0 ? (
         <ul className="tb-checks" aria-label={`${active.title} items`}>
@@ -564,7 +565,7 @@ function TabletNeedsYou({ live, automod }: { live: TabletLive; automod: AutomodQ
         </p>
       ) : null}
       {live.status.twitchMissingScopes.includes('moderator:manage:automod') ? (
-        <p className="tb-note tb-needs-note">AutoMod holds are off: reconnect Twitch in Settings to grant moderator:manage:automod.</p>
+        <p className="tb-note tb-needs-note">AutoMod holds are off: reconnect Twitch in <SettingsLink section="settings" /> to grant moderator:manage:automod.</p>
       ) : null}
       <div className="tb-needs-body">
         <AttentionPanel

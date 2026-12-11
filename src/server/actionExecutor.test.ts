@@ -773,13 +773,13 @@ describe('twitch_clear_chat', () => {
       step({ id: 'clear', type: 'twitch_clear_chat', payload: {} } as never),
       step({ id: 'text', type: 'show_text', payload: { template: 'Fresh start', durationMs: 1000, style: 'banner' } } as never),
     ]), {
-      clearTwitchChat: async () => { throw new HttpRouteError(403, 'Re-authorize Twitch to allow clearing chat (Settings → Connections → Twitch).'); },
+      clearTwitchChat: async () => { throw new HttpRouteError(403, 'Re-authorize Twitch to allow clearing chat.'); },
     });
     const result = await run(h);
     expect(result.status).toBe('partial');
     expect(result.steps.find(s => s.stepId === 'clear')).toMatchObject({
       status: 'failed',
-      detail: 'Re-authorize Twitch to allow clearing chat (Settings → Connections → Twitch).',
+      detail: 'Re-authorize Twitch to allow clearing chat.',
     });
     expect(result.steps.find(s => s.stepId === 'text')?.status).toBe('succeeded');
   });

@@ -2,9 +2,11 @@ import { useQuickActions } from '../../quickActions';
 import { quickActionFace, type QuickActionFace } from '../../quickActionFace';
 import { listFace } from '../../pages/settings/listState';
 import { ListUnavailable, SettingsAnnouncer } from '../../pages/settings/shared';
+import { TRIGGER_KIND_LABELS } from '../../pages/settings/automation';
+import { SettingsLink } from '../settingsLink';
 
 /**
- * Live controls' quick actions: the Manual-button triggers (Settings → Automation), each
+ * Live controls' quick actions: the Manual-button triggers (the Triggers settings), each
  * with its live state underneath (quickActionFace): a counter it moves, "ready",
  * "muted", how the last press went, or, for a module-scoped button whose module is not
  * active, why it cannot fire ("Dev stream only").
@@ -24,7 +26,7 @@ export function QuickActionsGrid({ muted }: { muted: boolean | null }) {
       ) : face === 'loading' ? (
         <p className="lc-note">Loading quick actions…</p>
       ) : face === 'empty' ? (
-        <p className="lc-note">No quick actions. Add a Manual button trigger in Settings → Automation.</p>
+        <p className="lc-note">No quick actions. Add a “{TRIGGER_KIND_LABELS.manual}” trigger in <SettingsLink section="automation" />.</p>
       ) : (
         <div className="lc-qa-grid" role="group" aria-label="Quick actions">
           {actions.map(action => (

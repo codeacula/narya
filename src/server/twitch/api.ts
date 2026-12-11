@@ -403,7 +403,9 @@ export async function moderateTwitchUser(
 }
 
 export const CLEAR_TWITCH_CHAT_SCOPE = 'moderator:manage:chat_messages';
-export const REAUTHORIZE_TO_CLEAR_CHAT = 'Re-authorize Twitch to allow clearing chat (Settings → Connections → Twitch).';
+// The page that fixes it is named by its rail label; api.test.ts checks it against the
+// client's SETTINGS_SECTIONS, since the server cannot render a settings link.
+export const REAUTHORIZE_TO_CLEAR_CHAT = 'Re-authorize Twitch to allow clearing chat: sign in to Twitch again in the Connections settings.';
 
 /**
  * Clears Twitch chat for EVERYONE (Helix DELETE /moderation/chat with no message_id).

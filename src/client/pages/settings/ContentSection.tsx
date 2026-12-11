@@ -21,6 +21,7 @@ import {
   updateSoundButton,
 } from '../../services/dashboard';
 import { EmptyState } from '../../ui/emptyState';
+import { settingsSection } from './sections';
 import { useDirtyGuard, useDraft } from '../../ui/dirtyGuard';
 import {
   Chip,
@@ -137,7 +138,7 @@ export function mediaEmptyCopy(tab: MediaTab, assetCount: number | undefined): {
       return {
         title: 'No media yet',
         body: 'Start with assets: add the clips and sounds Narya may play, from public/clips and public/sounds or a URL. '
-          + 'Then make the sound and clip buttons that use them, and point play-media steps at them in Actions.',
+          + `Then make the sound and clip buttons that use them, and point play-media steps at them in ${settingsSection('actions').label}.`,
       };
     case 'sounds':
       return {

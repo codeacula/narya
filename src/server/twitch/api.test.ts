@@ -10,6 +10,7 @@ import { resetTwitchIdentityCache } from '../twitchIdentity';
 import { resetCategoryModuleCoordinator } from '../categoryModules';
 import { recordTagHistory } from '../tags';
 import { REQUIRED_TWITCH_BOT_OAUTH_SCOPES, REQUIRED_TWITCH_OAUTH_SCOPES } from './auth';
+import { settingsSection } from '../../client/pages/settings/sections';
 import {
   CLEAR_TWITCH_CHAT_SCOPE,
   clearTwitchChat,
@@ -770,6 +771,12 @@ describe('clearTwitchChat', () => {
       : null));
     const err = await catchError(() => clearTwitchChat(state));
     expect(err?.message).toBe(REAUTHORIZE_TO_CLEAR_CHAT);
+  });
+
+  // The server cannot render a settings link, so the message names the page in words;
+  // they must be the rail's own label for it, or the hint points at nothing.
+  test('the re-authorize message names the Connections page by its rail label', () => {
+    expect(REAUTHORIZE_TO_CLEAR_CHAT).toContain(`in the ${settingsSection('settings').label} settings`);
   });
 });
 

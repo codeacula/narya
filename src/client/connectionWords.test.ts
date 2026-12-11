@@ -68,6 +68,14 @@ describe('service toasts', () => {
     const [toast] = serviceTransitionToasts(up, status({ eventSubConnected: false, eventSubError: 'Token revoked' }));
     expect(toast?.message).toBe('Token revoked');
   });
+
+  // The fix lives in Connections; the toast links there (a SettingsLink) instead of
+  // spelling out a "Settings → …" path that can go stale.
+  test('every drop links to the Connections settings, and a reconnect does not', () => {
+    const drops = serviceTransitionToasts(up, status({ obsConnected: false, eventSubConnected: false, redisConnected: false }));
+    expect(drops.map(toast => toast.link)).toEqual(['settings', 'settings', 'settings']);
+    for (const toast of serviceTransitionToasts(down, status({}))) expect(toast.link).toBeUndefined();
+  });
 });
 
 describe('Display panel Live Data', () => {
