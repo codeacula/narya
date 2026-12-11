@@ -51,6 +51,7 @@ import { useDirtyGuard, useDraft } from '../../ui/dirtyGuard';
 import { Icon } from '../../ui/icons';
 import type { TestValueOverrides } from '../../../shared/testRun';
 import { RunStepList, TestValuesUsed } from './TestRunView';
+import { useOpenRequest } from './settingsNav';
 
 const EMPTY_DRAFT: ActionUpsert = { name: '', description: '', enabled: true, quickDisable: false, steps: [] };
 
@@ -886,6 +887,12 @@ export function ActionsSettingsPage() {
     setEditingId(null);
     resetDraft(null);
   };
+
+  // "open action →" from a trigger's editor lands here with that action open.
+  useOpenRequest('actions', !loading, id => {
+    const action = actions.find(entry => entry.id === id);
+    if (action) startEdit(action);
+  });
 
   const handleSave = (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();

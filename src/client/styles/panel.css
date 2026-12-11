@@ -1896,6 +1896,35 @@ button.msg-user:focus-visible { outline: 1px solid var(--gold-400); outline-offs
 .wb-status-dot { margin-right: 6px; font-size: 9px; vertical-align: 1px; }
 .wb-actionbar .btn-primary { border: 0; min-height: 32px; }
 
+/* ---- A trigger's linked action, read-only, inside the trigger editor ---- */
+.action-preview {
+  display: grid;
+  gap: 2px;
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border-1);
+}
+.action-preview-head { display: flex; align-items: center; gap: 10px; padding-bottom: 4px; }
+.action-preview-meta { flex: 1; min-width: 0; color: var(--fg-3); font-family: var(--font-mono); font-size: 11px; }
+.action-preview-open { font-family: var(--font-mono); font-size: 11px; }
+.action-preview-steps { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+.action-preview-step {
+  display: grid;
+  grid-template-columns: 20px 150px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  min-height: 30px;
+  padding: 3px 6px;
+  border-radius: var(--radius-1);
+  font-size: 13px;
+}
+.action-preview-step:nth-child(odd) { background: rgba(255, 255, 255, 0.02); }
+.action-preview-step.is-off { opacity: 0.6; }
+.action-preview-num { color: var(--fg-3); font-family: var(--font-mono); font-size: 11px; text-align: right; }
+.action-preview-what { color: var(--fg-1); font-weight: 600; white-space: nowrap; }
+.action-preview-detail { min-width: 0; color: var(--fg-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.action-preview-empty { margin: 6px 0 0; color: var(--fg-3); font-size: 12px; }
+
 /* ---- Empty list: one centered state, no detail pane ---- */
 .wb-empty {
   height: 100%;

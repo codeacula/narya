@@ -39,6 +39,7 @@ import {
   describeTestContext,
   isTestSkipDetail,
   resolveTestValues,
+  STEP_TEST_BEHAVIOR,
   TEST_SKIP_PREFIX,
   type TestContextTrigger,
   type TestValueOverrides,
@@ -656,6 +657,37 @@ export function describeStep(step: ActionStepInput, assets: MediaAsset[] = [], c
     case 'quote_show':
       return step.payload.queryTemplate || 'random quote';
   }
+}
+
+/**
+ * What a step does when the operator presses Test (dry run), as the tag the trigger
+ * editor's inline step list shows. Read straight from STEP_TEST_BEHAVIOR, so a step
+ * newly classified there is tagged correctly here with nothing else to change. A step
+ * switched off does not run in a test or for real, and says that instead.
+ */
+export type StepTestTag = { label: 'runs in test' | 'dry run in test' | 'off'; tone: 'ok' | 'gold' | 'off'; title: string };
+
+export function stepTestTag(step: Pick<ActionStepInput, 'type' | 'enabled'>): StepTestTag {
+  if (!step.enabled) return { label: 'off', tone: 'off', title: 'This step is switched off in its action. It never runs.' };
+  return STEP_TEST_BEHAVIOR[step.type] === 'live'
+    ? { label: 'runs in test', tone: 'ok', title: 'A test runs this step for real: it only puts something on the overlays.' }
+    : { label: 'dry run in test', tone: 'gold', title: 'A test skips this step and reports what it would have done.' };
+}
+
+/**
+ * The step's one-line summary for a read-only list, without claiming more than is
+ * known: until the asset or counter list has loaded, a media step says how many assets
+ * it plays rather than calling each one "unknown".
+ */
+export function inlineStepLine(step: ActionStepInput, assets?: MediaAsset[], counters?: Counter[]): string {
+  if (step.type === 'play_media' && !assets) {
+    const count = step.payload.assetIds.length;
+    return count === 0 ? '(no assets)' : `${count} asset${count === 1 ? '' : 's'}`;
+  }
+  if (step.type === 'adjust_counter' && !counters) {
+    return step.payload.mode === 'set' ? `set a counter to ${step.payload.amountTemplate}` : `a counter by ${step.payload.amountTemplate}`;
+  }
+  return describeStep(step, assets ?? [], counters ?? []);
 }
 
 /** The assets a play_media step references that would refuse to play right now. */

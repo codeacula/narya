@@ -13,6 +13,8 @@ import type {
   CategoryModule,
   ChatPhraseMatch,
   ConditionOp,
+  Counter,
+  MediaAsset,
   RedisEventTriggerConfig,
   TriggerCondition,
   TriggerOverride,
@@ -32,6 +34,8 @@ import {
   getApps,
   getAutomationTriggers,
   getCategoryModules,
+  getCounters,
+  getMediaAssets,
   getTriggerOverrides,
   getViewerRewards,
   testAutomationTrigger,
@@ -56,6 +60,7 @@ import {
 } from './Workbench';
 import { actionBarState, changedFieldCount, groupRows } from './workbenchLogic';
 import { useSettingsNav } from './settingsNav';
+import { ActionStepsPreview } from './ActionStepsPreview';
 import {
   CHAT_PHRASE_MATCHES,
   CHAT_PHRASE_MATCH_LABELS,
@@ -660,11 +665,20 @@ function TriggerActionsEditor({
   actions,
   disabled,
   onChange,
+  usage,
+  assets,
+  counters,
+  onOpenAction,
 }: {
   triggerActions: TriggerAction[];
   actions: Action[];
   disabled: boolean;
   onChange: (next: TriggerAction[]) => void;
+  /** How many saved triggers run each action, by action id. */
+  usage: Record<string, number>;
+  assets?: MediaAsset[];
+  counters?: Counter[];
+  onOpenAction: (actionId: string) => void;
 }) {
   const actionName = (id: string) => actions.find(action => action.id === id)?.name;
   const available = actions.filter(action => !triggerActions.some(entry => entry.actionId === action.id));
@@ -731,6 +745,20 @@ function TriggerActionsEditor({
                 </button>
               </div>
             </div>
+            {(() => {
+              const linked = actions.find(action => action.id === entry.actionId);
+              return linked ? (
+                <ActionStepsPreview
+                  action={linked}
+                  usedBy={Math.max(1, usage[linked.id] ?? 0)}
+                  assets={assets}
+                  counters={counters}
+                  onOpen={() => onOpenAction(linked.id)}
+                />
+              ) : (
+                <p className="action-preview-empty">This action no longer exists. Remove it, or add another below.</p>
+              );
+            })()}
           </div>
         ))}
         {triggerActions.length === 0 && <div className="command-empty">No actions yet. Add one below.</div>}
@@ -1186,6 +1214,10 @@ function TriggerEditor({
   onSubmit,
   onSaveOverride,
   onDeleteOverride,
+  actionUsage,
+  assets,
+  counters,
+  onOpenAction,
 }: {
   /** The id the action bar's Save submits by. */
   formId: string;
@@ -1222,6 +1254,11 @@ function TriggerEditor({
   onSubmit: () => void;
   onSaveOverride: (triggerId: string, input: TriggerOverrideInput) => Promise<boolean>;
   onDeleteOverride: (id: string) => Promise<boolean>;
+  /** How many triggers run each action, counting this one (its draft, not its save). */
+  actionUsage: Record<string, number>;
+  assets?: MediaAsset[];
+  counters?: Counter[];
+  onOpenAction: (actionId: string) => void;
 }) {
   const problem = validateTrigger(draft);
   const lifecycle = isLifecycleKind(draft.kind);
@@ -1267,6 +1304,10 @@ function TriggerEditor({
           actions={actions}
           disabled={saving}
           onChange={next => onChange({ ...draft, actions: next })}
+          usage={actionUsage}
+          assets={assets}
+          counters={counters}
+          onOpenAction={onOpenAction}
         />
 
         <ConditionsEditor
@@ -1501,6 +1542,28 @@ export function AutomationSettingsPage() {
     for (const action of actions) names[action.id] = action.name;
     return names;
   }, [actions]);
+
+  // For the inline step lists: media and counter names. Both are a convenience — a
+  // failed load leaves them undefined, and the step line says "2 assets" instead.
+  const [assets, setAssets] = useState<MediaAsset[] | undefined>(undefined);
+  const [counters, setCounters] = useState<Counter[] | undefined>(undefined);
+  useEffect(() => {
+    let cancelled = false;
+    void getMediaAssets().then(next => { if (!cancelled) setAssets(next); }, () => undefined);
+    void getCounters().then(next => { if (!cancelled) setCounters(next.counters); }, () => undefined);
+    return () => { cancelled = true; };
+  }, []);
+
+  // "used by N triggers": every other saved trigger, plus the one open (as drafted).
+  const actionUsage = useMemo(() => {
+    const usage: Record<string, number> = {};
+    const count = (ids: string[]) => { for (const id of new Set(ids)) usage[id] = (usage[id] ?? 0) + 1; };
+    for (const trigger of triggers) {
+      if (trigger.id !== editingId) count(trigger.actions.map(entry => entry.actionId));
+    }
+    if (draft) count(draft.actions.map(entry => entry.actionId));
+    return usage;
+  }, [triggers, editingId, draft]);
 
   /**
    * The list's version of the editor's redisInertReason: `appEventsCache` supplies
@@ -1872,6 +1935,10 @@ export function AutomationSettingsPage() {
               onSubmit={handleSubmit}
               onSaveOverride={saveOverride}
               onDeleteOverride={removeOverride}
+              actionUsage={actionUsage}
+              assets={assets}
+              counters={counters}
+              onOpenAction={actionId => nav.openIn('actions', actionId)}
             />
             <TestValuesSection onConfirmed={setTestOverrides} />
           </WorkbenchEditor>
