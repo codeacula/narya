@@ -1,6 +1,7 @@
 import React from 'react';
 import type { AutomodHold, ChatEntry, StreamEvent, Viewer } from '../shared/api';
 import { isMentionOf } from './chatText';
+import { DEFAULT_CHAT_LINES, type ChatLineTemplates } from './attentionRows';
 import { ATTENTION_EVENT_KINDS } from './eventKinds';
 import { playAttentionChime } from './sounds';
 import { loadStoredJson, saveStoredJson } from './storage';
@@ -51,12 +52,15 @@ export type AttentionSettings = {
    * meant muting the feed also silenced every ping.
    */
   mentionSoundEnabled: boolean;
+  /** What Thank in chat and Welcome send. `{name}` is the viewer; blank is the default. */
+  chatLines: ChatLineTemplates;
 };
 
 export const DEFAULT_ATTENTION_SETTINGS: AttentionSettings = {
   tag: DEFAULT_ATTENTION_TAG,
   soundEnabled: true,
   mentionSoundEnabled: true,
+  chatLines: { ...DEFAULT_CHAT_LINES },
 };
 
 function normalizeTag(tag: string): string {
@@ -198,10 +202,21 @@ export function loadAttentionSettings(): AttentionSettings {
         // Absent in settings stored before mention sound got its own toggle, so
         // an existing operator keeps the ping rather than silently losing it.
         mentionSoundEnabled: parsed.mentionSoundEnabled !== false,
+        chatLines: parseChatLines(parsed.chatLines),
       };
     },
-    () => ({ ...DEFAULT_ATTENTION_SETTINGS }),
+    () => ({ ...DEFAULT_ATTENTION_SETTINGS, chatLines: { ...DEFAULT_CHAT_LINES } }),
   );
+}
+
+/** Each template on its own: a missing or junk one falls back to its default alone. */
+function parseChatLines(raw: unknown): ChatLineTemplates {
+  const stored = (raw && typeof raw === 'object' ? raw : {}) as Partial<Record<keyof ChatLineTemplates, unknown>>;
+  const pick = (key: keyof ChatLineTemplates) => {
+    const value = stored[key];
+    return typeof value === 'string' ? value : DEFAULT_CHAT_LINES[key];
+  };
+  return { raid: pick('raid'), sub: pick('sub'), gift: pick('gift'), welcome: pick('welcome') };
 }
 
 export function saveAttentionSettings(settings: AttentionSettings): void {

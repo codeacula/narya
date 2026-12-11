@@ -2916,12 +2916,18 @@ button.settings-item-row.is-selected .settings-item-main b { color: var(--fg-acc
 .out-btn.out-btn--failed { color: var(--danger-fg); border-color: var(--danger-border); background: var(--danger-bg); }
 .out-btn.out-btn--busy:disabled { opacity: 0.7; }
 
-/* ================= ATTENTION FEED ================= */
-.att-feed { display: flex; flex-direction: column; min-height: 0; }
+/* ================= ATTENTION FEED ("Needs you") ================= */
+.att-feed { display: flex; flex-direction: column; flex: 1; min-height: 0; }
+/* A short panel (two columns at 1440) cut the empty state's sentence off mid-line:
+   centring pushed the overflow out of both edges of an overflow-hidden body. Safe
+   centring keeps the top in view, and the empty state scrolls if it still can't fit. */
+.att-feed > .empty-state { min-height: 0; overflow-y: auto; justify-content: safe center; gap: 8px; padding: 8px 20px; }
 .att-toolbar {
   display: flex; align-items: center; gap: 6px;
   padding: 6px 10px; border-bottom: 1px solid var(--border-1); flex: none;
 }
+/* The popped-out window has no panel head: Settings and Dismiss all sit here, right-aligned. */
+.att-toolbar--popout { justify-content: flex-end; }
 .att-hint {
   flex: 1; min-width: 0;
   font-size: 11px; color: var(--fg-3);
@@ -2935,10 +2941,19 @@ button.settings-item-row.is-selected .settings-item-main b { color: var(--fg-acc
   cursor: pointer; white-space: nowrap;
   transition: color var(--dur-fast), border-color var(--dur-fast), background var(--dur-fast);
 }
-.att-dismiss:hover:not(:disabled) { color: var(--accent-fg); border-color: var(--border-3); background: var(--accent-soft); }
+.att-dismiss:hover:not(:disabled), .att-dismiss.open { color: var(--accent-fg); border-color: var(--border-3); background: var(--accent-soft); }
 .att-dismiss:disabled { opacity: 0.4; cursor: default; }
 
-.att-settings { min-width: 220px; padding: 4px 0; }
+.att-settings { min-width: 300px; padding: 4px 0; overflow-y: auto; }
+.att-settings-group {
+  display: flex; flex-direction: column; gap: 2px;
+  padding: 10px 11px 2px; border-top: 1px solid var(--border-2);
+}
+.att-settings-heading {
+  font-family: var(--font-mono); font-size: 9.5px; letter-spacing: 0.14em; text-transform: uppercase;
+  color: var(--fg-2);
+}
+.att-settings-hint { font-size: 11px; color: var(--fg-3); }
 .att-settings-field {
   display: flex; flex-direction: column; gap: 5px;
   padding: 8px 11px; font-size: 11px; color: var(--fg-2);
@@ -2983,18 +2998,36 @@ button.settings-item-row.is-selected .settings-item-main b { color: var(--fg-acc
 }
 .att-row {
   position: relative;
-  display: flex; gap: 10px; align-items: center; text-align: left; width: 100%;
-  padding: 8px 12px; border: 0; border-bottom: 1px solid var(--border-1);
-  background: transparent; color: var(--fg-1); cursor: pointer; font: inherit;
-  transition: background var(--dur-base) var(--ease-out);
+  display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; text-align: left; width: 100%;
+  padding: 10px 12px; border: 0; border-bottom: 1px solid var(--border-1);
+  background: transparent; color: var(--fg-1); font: inherit;
+  transition: background var(--dur-base) var(--ease-out), opacity var(--dur-base) var(--ease-out);
 }
 .att-row:last-child { border-bottom: none; }
-.att-row:hover { background: rgba(255,255,255,0.03); }
-/* "n more below" hands focus to the first revealed row; the browser's default ring
-   is near-black on navy and half-hidden by the unacked hairline, so match the
-   footer's gold ring, inset like it. */
-.att-row:focus-visible { outline: 1px solid var(--gold-400); outline-offset: -2px; }
+.att-row .evt-body { flex: 1 1 220px; min-width: 0; }
 .att-row .evt-detail { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Inline actions, then the age. Buttons keep one line; in a narrow popout the group
+   wraps under the text rather than squeezing it. */
+.att-acts { display: flex; align-items: center; gap: 6px; flex: none; margin-left: auto; }
+.att-acts .modbtn { position: relative; z-index: 1; white-space: nowrap; }
+.att-act--done { min-width: 30px; padding-left: 8px; padding-right: 8px; }
+/* Allow and Deny never sit side by side: Deny goes to the far edge, after a clear gap. */
+.att-act-gap { width: 28px; flex: none; }
+.att-row .evt-ago { flex: none; width: 52px; text-align: right; }
+.att-result {
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; margin-top: 3px;
+  font-size: 11px; line-height: 1.35; color: var(--fg-2);
+  overflow: hidden; overflow-wrap: anywhere;
+}
+.att-result--sent { color: var(--success-fg); }
+.att-result--cooldown { color: var(--warning-fg); }
+.att-result--failed { color: var(--danger-fg); }
+/* Handled (✓ or Dismiss all): kept in place, dimmed, with nothing left to press. */
+.att-row--handled { opacity: 0.5; }
+.att-row--handled .att-actor { font-size: 17px; }
+.modbtn.success { color: var(--success-fg); border-color: var(--success-border); }
+.modbtn.success:hover { background: var(--success-bg); border-color: var(--success-fg); }
+.modbtn.success:disabled:hover { background: transparent; }
 .att-eyebrow {
   display: block;
   font-family: var(--font-mono); font-size: 9.5px; letter-spacing: 0.16em; text-transform: uppercase;
@@ -3021,6 +3054,8 @@ button.settings-item-row.is-selected .settings-item-main b { color: var(--fg-acc
 .att-row.tone-warning { --att-bg: var(--warning-bg); --att-border: var(--warning-border); --att-fg: var(--warning-fg); }
 .att-row.tone-info { --att-bg: var(--info-bg); --att-border: var(--info-border); --att-fg: var(--info-fg); }
 .att-row.tone-note { --att-bg: var(--note-bg); --att-border: var(--note-border); --att-fg: var(--note-fg); }
+.att-row.tone-success { --att-bg: var(--success-bg); --att-border: var(--success-border); --att-fg: var(--success-fg); }
+.att-row.tone-danger { --att-bg: var(--danger-bg); --att-border: var(--danger-border); --att-fg: var(--danger-fg); }
 @keyframes att-breathe {
   0%, 100% { opacity: 1; }
   50% { opacity: 0.35; }

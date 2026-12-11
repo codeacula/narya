@@ -7,7 +7,7 @@ export type { ChatRowModerationStatus, ChatRowModeration } from './Chat';
 export { ChatMessageRow, Chat, ChatInput } from './Chat';
 export { Spotlight } from './Spotlight';
 export { ShoutoutsPanel } from './ShoutoutsPanel';
-export { AttentionDismissAll, AttentionPanel } from './AttentionPanel';
+export { AttentionDismissAll, AttentionPanel, AttentionSettingsButton } from './AttentionPanel';
 export { ControlsPanel } from './ControlsPanel';
 export { ChecklistPanel } from './ChecklistPanel';
 export type { RecentChatter } from './ChattersPanel';

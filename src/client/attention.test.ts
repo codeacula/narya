@@ -21,6 +21,7 @@ import {
   shouldChime,
   type AttentionItem,
 } from './attention';
+import { DEFAULT_CHAT_LINES } from './attentionRows';
 
 function viewer(login: string, tags: string[]): Viewer {
   return {
@@ -272,17 +273,19 @@ describe('acked ids', () => {
 describe('attention settings', () => {
   beforeEach(() => { localStorage.clear(); });
 
-  test('defaults to the notify tag with both sounds on', () => {
-    expect(loadAttentionSettings()).toEqual({ tag: 'notify', soundEnabled: true, mentionSoundEnabled: true });
+  const chatLines = { ...DEFAULT_CHAT_LINES };
+
+  test('defaults to the notify tag with both sounds on and the default chat lines', () => {
+    expect(loadAttentionSettings()).toEqual({ tag: 'notify', soundEnabled: true, mentionSoundEnabled: true, chatLines });
   });
 
   test('round-trips a custom tag and muted sounds', () => {
-    saveAttentionSettings({ tag: 'vip', soundEnabled: false, mentionSoundEnabled: false });
-    expect(loadAttentionSettings()).toEqual({ tag: 'vip', soundEnabled: false, mentionSoundEnabled: false });
+    saveAttentionSettings({ tag: 'vip', soundEnabled: false, mentionSoundEnabled: false, chatLines });
+    expect(loadAttentionSettings()).toEqual({ tag: 'vip', soundEnabled: false, mentionSoundEnabled: false, chatLines });
   });
 
   test('the two sound toggles are independent', () => {
-    saveAttentionSettings({ tag: 'notify', soundEnabled: false, mentionSoundEnabled: true });
+    saveAttentionSettings({ tag: 'notify', soundEnabled: false, mentionSoundEnabled: true, chatLines });
     expect(loadAttentionSettings().mentionSoundEnabled).toBe(true);
   });
 
@@ -295,6 +298,21 @@ describe('attention settings', () => {
 
   test('falls back to defaults on corrupt json', () => {
     localStorage.setItem('attentionSettings', '{{');
-    expect(loadAttentionSettings()).toEqual({ tag: 'notify', soundEnabled: true, mentionSoundEnabled: true });
+    expect(loadAttentionSettings()).toEqual({ tag: 'notify', soundEnabled: true, mentionSoundEnabled: true, chatLines });
+  });
+
+  test('settings stored before chat lines existed get the defaults', () => {
+    localStorage.setItem('attentionSettings', JSON.stringify({ tag: 'vip', soundEnabled: true, mentionSoundEnabled: true }));
+    expect(loadAttentionSettings().chatLines).toEqual(DEFAULT_CHAT_LINES);
+  });
+
+  test('a custom chat line round-trips; a junk one falls back alone', () => {
+    localStorage.setItem('attentionSettings', JSON.stringify({
+      tag: 'notify', soundEnabled: true, mentionSoundEnabled: true,
+      chatLines: { raid: 'Raid hype, {name}!', sub: 42, welcome: '' },
+    }));
+    expect(loadAttentionSettings().chatLines).toEqual({
+      raid: 'Raid hype, {name}!', sub: DEFAULT_CHAT_LINES.sub, gift: DEFAULT_CHAT_LINES.gift, welcome: '',
+    });
   });
 });

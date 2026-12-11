@@ -1,10 +1,11 @@
 import React, { useState, useEffect } from 'react';
 import { NavBar, StatBar, Panel, PopWindow } from '../ui/shell';
-import { AttentionDismissAll, AttentionPanel, ChatInput, ChecklistPanel, ControlsPanel, ChattersPanel, ShoutoutsPanel, MODULES, PanelCtx } from '../ui/panels';
+import { AttentionDismissAll, AttentionPanel, AttentionSettingsButton, ChatInput, ChecklistPanel, ControlsPanel, ChattersPanel, ShoutoutsPanel, MODULES, PanelCtx } from '../ui/panels';
 import { activeChecklist, checklistProgress, useChecklistControls } from '../checklists';
 import { TweaksPanel, TweakSection } from '../ui/tweaks';
 import { OverlayBoundsToggle } from '../overlayPlaceholders';
 import { useAttention, useAttentionSettings } from '../attention';
+import type { AttentionActionDeps } from '../attentionRows';
 import { useChatFeed, type ChatFeedHelpers } from '../chatFeed';
 import { openViewerPopout } from '../viewerPopout';
 import { isMentionOf } from '../chatText';
@@ -28,6 +29,9 @@ import {
   switchObsScene,
   reconnectEventSub,
   getCategoryModules,
+  pinChatMessage,
+  sendChatMessage,
+  sendViewerShoutout,
 } from '../services/dashboard';
 import { useSessionShoutouts } from '../shoutouts';
 import { useSocket, useSocketState } from '../realtime';
@@ -621,6 +625,18 @@ export function DashboardPage({ initialPage = 'dashboard' }: { initialPage?: Das
     seeded,
   });
 
+  // What the Needs-you rows' buttons call: the same service calls Spotlight, the chat
+  // box, the chat-row pin and the AutoMod tab make. Chat lines go out as the
+  // operator's own account, the chat box's default sender.
+  const { allow: allowHold, deny: denyHold } = automodQueue;
+  const attentionDeps = React.useMemo<AttentionActionDeps>(() => ({
+    shoutout: async login => (await sendViewerShoutout(login)).message,
+    sendChat: text => sendChatMessage(text, 'user'),
+    pin: messageId => pinChatMessage(messageId),
+    allow: allowHold,
+    deny: denyHold,
+  }), [allowHold, denyHold]);
+
   const ctx: PanelCtx = {
     viewers,
     chat,
@@ -712,16 +728,32 @@ export function DashboardPage({ initialPage = 'dashboard' }: { initialPage?: Das
       acked={attention.acked}
       settings={attentionSettings}
       onAck={attention.ack}
-      onSettingsChange={updateAttentionSettings}
+      deps={attentionDeps}
       health={feed.feedHealth}
       onRetry={retryRefresh}
     />
+  );
+  // The panel head's controls. The popped-out window has no panel head, so it shows
+  // them in a row of its own above the queue.
+  const attentionHeadActions = (
+    <>
+      <AttentionSettingsButton settings={attentionSettings} onSettingsChange={updateAttentionSettings} />
+      <AttentionDismissAll disabled={attention.dismissableCount === 0} onDismiss={attention.dismissAll} />
+    </>
   );
 
   // Poppable panels that aren't MODULES entries render their own body here.
   function popoutContent(id: string): { title: string; body: React.ReactNode; footer?: React.ReactNode } | null {
     if (id === 'attention') {
-      return { title: 'attention', body: attentionBody };
+      return {
+        title: 'needs you',
+        body: (
+          <>
+            <div className="att-toolbar att-toolbar--popout">{attentionHeadActions}</div>
+            {attentionBody}
+          </>
+        ),
+      };
     }
     // The popped-out window follows whichever tab is active.
     if (id === 'chatters') {
@@ -739,15 +771,13 @@ export function DashboardPage({ initialPage = 'dashboard' }: { initialPage?: Das
   const attentionPanel = (
     <Panel
       id="attention"
-      title="attention"
+      title="needs you"
       dot={true}
       count={attention.unackedCount || undefined}
       popped={!!popped['attention']}
       onPop={handlePop}
       bodyClass="no-pad"
-      headerActions={
-        <AttentionDismissAll disabled={attention.dismissableCount === 0} onDismiss={attention.dismissAll} />
-      }
+      headerActions={attentionHeadActions}
     >
       {attentionBody}
     </Panel>
