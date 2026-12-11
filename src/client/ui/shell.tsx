@@ -3,6 +3,7 @@ import { Icon } from './icons';
 import { CrystalOrb } from '../crystalOrb';
 import { isSettingsRoute, type DashboardRoute } from '../routing';
 import { adGaugeSub, connectionsLine, healthGauge, STALE_SUB, UNKNOWN_VALUE, viewersGauge } from './statBarText';
+import { useArmedPress, useHoldPress } from './armedPress';
 import type { DashboardStatus } from '../../shared/api';
 
 type DragPos = { x: number; y: number; w: number; h: number };
@@ -130,7 +131,73 @@ function Gauge({
     </div>
   );
 }
-const END_STREAM_ARM_MS = 4000;
+/**
+ * Go Live / End Stream, alone at the stat bar's far right, away from the routine
+ * buttons. Ending the stream cannot be undone, so it is hold-to-confirm
+ * (ui/armedPress.ts): no click or double-click can fire it. Going live is reversible
+ * and stays a single press. A disabled button says why in its own visible sub-line.
+ */
+export function StreamLifecycleZone({
+  streamActive,
+  obsConnected,
+  goLiveBusy,
+  endStreamBusy,
+  onGoLive,
+  onEndStream,
+}: {
+  streamActive: boolean | null;
+  obsConnected: boolean;
+  goLiveBusy: boolean;
+  endStreamBusy: boolean;
+  onGoLive: () => void;
+  onEndStream: () => void;
+}) {
+  return (
+    <div className="stat-endzone">
+      {/* One slot for both ends of the stream: OBS output decides which. */}
+      {streamActive === true ? (
+        <EndStreamHoldButton obsConnected={obsConnected} busy={endStreamBusy} onEndStream={onEndStream} />
+      ) : (
+        <button
+          className="stat-lifecycle gold"
+          type="button"
+          title={obsConnected ? 'Switch to the starting scene and start OBS streaming' : 'OBS must be connected'}
+          disabled={!obsConnected || goLiveBusy}
+          onClick={onGoLive}
+        >
+          <span className="stat-lifecycle-label"><Icon name="play" size={13} />{goLiveBusy ? 'Starting' : 'Go Live'}</span>
+          <small>{obsConnected ? 'starts OBS streaming' : 'OBS offline'}</small>
+        </button>
+      )}
+    </div>
+  );
+}
+
+function EndStreamHoldButton({ obsConnected, busy, onEndStream }: {
+  obsConnected: boolean;
+  busy: boolean;
+  onEndStream: () => void;
+}) {
+  const disabled = !obsConnected || busy;
+  const hold = useHoldPress({ onConfirm: onEndStream, disabled });
+  const seconds = (hold.holdMs / 1000).toLocaleString('en-US');
+  const sub = busy ? 'ending…' : !obsConnected ? 'OBS offline' : hold.holding ? 'keep holding…' : `hold ${seconds}s`;
+  return (
+    <button
+      className={'stat-lifecycle danger stat-hold' + (hold.holding ? ' holding' : '')}
+      type="button"
+      title={!obsConnected ? 'OBS must be connected' : `Press and hold for ${seconds} seconds to stop OBS streaming`}
+      aria-label={`End stream: press and hold for ${seconds} seconds`}
+      disabled={disabled}
+      style={{ '--hold-ms': `${hold.holdMs}ms` } as React.CSSProperties}
+      {...hold.bind}
+    >
+      <span className="stat-hold-fill" aria-hidden="true" />
+      <span className="stat-lifecycle-label"><Icon name="stop" size={13} />{busy ? 'Ending' : 'End Stream'}</span>
+      <small>{sub}</small>
+    </button>
+  );
+}
 
 export function StatBar({
   clock24,
@@ -208,18 +275,6 @@ export function StatBar({
   const [currentTime, setCurrentTime] = useState('');
   const [displaySeconds, setDisplaySeconds] = useState(uptimeSeconds ?? 0);
   const [adCountdown, setAdCountdown] = useState<{ seconds: number; mode: 'active' | 'next' | 'preroll' } | null>(null);
-  // Ending a stream is the one stat-bar action that cannot be undone, so it takes two
-  // presses. The arm lapses on its own, so a stray press is never left waiting.
-  const [endArmed, setEndArmed] = useState(false);
-  useEffect(() => {
-    if (!endArmed) return;
-    const timer = setTimeout(() => setEndArmed(false), END_STREAM_ARM_MS);
-    return () => clearTimeout(timer);
-  }, [endArmed]);
-  // Going offline (or OBS dropping) disarms, so the button never comes back armed.
-  useEffect(() => {
-    if (streamActive !== true) setEndArmed(false);
-  }, [streamActive]);
 
   useEffect(() => {
     const update = () => {
@@ -360,7 +415,9 @@ export function StatBar({
         ? 'Ads are already running'
         : prerollFreeTimeSeconds !== null && prerollFreeTimeSeconds > 0
           ? 'Pre-roll is already off'
-          : 'Run 3 minute ad break';
+          : 'Run a 3 minute ad break (press twice)';
+  // An ad break interrupts every viewer and cannot be called back, so it arms first.
+  const preroll = useArmedPress({ onConfirm: onRunPreroll, disabled: !prerollAvailable || prerollBusy });
 
   return (
     <div className={'statbar' + (starfield ? ' starfield' : '') + (stale ? ' is-stale' : '')}>
@@ -390,43 +447,16 @@ export function StatBar({
       </Gauge>
       <Gauge label="Actions">
         <div className="stat-actions">
-          {/* One button for both ends of the stream: OBS output decides which. */}
-          {streamActive === true ? (
-            <button
-              className={'stat-action danger' + (endArmed ? ' armed' : '')}
-              type="button"
-              title={!obsConnected ? 'OBS must be connected' : endArmed ? 'Press again to stop OBS streaming' : 'Stop OBS streaming (press twice)'}
-              disabled={!obsConnected || endStreamBusy}
-              onClick={() => {
-                if (!endArmed) { setEndArmed(true); return; }
-                setEndArmed(false);
-                onEndStream();
-              }}
-            >
-              <Icon name="stop" size={13} />
-              <span>{endStreamBusy ? 'Ending' : endArmed ? 'Confirm end' : 'End Stream'}</span>
-            </button>
-          ) : (
-            <button
-              className="stat-action gold"
-              type="button"
-              title={obsConnected ? 'Switch to the starting scene and start OBS streaming' : 'OBS must be connected'}
-              disabled={!obsConnected || goLiveBusy}
-              onClick={onGoLive}
-            >
-              <Icon name="play" size={13} />
-              <span>{goLiveBusy ? 'Starting' : 'Go Live'}</span>
-            </button>
-          )}
           <button
-            className="stat-action"
+            className={'stat-action' + (preroll.armed ? ' armed' : '')}
             type="button"
-            title={prerollDisabledReason}
+            title={preroll.armed ? 'Press again to run a 3 minute ad break' : prerollDisabledReason}
             disabled={!prerollAvailable || prerollBusy}
-            onClick={onRunPreroll}
+            onClick={preroll.onClick}
+            onBlur={preroll.onBlur}
           >
             <Icon name="play" size={13} />
-            <span>{prerollBusy ? 'Running' : '3m ads'}</span>
+            <span>{prerollBusy ? 'Running' : preroll.armed ? 'Run ads?' : '3m ads'}</span>
           </button>
           <button
             className="stat-action"
@@ -438,7 +468,7 @@ export function StatBar({
             <span>Info</span>
           </button>
         </div>
-        <div className="gauge-sub">{actionMessage ?? 'Twitch controls'}</div>
+        <div className="gauge-sub">{actionMessage ?? 'Twitch ads · stream info'}</div>
       </Gauge>
       <Gauge label="Viewers" icon={<Icon name="users" size={11} />}>
         <div className="gauge-value">{viewers.value}</div>
@@ -458,6 +488,14 @@ export function StatBar({
         </div>
         <div className="gauge-sub">{stale ? STALE_SUB : health.sub}</div>
       </Gauge>
+      <StreamLifecycleZone
+        streamActive={streamActive}
+        obsConnected={obsConnected}
+        goLiveBusy={goLiveBusy}
+        endStreamBusy={endStreamBusy}
+        onGoLive={onGoLive}
+        onEndStream={onEndStream}
+      />
     </div>
   );
 }

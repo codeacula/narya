@@ -24,7 +24,7 @@ import { confirmTextMatches } from './modalLogic';
  * and leave it off for local deletes, where it would only train people to type
  * without reading. Requests made while one is open queue behind it.
  *
- * The one deliberate exception: the chat-row ban (`ChatRowActions` in
+ * The deliberate exceptions: the chat-row ban (`ChatRowActions` in
  * ui/panels/Chat.tsx) confirms in place instead, through `useArmedPress`
  * (ui/armedPress.ts). The first tap arms the button and relabels it "sure?", a second
  * deliberate tap bans (one landing within 600 ms, or the second half of a
@@ -32,8 +32,11 @@ import { confirmTextMatches } from './modalLogic';
  * Row moderation happens mid-stream on a moving list, often from the tablet, where a
  * modal over the chat would cover the message being acted on and add a reach to a
  * dialog button. The ban/timeout modal, with a reason field, is still one click away
- * from the viewer's name. Do not copy the in-place pattern elsewhere: anything that
- * is not one-tap row moderation uses this dialog.
+ * from the viewer's name. The stat bar's 3m ads uses the same armed press, because a
+ * dialog over the dashboard mid-stream is worse than the one extra tap. Do not copy
+ * the in-place pattern elsewhere: anything that is not one-tap row moderation or a
+ * stat-bar action uses this dialog, and anything that ends the stream is hold-to-confirm
+ * (`useHoldPress`, ui/armedPress.ts).
  */
 
 export type ConfirmTone = 'default' | 'danger';

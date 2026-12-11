@@ -213,34 +213,106 @@ html, body { margin: 0; height: 100%; overflow: hidden; }
   border-color: var(--border-3);
   background: var(--accent-soft);
 }
-.stat-action.gold {
+.stat-action:disabled {
+  cursor: not-allowed;
+  opacity: 0.45;
+}
+/* An armed press (3m ads): filled, so the confirming press lands on a control that has
+   visibly changed since the first. */
+.stat-action.armed,
+.stat-action.armed:hover:not(:disabled) {
+  color: var(--navy-950);
+  border-color: var(--gold-500);
+  background: var(--gold-500);
+}
+
+/* Go Live / End Stream: alone at the bar's far right, behind a hairline, and taller
+   than the routine buttons, so a press meant for Info or 3m ads cannot reach it. */
+.stat-endzone {
+  margin-left: auto;
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  padding: 0 0 0 var(--space-4);
+  border-left: 1px solid var(--border-1);
+  /* Opaque, and pinned to the bar's right edge: on a window too narrow for every gauge
+     the bar clips the gauges, never this button. */
+  background: linear-gradient(90deg, transparent, rgba(224, 122, 107, 0.06)), var(--bg-2);
+  position: sticky; right: 0; z-index: 2;
+}
+.stat-lifecycle {
+  position: relative;
+  overflow: hidden;
+  min-height: 40px;
+  min-width: 148px;
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  padding: 0 var(--space-4);
+  border: 1px solid var(--border-2);
+  border-radius: var(--radius-2);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: color var(--dur-fast), border-color var(--dur-fast), background var(--dur-fast);
+}
+.stat-lifecycle-label { display: inline-flex; align-items: center; gap: 6px; position: relative; }
+.stat-lifecycle small {
+  position: relative;
+  font-size: 9px;
+  font-weight: 400;
+  letter-spacing: 0.1em;
+  text-transform: none;
+  opacity: 0.8;
+}
+.stat-lifecycle.gold {
   color: var(--accent-fg);
   border-color: var(--border-3);
   background: rgba(var(--gold-rgb), 0.12);
 }
-.stat-action.gold:hover:not(:disabled) {
-  background: rgba(var(--gold-rgb), 0.2);
-}
-/* End Stream: danger tones, solid once armed so the second press reads as a "sure?". */
-.stat-action.danger {
+.stat-lifecycle.gold:hover:not(:disabled) { background: rgba(var(--gold-rgb), 0.2); }
+.stat-lifecycle.danger {
   color: var(--danger-fg);
   border-color: var(--danger-border);
-  background: rgba(224, 122, 107, 0.08);
+  background: var(--danger-bg);
 }
-.stat-action.danger:hover:not(:disabled) {
-  color: var(--danger-fg);
-  border-color: var(--danger-base);
-  background: rgba(224, 122, 107, 0.16);
+.stat-lifecycle.danger:hover:not(:disabled) { border-color: var(--danger-base); }
+.stat-lifecycle:focus-visible { outline: 1px solid var(--gold-400); outline-offset: 2px; }
+.stat-lifecycle:disabled { cursor: not-allowed; opacity: 0.45; }
+/* Hold to confirm: a long touch must not select text or open a callout mid-hold. */
+.stat-hold {
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
 }
-.stat-action.danger.armed,
-.stat-action.danger.armed:hover:not(:disabled) {
-  color: var(--navy-950);
-  border-color: var(--danger-base);
-  background: var(--danger-base);
+/* The fill grows across the button for exactly the hold time (--hold-ms, set from
+   HOLD_TO_CONFIRM_MS); releasing removes .holding and it snaps back to empty. */
+.stat-hold-fill {
+  position: absolute; inset: 0;
+  background: rgba(224, 122, 107, 0.42);
+  border-right: 2px solid var(--danger-base);
+  transform: scaleX(0);
+  transform-origin: left center;
+  pointer-events: none;
 }
-.stat-action:disabled {
-  cursor: not-allowed;
-  opacity: 0.45;
+.stat-hold.holding { border-color: var(--danger-base); color: var(--fg-1); }
+.stat-hold.holding .stat-hold-fill {
+  animation: stat-hold-fill var(--hold-ms, 1500ms) linear forwards;
+}
+@keyframes stat-hold-fill {
+  from { transform: scaleX(0); }
+  to { transform: scaleX(1); }
+}
+@media (prefers-reduced-motion: reduce) {
+  /* Still a visible fill, in steps rather than a sweep. */
+  .stat-hold.holding .stat-hold-fill { animation-timing-function: steps(3, end); }
 }
 
 .health { display: flex; align-items: center; gap: 8px; }
