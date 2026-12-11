@@ -124,37 +124,45 @@ curl http://localhost:4317/api/music/current
 
 The following is a navigation aid, not a substitute for inspecting the current repository. Verify paths, ownership, contracts, and runtime behavior before relying on these descriptions during review.
 
-**Modular backend** — `src/server/index.ts` wires the Express HTTP routes and startup sequence. Backend modules own narrower responsibilities: `config.ts` for boot/infra-only env values (`PORT`, `HOST`, `DASHBOARD_TOKEN`, OAuth redirect URIs), `appConfig.ts` for the database-backed runtime config (Twitch/OBS/Discord/Tengwar credentials, channel, OBS scene prefix, music + sound volume) edited from Settings, `db.ts` for SQLite setup, `realtime.ts` for `/socket` broadcasts, `chat.ts` for Twitch chat ingestion and moderation persistence, `emotes.ts` for BTTV/7TV emote aggregation, `obs.ts` for OBS WebSocket calls and stats, `music.ts` for playerctl/manual now-playing state, `sounds.ts` for sound playback broadcasts, and `http.ts` for route helpers.
+**Modular backend** — `src/server/index.ts` wires the Express HTTP routes and startup sequence. Backend modules own narrower responsibilities: `config.ts` for boot/infra-only env values (`PORT`, `HOST`, `DASHBOARD_TOKEN`, OAuth redirect URIs), `appConfig.ts` for the database-backed runtime config (Twitch/OBS/Discord credentials, the Tengwar/Kokoro speech-engine URLs and Tengwar's optional key, channel, OBS scene prefix, music + sound volume) edited from Settings, `db.ts` for SQLite setup, `realtime.ts` for `/socket` broadcasts, `chat.ts` for Twitch chat ingestion and moderation persistence, `emotes.ts` for BTTV/7TV emote aggregation, `obs.ts` for OBS WebSocket calls and stats, `music.ts` for playerctl/manual now-playing state, `sounds.ts` for sound playback broadcasts, and `http.ts` for route helpers.
 
 **Modular frontend** — `src/client/main.tsx` is a thin router (pathname-based, no router library): `/overlay` → `OverlayPage`, `/tablet` → `TabletPage`, default → `DashboardPage`. Source layout:
 
 ```
 src/
   client/
-    attention.ts        # useAttention hook: thank-worthy events + tagged chat, ack set, chime
+    attention.ts        # useAttention: the "Needs you" queue (thank-worthy events, mentions, first-ever messages, tagged chat, AutoMod holds), ack set, chime, chat-line settings
+    attentionRows.ts    # "Needs you" rows: kind → actions map, labels/context/tone, chat-line templates, runAttentionAction
     auth.ts             # dashboard token capture/storage, withToken(), rejection signalling
     automod.tsx         # useAutomodQueue hook + AutomodPanel + AutomodQuickActions
+    breakPlan.ts        # the tablet's break: countdown → BRB scene → mute/ad, remembered choices, mute restored when BRB ends
     chat.tsx            # useChat hook + ChatPanel component
     chatFeed.ts         # useChatFeed hook: chat tail, viewer/chatter presence, older-page loading
     chatText.ts         # isMentionOf + URL link tokenizing for chat text
     checklists.ts       # useChecklistControls (operator state + writes), progress/show-face helpers
     checklistOverlay.tsx # checklistOverlayView (open-first, "+N more") + ChecklistCard for /overlay/checklist
     clips.tsx           # useMediaQueue hook + ClipStage (redeem clip/sound playback)
+    dashboardLayout.ts  # pickDashboardLayout (three-column from 1600px / two-column / classic), classic-switch storage, useViewportWidth
     errors.ts           # errorMessage(caught, fallback) — shared catch-to-string helper
     eventKinds.ts       # event-kind verb/chip/tone presentation + attention kind set
+    holdingDisclosure.ts # holdingAct (scene label → starting/brb/ending), the Scenes & holding open/close reducer, holdingSummary
     liveValue.ts        # useLiveValue: REST-seeded value replaced by a single WebSocket event
-    mediaMute.ts        # useMediaMute hook (master sound/video mute switch)
+    mediaMute.ts        # useMediaMute hook (master media mute) + MEDIA_MUTE_LABEL ("Mute media commands", the one name on every surface)
     music.tsx           # useMusic hook + MusicPanel + MusicControls
     overlayPlaceholders.tsx # useOverlayPlaceholders hook + OverlayPlaceholder outline
     overlayText.tsx     # overlay text queue helpers + useOverlayTextQueue + OverlayTextStage
+    preShowChecks.ts    # preShowChecks: the offline "ready to go live" list (OBS, Twitch, title/category, Discord, checklist) + fixes
     queue.ts            # enqueueUnique / advanceHead: dedup-append/pop primitives for overlay queues
-    quickActions.tsx    # useQuickActions hook + TabletQuickActions
+    quickActionFace.ts  # quickActionFace (state line under a quick action: counter, ready, muted, last run, "<module> only") + triggerActionFacts
+    quickActions.tsx    # useQuickActions hook (triggers + modules + Actions + counters) + TabletQuickActions
+    rightTab.ts         # the dashboard's tabbed panel (Viewers/Activity/…): tab ids + localStorage persistence
     scenes.ts           # switchableScenes / sceneLabel (OBS scene prefix filtering + ordering)
     shoutouts.tsx       # useSessionShoutouts hook + ShoutoutTicker (overlay)
     sounds.ts           # useSoundEvents hook + preloaded quack sources + playTone/playAttentionChime
     storage.ts          # loadStoredJson / saveStoredJson (localStorage that never throws)
     streamStatus.ts     # useStreamStatus hook (REST seed + status:updated)
     suggestions.ts      # useDebouncedSuggestions type-ahead + formatBoxArtUrl
+    tabletBreak.tsx     # the tablet's break sheet (3/5/10 min, mute, 3m ad) and break card; logic in breakPlan.ts
     tabletChat.tsx      # TabletChatPanel (tablet-chrome chat surface)
     timeoutDuration.ts  # timeout preset minutes, label/seconds conversion for moderation UI
     tts.ts              # useTtsEvents hook (plays TTS audio from WebSocket)
@@ -168,29 +176,41 @@ src/
     services/
       dashboard.ts      # dashboard data service backed by REST endpoints
     ui/
+      armedPress.ts     # useArmedPress (press twice, double-click-proof) / useHoldPress (hold to confirm) / createOncePress
       authGate.tsx      # AuthGate: token-rejection screen in front of operator pages
+      dashboardStage.tsx # DashboardStage (places chat/controls/attention/tabs per layout) + ClassicLayoutToggle
       icons.tsx         # Icon component
-      shell.tsx         # NavBar, StatBar, Panel, PopWindow, useDrag
+      outwardAction.tsx # createOutwardAction/useOutwardAction (sent / on cooldown / failed in place) + ShoutoutButton
+      settingsLink.tsx  # <SettingsLink section>: "Settings → X" links built from SETTINGS_SECTIONS (settingsLink())
+      shell.tsx         # NavBar + StatBar (classic layout only), Brand/NavLinks/NavTools, Panel, PopWindow, useDrag
+      statBarModel.ts   # useStatBarModel: clock, uptime ticker, ad countdown, health, armed 3m-ads press (both top bars)
+      statBarText.ts    # stat-bar wording: gauges, RUN_AD_LABEL / NEXT_AD_LABEL / AD_RUNNING (one name for ads)
+      statusBar.tsx     # StatusBar: the one-row 64px header (brand, nav, readings, nav tools, End Stream zone)
       tweaks.tsx        # useTweaks (localStorage) + TweakSection/Radio/Toggle/Color controls
       notifications.tsx # ToastProvider + toast system
       serviceStatus.tsx # ServiceStatusToasts (settings:updated WebSocket events)
       panels/           # former single-file panels.tsx, split by component; index.ts re-exports
                          # the same surface so existing `from '../ui/panels'` imports are unchanged
-        AttentionPanel.tsx  # thank-worthy-event feed, per-item ack, settings popover
+        AttentionPanel.tsx  # "Needs you" queue: rows with inline actions, settings button (panel head), dismiss all
         badges.ts           # ROLE_BADGE glyphs + badgesFor(viewer) role-badge lookup
         ChattersPanel.tsx   # Twitch presence list merged with just-chatted senders
+        ChecklistPanel.tsx  # active checklist: switch list, on-stream switch, tick, quick add (lives in Live controls)
         Chat.tsx            # ChatMessageRow/Chat/ChatInput + inline per-row timeout/ban actions
         context.ts          # PanelCtx/ModuleEntry types + session-boundary math
-        ControlsPanel.tsx   # OBS scene-switch button grid
+        ControlsPanel.tsx   # Live controls column: pre-show checks (offline), scenes, quick actions, sounds, checklist,
+                            # Scenes & holding disclosure (countdowns, next stream, pinned card), wind-down + Mute media commands
         EventFeed.tsx       # stream-event list with kind filter popover and session divider
         eventPresentation.ts # event icon/label/tone maps + hidden-kind filter persistence
         modules.tsx         # MODULES registry: module id -> {title, dot, count, render}
-        ShoutoutsPanel.tsx  # session shoutout list + copy-names-to-clipboard
+        PreShowChecks.tsx   # the pre-show section: reads stream info / go-live settings / Discord status, renders checks + fixes
+        QuickActionsGrid.tsx # Live controls' quick actions (QuickActionButton shows quickActionFace)
+        ShoutoutsPanel.tsx  # session shoutout list + inline Shout out per row + copy-names-to-clipboard
+        SoundsRow.tsx       # Live controls' sounds: first 8, "more…" for the rest (visibleSounds)
         Spotlight.tsx       # one viewer's profile/roles/actions pane, backs the viewer modals
         viewerModals.tsx    # ViewerProfileModal + ViewerActionModal (profile-edit, whisper/timeout/ban)
         index.ts            # barrel re-exporting the directory's public surface
     pages/
-      Dashboard.tsx         # cockpit dashboard (3 layouts, popout windows)
+      Dashboard.tsx         # dashboard page: status bar, three-column cockpit from 1600px, classic-layout switch, popout windows
       SettingsPage.tsx      # ConnectionsSettingsPage — Twitch sign-in + the Connections section
       StreamCategoriesPage.tsx # saved stream categories and their tags
       ViewerRewardsPage.tsx # Twitch viewer rewards management
@@ -203,20 +223,28 @@ src/
                             # /overlay/{chat,nowplaying,sounds,shoutouts,clips,status,text,checklist}
       Tablet.tsx            # surface stream-deck controls
       settings/
-        SettingsShell.tsx     # settings shell: section rail + body selection by id
-        sections.ts           # the settings section/group registry (single declaration site)
+        SettingsShell.tsx     # settings shell: grouped rail with search (/), counts, dots; body by id
+        sections.ts           # section/group registry (Stream, Automation, Media & voice, Channel), search
+        Workbench.tsx         # settings workbench: full-height list + editor whose action bar never scrolls
+        workbenchLogic.ts     # React-free: list filter/grouping, unsaved-change count, action-bar state
+        railFacts.ts          # rail counts + attention dots from the list endpoints (only states Narya knows)
+        settingsNav.tsx       # cross-section links (openIn / goTo) + the rail refresh, via context
         shared.tsx            # SettingsHeader / SettingsRow layout primitives
         ConnectionsSection.tsx # credentials + channel form (Twitch/OBS/Discord)
-        ContentSection.tsx    # media asset catalog + sound/clip button management
+        ContentSection.tsx    # Media: assets, sound buttons, clip buttons as three lists on one workbench
+        MediaAssetPicker.tsx  # play_media step asset picker: chips + capped search drop-down (assetPickerLogic.ts)
         GoLiveSection.tsx     # go-live settings (Discord guild/channel, OBS)
         WindDownSection.tsx   # lead-time/title-suffix/overlay wind-down settings form
         LlmSection.tsx        # LLM provider settings + connection test
         LlmStepFields.tsx     # llm_response Action-step editor (prompt mode, examples, tag gates)
-        TtsSection.tsx        # Tengwar TTS settings, voices, and test speak
+        TtsSection.tsx        # Speech: engine picker (Tengwar/Kokoro), engine URL + status, grouped voices, speed, test speak
+        ttsVoices.ts          # groupVoices / voiceOptionLabel: the voice picker's optgroups (Kokoro by language · gender)
+        ttsVoiceCopy.ts       # empty-voice-list copy, in the same "Speech engine connected/offline" words as the alert
         QuotesPage.tsx        # quote book editor (add/edit/remove, keyword + counter)
         CountersPage.tsx      # operator-defined counter CRUD editor
         AppsPage.tsx          # registered external-app CRUD, token mint/revoke, declared events
         ActionsPage.tsx       # Action editor (ordered steps)
+        ActionStepsPreview.tsx # a trigger's linked action, read-only, steps tagged from STEP_TEST_BEHAVIOR
         AutomationPage.tsx    # automation trigger editor
         ModulesPage.tsx       # category module editor
         automation.ts         # React-free step/trigger limits, validation, run-result formatting
@@ -245,6 +273,7 @@ src/
     legacyMigration.ts  # one-shot conversions into the automation schema (runOnce)
     mediaAssets.ts      # configured media catalog (media_assets)
     mediaMute.ts        # persisted master sound/video mute switch + routes
+    mediaStop.ts        # the media:stop broadcast ("stop all"): sound and clip overlays stop what is playing
     triggerDispatcher.ts # matching, cooldowns, dedup, bot-loop prevention
     triggerConditions.ts # evaluateConditions: TriggerCondition predicate evaluation, fail-closed
     triggerOverrides.ts # per-(trigger, login) Action substitution repo + routes
@@ -285,7 +314,7 @@ src/
     streamSession.ts    # stream session tracking
     streamStatus.ts     # persisted stream status line + routes
     tags.ts             # tag normalization, tag history, suggestion merging
-    tts.ts              # Tengwar TTS integration
+    tts.ts              # speech engines (Tengwar, Kokoro) behind one adapter (status/voices/synthesize), TTS settings, stale-voice fallback
     windDown.ts         # wind-down settings + state store, routes, title re-base
     windDownLoop.ts     # wind-down tick loop + Twitch title application
     windDownSchedule.ts # the pure evaluateWindDown decision
@@ -306,7 +335,7 @@ src/
     roles.ts            # Twitch role inference from badges
     testRun.ts          # test-run step classification (STEP_TEST_BEHAVIOR) + placeholder context
     time.ts             # formatAgo relative-time formatting
-    tts.ts              # TTS tone presets
+    kokoroVoices.ts     # Kokoro voice id prefix -> "US · female" group, language id, sort rank, readable label
 ```
 
 **Service boundary** — `src/client/services/dashboard.ts` is the dashboard's REST data boundary. Components and hooks import shared domain contracts from `src/shared/api.ts` and dashboard data from the service layer instead of calling `fetch` directly.
@@ -328,7 +357,21 @@ src/
 
 **Settings "Test" runs are dry runs outside the overlays.** The Triggers and Actions Test buttons send `{ test: true }`. The server then builds a placeholder context for the trigger's kind (`buildTestContext` in `src/shared/testRun.ts`; the operator's overrides live in `automation_test_values`, `testValues.ts`) and ignores any context the client sent. Only the steps `STEP_TEST_BEHAVIOR` marks `live` run for real: `show_text`, `play_media` and `tts_speak`, whose whole effect is transient overlay output. Every other step is skipped with a `Skipped in test: would …` detail and never reaches Twitch, OBS, Discord, chat, an LLM or stored state, even when it looks visual (`clear_overlay_chat` persists a watermark that blanks the live chat overlay; `set_pinned_topic` replaces the card on stream). A test writes no `automation_runs` row, so it cannot put the real trigger on cooldown. **Every new step type must be classified in `STEP_TEST_BEHAVIOR`.** It is a `Record`, so the typecheck fails until it is, and `src/server/testRun.test.ts` checks it against both step-type lists. Default to `dry_run` unless the step's only effect is overlay output. Quick actions call the same run route without the flag and still run for real.
 
+**List/editor settings pages are workbenches.** Triggers, Actions, Modules and Media set `workbench: true` in `sections.ts`, which drops the canvas scroll; the page renders `Workbench` (Workbench.tsx): a full-height list with its own scroll and an editor whose body scrolls and whose `EditorActionBar` sits outside that scroller, so Save is always on screen. Delete is the bar's far-left button; Save submits the editor `<form>` by id. Whether Save and Discard take a press comes from `actionBarState` (workbenchLogic.ts). An empty list renders `WorkbenchEmpty` instead of a list and an editor. The trigger editor's step tags come straight from `STEP_TEST_BEHAVIOR` via `stepTestTag`, so a newly classified step needs nothing else.
+
+**Speech has two engines behind one adapter.** `tts_settings.engine` (`tengwar` default, `kokoro`) picks which one `speakText` — and so `!tts`, the `tts_speak` step and the Settings test — reaches; nothing outside `tts.ts` knows which runs. Each engine keeps its own voice column (`voice_profile_id` for Tengwar, `kokoro_voice` for Kokoro), so switching engines loses neither, and an update that omits the engine fields keeps them. Kokoro (Kokoro-FastAPI, default `http://127.0.0.1:8880`, no API key) is called at `POST /v1/audio/speech` with `stream: false` so it returns one whole WAV. **A stored Kokoro voice the container no longer lists never 400s a redemption**: synthesis checks it against the live voice list (cached 5 min per URL) and speaks with `af_heart`, else the container's `default_voice`, else its first voice; `GET /api/tts/status` reports `voiceFallback` so Settings can say so, and the stored id is not rewritten. An unreadable list sends the stored voice as-is. `tts:speak.mimeType` is the engine's `Content-Type` (WAV when absent or generic; a JSON/text 200 is a 502), never a hard-coded `audio/wav`.
+
 **Slash commands are server-owned.** Anything the operator types starting with `/` goes to `POST /api/automation/slash` and is executed or **rejected there**. It is never forwarded to Twitch. The client must not parse them: the parser this replaced fell through to `sendChatMessage` on an unknown command, so a typo was published to chat.
+
+**Irreversible one-tap actions go through `ui/armedPress.ts`, never a hand-rolled arm.** `useArmedPress` (chat-row Ban on dashboard and tablet, stat-bar 3m ads) ignores a confirming press under 600 ms after arming or with `event.detail > 1`, so a desktop double-click only arms; the arm lapses after 4 s and on blur. Anything that ends the stream uses `useHoldPress` instead: it fires only after a 1.5 s hold (pointer or Space/Enter) and releasing early cancels, so no click sequence can fire it. The old inline `if (!armed) { setArmed(true); return; }` pattern is what let one double-click ban a chatter and end the stream. End Stream / Go Live live alone in the status bar's End Stream zone (`.stat-endzone` in the classic stat bar), away from Info and the ad button.
+
+**Dashboard layouts share one element tree.** `DashboardStage` renders chat, then one wrapper holding controls, Needs you and the tabbed panel, in every layout; only class names change and CSS grid places the panels (`.stage-rest` in three columns). Keep it that way: rendering a different tree per layout remounts the panels when the window crosses 1600px, which throws away a typed pinned-topic draft. The classic layout (old nav row + stat bar) is temporary — remove it after 2027-01 (`// TEMPORARY` marker in `Dashboard.tsx`; `NavBar`, `StatBar`, the `.navbar`/`.statbar` CSS, `ClassicLayoutToggle` and `dashboardLayout.ts`'s classic storage go with it).
+
+**The "Needs you" queue acts inline, and only through existing calls.** The Attention panel ("Needs you" in copy only) lists thank-worthy events, chat that @mentions the channel, first-ever messages, tagged chat and pending AutoMod holds (`projectAttentionItems`). Each row's buttons call what the rest of the dashboard already calls: `sendViewerShoutout`, `sendChatMessage(…, 'user')`, `pinChatMessage`, and the AutoMod queue's `allow`/`deny`. Outward buttons go through `createOutwardAction` (once-press guard: a double-click sends once; in-flight and sent presses are ignored) and say how it went in place; a 429 from Twitch reads as "on cooldown" via `ApiError.status`. Shout out and Thank act only on the login Twitch sent (`actionLogin`), never one guessed from a display name, so an anonymous gift or cheer has no Shout out. AutoMod rows have no ✓ and Dismiss all skips them: only Allow or Deny clears a hold. The Thank/Welcome templates live in the attention settings (localStorage), and a rendered line starting with "/" is refused, so a template can never send a slash command.
+
+**Live controls are act-aware, and say only what Narya knows.** The dashboard's controls column (ControlsPanel) folds the Starting/BRB countdowns, the next-stream line and the pinned card into one "Scenes & holding" disclosure that opens by itself while the OBS program scene is a holding act and is closed otherwise; a manual open/close lasts until the scene changes. There is no scene → act setting: `holdingAct` reads the scene's button label (`brb`/`be right back`/`break`, `start(ing)`/`intro`, `end(ing)`/`outro`), so a scene named differently just never auto-opens it. Closed is `hidden`, not unmounted, so drafts keep their unsaved-edit guard. Quick actions show a state line from `quickActionFace`, never a cooldown: manual runs bypass cooldowns (`enforceGates: false`). The pre-show checks (offline only) are derived by the pure `preShowChecks`; a source that could not be read is "unknown", never "failed". The tablet's BRB button opens a break sheet (`breakPlan.ts`): it sets the countdown, switches to BRB, and only then mutes and runs the ad, so a failed switch leaves the stream as it was; the mute goes back to what it was when the program scene leaves BRB. "Stop all" is the `media:stop` broadcast (on `OVERLAY_EVENTS`), which the sound and clip overlays obey.
+
+**One name per thing in UI copy.** "Mute media commands" (`MEDIA_MUTE_LABEL`) is the master mute; an Action it skips is a "Media command" (`MEDIA_COMMAND_LABEL`; stored key `quickDisable`). "Category" is the Twitch stream category only; Viewer-reward groupings are "reward groups" ("No group" for none), while stored/API names (`categoryId`, `/reward-categories`) are unchanged. The attention panel is "Needs you". Ads are "Run ad" / "Next ad in …" / "ad running" (`statBarText.ts`). **Never type "Settings → X" in copy**: use `<SettingsLink section="…">` (toasts: `link: SettingsRoute`), so the label and path always match the rail; `src/client/ui/settingsLink.test.tsx` fails on any typed-out pointer in client, server or shared source.
 
 **Category modules** (`categoryModules.ts`) — a module owns Twitch categories and reward groups; switching game deactivates one and activates another. `category_module_games.game_id` is the **primary key**, which is what enforces "a category belongs to at most one module" in the database rather than in application code. The coordinator is fed by Narya's own stream-info update, EventSub `channel.update`, `stream.online`, every EventSub reconnect, and a manual reconcile — transitions are serialized by a generation number so a rapid A→B→C cannot let a stale transition land last. **A failed category lookup is not a null category**: null means "authoritatively no category" and stands every module down, while a lookup failure calls `onCategoryLookupFailed` and changes no remote reward state. A reward group with no module owner is never touched by switching.
 
@@ -355,7 +398,7 @@ Because steps run concurrently and cannot pass values to one another, a quote st
 
 **Overlay bounds** (`overlayPlaceholders.ts`) — most overlays are invisible until an event fires, so they cannot be positioned in OBS. The dashboard's Controls panel toggles `overlay:placeholders`, and every source draws a labelled outline of its own bounds; real content still renders on top. `OverlayPlaceholder` is attached **once, in `main.tsx`'s overlay branch**, not per page, so a new overlay cannot ship without one. The flag is **in memory and never persisted**: boxes drawn over a live stream are the bad state, so a restart must clear it rather than restore it, and `setOverlayPlaceholders` only accepts a literal `true`. The GET is on the overlay token's read allowlist so a source can seed itself; the PUT is operator-only (the token is GET-only), so a browser source cannot switch the boxes on for every other source.
 
-**Game checklists** (`checklists.ts`) — operator-written goal lists, edited in Settings → Checklists, ticked from the dashboard's Checklist tab and the tablet, and drawn on stream by `/overlay/checklist`. At most one list is active and one global "show on stream" switch decides whether the overlay draws it. The overlay gets **only** `ChecklistOverlayState` (`getChecklistOverlay`, built field by field: title, item text, done flags, the switch; no ids, no linked games, no other lists) over `GET /api/overlay/checklist` and `overlay:checklist`, both on the overlay allowlists. The operator's `checklists:updated` (the full state) is **not** on `OVERLAY_EVENTS`, and every write lives under `/api/checklists`, which the GET-only overlay token cannot reach. Linking a game makes its list active when the stream **changes** to that category (`noteChecklistCategory`, fed by `onCategorySignal`, so a failed lookup never reaches it); a repeat of the category already seen (`last_game_id`) changes nothing, which is what lets a manual pick stand until the next real switch, and switching to an unlinked game leaves no list active. Item order is array order everywhere; the overlay keeps it up to eight items and past that puts open items first, then "+N more" (`checklistOverlayView`).
+**Game checklists** (`checklists.ts`) — operator-written goal lists, edited in Settings → Checklists, ticked from the dashboard's Live controls column and the tablet (the dashboard's Checklist tab was removed in the 2026-12 redesign), and drawn on stream by `/overlay/checklist`. At most one list is active and one global "show on stream" switch decides whether the overlay draws it. The overlay gets **only** `ChecklistOverlayState` (`getChecklistOverlay`, built field by field: title, item text, done flags, the switch; no ids, no linked games, no other lists) over `GET /api/overlay/checklist` and `overlay:checklist`, both on the overlay allowlists. The operator's `checklists:updated` (the full state) is **not** on `OVERLAY_EVENTS`, and every write lives under `/api/checklists`, which the GET-only overlay token cannot reach. Linking a game makes its list active when the stream **changes** to that category (`noteChecklistCategory`, fed by `onCategorySignal`, so a failed lookup never reaches it); a repeat of the category already seen (`last_game_id`) changes nothing, which is what lets a manual pick stand until the next real switch, and switching to an unlinked game leaves no list active. Item order is array order everywhere; the overlay keeps it up to eight items and past that puts open items first, then "+N more" (`checklistOverlayView`).
 
 **Wind-down** (`windDown.ts`, `windDownLoop.ts`) — signals that the stream is wrapping up: a suffix on the Twitch title and a `/overlay/winddown` countdown. Fires automatically N minutes before `stream_sessions.planned_end_at`, or manually from the dashboard, or from a `set_wind_down` Action step.
 
@@ -402,7 +445,7 @@ When verifying a migration against real data, snapshot with `VACUUM INTO`, not `
 
 ## Configuration
 
-Runtime config (Twitch/OBS/Discord/Tengwar credentials, channel, OBS scene prefix, music + sound volume) lives in the database (`app_config` table) and is edited from **Settings → Connections & credentials**. Secrets are never returned to the client — `getAppConfig()` exposes `*Configured` booleans (the LLM `apiKeyConfigured` pattern). Saving via `PUT /api/config` reconnects only the affected services (`reconcileServices` in `index.ts`) and broadcasts `settings:updated`; no restart needed. The app boots gracefully with nothing configured.
+Runtime config (Twitch/OBS/Discord credentials, the Tengwar/Kokoro speech-engine URLs, channel, OBS scene prefix, music + sound volume) lives in the database (`app_config` table) and is edited from **Settings → Connections & credentials**. Secrets are never returned to the client — `getAppConfig()` exposes `*Configured` booleans (the LLM `apiKeyConfigured` pattern). Saving via `PUT /api/config` reconnects only the affected services (`reconcileServices` in `index.ts`) and broadcasts `settings:updated`; no restart needed. The app boots gracefully with nothing configured.
 
 **`.env` seeds nothing.** Only `PORT`, `HOST`, `DASHBOARD_TOKEN`, the two OAuth redirect URIs, and `VITE_*` are read from the environment, and all of them are read on *every* boot. There is no `seedFromEnv`: `TWITCH_CLIENT_ID`, `OBS_SCENES`, `QUACK_VOLUME` and friends used to populate `app_config` once on first boot and then be ignored forever, which made `.env` read like live configuration when it was not. Defaults for a fresh install are code literals (`DEFAULTS` in `appConfig.ts`). **Do not reintroduce an env read for anything the Settings UI owns.**
 
