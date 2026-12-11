@@ -1,0 +1,412 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Narya — tablet concept</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700&family=Cormorant+Garamond:ital,wght@0,600;1,600&family=JetBrains+Mono:wght@400;500;600;700&family=Montserrat:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+:root{
+  --navy-950:#0c1220;--navy-900:#131b2d;--navy-800:#1c273e;--navy-700:#2a3654;--navy-600:#3a476a;
+  --ivory-50:#fdfcf0;--silver-400:#a2aabc;--silver-450:#949db3;--silver-500:#7b85a0;
+  --gold-300:#ffd6a0;--gold-500:#ffb86c;--gold-700:#b8782e;
+  --fg-1:var(--ivory-50);--fg-2:var(--silver-400);--fg-3:var(--silver-450);
+  --bg-1:var(--navy-800);--bg-2:var(--navy-900);--bg-3:var(--navy-700);--bg-void:var(--navy-950);
+  --border-1:rgba(162,170,188,.18);--border-2:rgba(162,170,188,.32);--border-3:rgba(255,184,108,.45);
+  --success-base:#7fc8a3;--success-fg:#a8e0c4;--success-bg:#16302a;--success-border:rgba(127,200,163,.32);
+  --warning-bg:#2f2516;--warning-border:rgba(255,184,108,.34);
+  --danger-base:#e07a6b;--danger-fg:#f0a99d;--danger-bg:#331d1b;--danger-border:rgba(224,122,107,.34);
+  --info-fg:#9ccae8;--info-bg:#16273a;--info-border:rgba(106,168,212,.34);
+  --note-fg:#bca6f0;--note-bg:#211a39;--note-border:rgba(158,130,232,.34);
+  --font-logo:'Cinzel',Georgia,serif;--font-display:'Cormorant Garamond',Georgia,serif;
+  --font-body:'Montserrat',system-ui,sans-serif;--font-mono:'JetBrains Mono',ui-monospace,monospace;
+  --r2:4px;--r3:8px;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%;background:#070b14;color:var(--fg-1);font-family:var(--font-body);overflow:hidden}
+button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
+.chrome{height:52px;display:flex;align-items:center;gap:14px;padding:0 18px;background:#05080f;border-bottom:1px solid var(--border-1)}
+.chrome h1{font-family:var(--font-logo);font-size:13px;letter-spacing:.24em;color:var(--gold-500)}
+.tab{font-family:var(--font-mono);font-size:11px;padding:7px 11px;border:1px solid var(--border-1);border-radius:var(--r2);color:var(--fg-2)}
+.tab[aria-selected=true]{border-color:var(--border-3);color:var(--gold-300);background:rgba(255,184,108,.08)}
+.blurb{margin-left:auto;font-size:12px;color:var(--fg-2);max-width:620px;text-align:right;line-height:1.35}
+.viewport{position:relative;height:calc(100% - 52px)}
+.device{position:absolute;left:50%;top:50%;transform-origin:center;padding:22px;border-radius:34px;background:#1a1d24;box-shadow:0 30px 80px rgba(0,0,0,.6),inset 0 0 0 2px #2b2f38}
+.screen{position:relative;overflow:hidden;border-radius:14px;background:var(--bg-2)}
+.view{display:none}.view.on{display:block}
+
+.mono{font-family:var(--font-mono)}
+.eyebrow{font-family:var(--font-mono);font-size:11px;letter-spacing:.16em;text-transform:uppercase;color:var(--fg-3)}
+.chip{display:inline-flex;align-items:center;gap:6px;font-family:var(--font-mono);font-size:11px;padding:3px 8px;border:1px solid var(--border-1);border-radius:var(--r2);color:var(--fg-2);white-space:nowrap}
+.dot{width:9px;height:9px;border-radius:50%;background:var(--danger-base);box-shadow:0 0 10px var(--danger-base);display:inline-block}
+
+/* top bar */
+.top{height:60px;display:flex;align-items:center;gap:18px;padding:0 16px;background:var(--bg-void);border-bottom:1px solid var(--border-1)}
+.live{display:flex;align-items:center;gap:10px;font-family:var(--font-mono);font-size:20px;font-weight:600;color:var(--gold-500)}
+.live small{font-size:11px;letter-spacing:.16em;color:var(--danger-fg);font-weight:500}
+.tstat{font-family:var(--font-mono);font-size:13px;color:var(--fg-2)}
+.tstat b{color:var(--fg-1);font-weight:500}
+.top .sp{flex:1}
+.mute{height:44px;padding:0 16px;border-radius:var(--r2);border:1px solid var(--border-2);font-family:var(--font-mono);font-size:12px;letter-spacing:.08em;display:flex;align-items:center;gap:10px;color:var(--fg-2)}
+.mute.on{background:var(--warning-bg);border-color:var(--warning-border);color:var(--gold-300)}
+.sw{width:36px;height:20px;border-radius:10px;background:var(--bg-3);border:1px solid var(--border-2);position:relative}
+.sw::after{content:"";position:absolute;width:14px;height:14px;border-radius:50%;background:var(--silver-400);top:2px;left:2px}
+.sw.on{background:var(--gold-700);border-color:var(--gold-500)}.sw.on::after{left:18px;background:var(--ivory-50)}
+.mute.on .sw{background:var(--gold-700);border-color:var(--gold-500)}.mute.on .sw::after{left:18px;background:var(--ivory-50)}
+.iconbtn{height:44px;min-width:44px;padding:0 12px;border-radius:var(--r2);border:1px solid var(--border-1);font-family:var(--font-mono);font-size:12px;color:var(--fg-2);display:grid;place-items:center}
+
+/* body */
+.body{position:absolute;top:60px;left:0;right:0;bottom:0;display:grid;grid-template-columns:1fr 470px}
+.left{padding:12px 14px;display:flex;flex-direction:column;gap:10px;min-height:0;border-right:1px solid var(--border-1)}
+.right{display:flex;flex-direction:column;min-height:0;background:var(--bg-1)}
+.lab{display:flex;align-items:center;gap:10px;height:18px}
+.lab .r{margin-left:auto}
+
+.scenes{display:grid;grid-template-columns:repeat(6,1fr);gap:8px}
+.scene{height:72px;border-radius:var(--r2);border:1px solid var(--border-2);background:var(--bg-1);font-size:15px;font-weight:600;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px}
+.scene small{font-family:var(--font-mono);font-size:10px;font-weight:400;color:var(--fg-3);letter-spacing:.06em}
+.scene.on{background:var(--gold-500);color:var(--navy-900);border-color:var(--gold-500)}
+.scene.on small{color:var(--navy-700)}
+.scene.brb{border-color:var(--note-border)}
+
+.actions{display:grid;grid-template-columns:repeat(5,1fr);gap:8px}
+.act{height:72px;border-radius:var(--r2);border:1px solid var(--border-2);background:var(--bg-1);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;font-size:15px;font-weight:600}
+.act small{font-family:var(--font-mono);font-size:10px;font-weight:400;color:var(--fg-3)}
+.act.off{opacity:.55;border-style:dashed}
+.act.off small{color:var(--gold-300)}
+
+.pads{display:grid;grid-template-columns:repeat(6,1fr);gap:8px}
+.pad{height:94px;border-radius:var(--r2);border:1px solid var(--border-1);background:var(--bg-3);font-size:14px;font-weight:500;display:flex;align-items:flex-end;padding:8px 10px;position:relative;overflow:hidden;text-align:left;line-height:1.15}
+.pad::before{content:"";position:absolute;inset:0 auto 0 0;width:4px;background:var(--c,#6aa8d4);opacity:.85}
+.pad .len{position:absolute;top:7px;right:8px;font-family:var(--font-mono);font-size:10px;color:var(--fg-3)}
+.pad.clip{background:var(--bg-1)}
+.pad.clip .len{color:var(--note-fg)}
+.pad.playing{box-shadow:inset 0 0 0 2px var(--gold-500)}
+.pad.playing .prog{position:absolute;left:0;bottom:0;height:3px;width:45%;background:var(--gold-500)}
+
+.dock{margin-top:auto;display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.card{border:1px solid var(--border-1);border-radius:var(--r3);background:var(--bg-1);padding:10px 12px}
+.chk{display:flex;align-items:center;gap:12px;min-height:44px;font-size:15px;border-top:1px solid rgba(162,170,188,.08)}
+.chk:first-of-type{border-top:0}
+.chk i{width:24px;height:24px;border:1px solid var(--border-2);border-radius:5px;flex:none;display:grid;place-items:center;font-style:normal;font-size:14px}
+.chk.done{color:var(--fg-3);text-decoration:line-through}
+.chk.done i{background:var(--success-bg);border-color:var(--success-border);color:var(--success-fg)}
+.pin{font-size:14px;line-height:1.4;color:var(--fg-2)}
+.pin b{color:var(--fg-1);font-weight:600}
+.row{display:flex;gap:8px;margin-top:8px}
+.btn{height:44px;padding:0 14px;border:1px solid var(--border-2);border-radius:var(--r2);background:var(--bg-2);font-family:var(--font-mono);font-size:12px;letter-spacing:.04em;display:inline-flex;align-items:center;justify-content:center;gap:8px}
+.btn.gold{background:var(--gold-500);border-color:var(--gold-500);color:var(--navy-900);font-weight:700}
+.btn.flex{flex:1}
+
+/* right column */
+.rhead{height:52px;display:flex;align-items:center;gap:8px;padding:0 14px;border-bottom:1px solid var(--border-1);flex:none}
+.rhead .t{font-family:var(--font-mono);font-size:12px;letter-spacing:.16em;text-transform:uppercase}
+.count{font-family:var(--font-mono);font-size:11px;color:var(--fg-3);border:1px solid var(--border-1);border-radius:var(--r2);padding:1px 6px}
+.seg{margin-left:auto;display:flex;border:1px solid var(--border-2);border-radius:var(--r2);overflow:hidden}
+.seg button{height:44px;padding:0 16px;font-family:var(--font-mono);font-size:11px;letter-spacing:.12em;text-transform:uppercase;color:var(--fg-3);border-right:1px solid var(--border-2)}
+.seg button:last-child{border-right:0}
+.seg button.on{background:var(--gold-500);color:var(--navy-900);font-weight:700}
+.needs{flex:none;border-bottom:1px solid var(--border-2)}
+.nitem{padding:10px 14px;border-bottom:1px solid var(--border-1)}
+.nitem:last-child{border-bottom:0}
+.nk{font-family:var(--font-mono);font-size:10px;letter-spacing:.16em;text-transform:uppercase}
+.nn{display:flex;align-items:baseline;gap:8px;margin-top:2px}
+.nn b{font-size:16px}
+.nn span{font-size:14px;color:var(--fg-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.nact{display:flex;gap:8px;margin-top:8px}
+.allow{height:48px;flex:1;max-width:150px;border-radius:var(--r2);border:1px solid var(--success-border);background:var(--success-bg);color:var(--success-fg);font-family:var(--font-mono);font-size:13px;font-weight:600}
+.deny{height:48px;flex:1;max-width:150px;margin-left:auto;border-radius:var(--r2);border:1px solid var(--danger-border);background:var(--danger-bg);color:var(--danger-fg);font-family:var(--font-mono);font-size:13px;font-weight:600}
+.so{height:48px;padding:0 16px;border-radius:var(--r2);background:var(--gold-500);color:var(--navy-900);font-family:var(--font-mono);font-size:13px;font-weight:700}
+.chat{flex:1;min-height:0;overflow:hidden}
+.msg{display:flex;gap:10px;align-items:baseline;padding:9px 14px;font-size:15px;line-height:1.35;border-bottom:1px solid rgba(162,170,188,.06)}
+.msg .who{font-family:var(--font-mono);font-size:13px;font-weight:600;flex:none}
+.msg.hl{background:rgba(255,184,108,.07);box-shadow:inset 3px 0 0 var(--gold-500)}
+.c1{color:#ffc488}.c2{color:#9ccae8}.c3{color:#a8e0c4}.c4{color:#bca6f0}.c5{color:#f0a99d}.c7{color:#ffd6a0}
+.latest{flex:none;height:44px;border-top:1px solid var(--border-1);display:flex;align-items:center;justify-content:center;font-family:var(--font-mono);font-size:11px;letter-spacing:.12em;color:var(--fg-3)}
+
+/* break state */
+.breakcard{border:1px solid var(--note-border);border-radius:var(--r3);background:linear-gradient(180deg,var(--note-bg),var(--bg-1));padding:14px 16px;display:grid;grid-template-columns:auto 1fr auto;gap:18px;align-items:center}
+.big{font-family:var(--font-mono);font-size:54px;font-weight:600;color:var(--note-fg);line-height:1}
+.adj{display:flex;gap:8px}
+.adj .btn{min-width:64px}
+.sheetwrap{position:absolute;inset:0;background:rgba(5,8,15,.55);display:flex;align-items:flex-end;z-index:5}
+.sheet{width:100%;background:var(--bg-1);border-top:1px solid var(--border-2);border-radius:16px 16px 0 0;padding:18px 20px 22px;box-shadow:0 -20px 50px rgba(0,0,0,.5)}
+.grab{width:56px;height:5px;border-radius:3px;background:var(--border-2);margin:0 auto 14px}
+.sheet h3{font-family:var(--font-display);font-size:30px;font-weight:600;font-style:italic}
+.opts{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-top:14px}
+.opts .btn{height:64px;font-size:16px}
+.togs{display:flex;gap:24px;margin-top:14px;font-size:14px;color:var(--fg-2)}
+.togs label{display:flex;gap:10px;align-items:center}
+
+/* portrait */
+.p-body{position:absolute;top:60px;left:0;right:0;bottom:0;display:flex;flex-direction:column}
+.p-top{padding:12px 14px;display:flex;flex-direction:column;gap:10px;border-bottom:1px solid var(--border-2)}
+.p-top .scenes{grid-template-columns:repeat(3,1fr)}
+.p-top .actions{grid-template-columns:repeat(5,1fr)}
+.p-top .pads{grid-template-columns:repeat(4,1fr)}
+
+.annot{position:absolute;font-family:var(--font-mono);font-size:11px;color:var(--navy-900);background:var(--gold-300);padding:5px 9px;border-radius:3px;box-shadow:0 6px 18px rgba(0,0,0,.45);z-index:20;max-width:240px;line-height:1.35}
+.annot::before{content:attr(data-n);font-weight:700;margin-right:6px}
+body.hide-notes .annot{display:none}
+</style>
+</head>
+<body>
+<div class="chrome">
+  <h1>NARYA · TABLET</h1>
+  <button class="tab" data-v="live" aria-selected="true">Landscape · live</button>
+  <button class="tab" data-v="brb">Landscape · on a break</button>
+  <button class="tab" data-v="portrait">Portrait</button>
+  <button class="tab" id="notes">notes on</button>
+  <p class="blurb" id="blurb"></p>
+</div>
+<div class="viewport"><div class="device" id="device"><div class="screen" id="screen">
+
+<!-- ================= LANDSCAPE LIVE ================= -->
+<section class="view on" id="live" data-w="1368" data-h="912" data-blurb="1368×912, no scrolling. Everything you tap live is on one screen; chat and AutoMod stay pinned on the right. Countdowns are gone from the main view: tapping BRB opens a sheet (see the next tab).">
+  <header class="top">
+    <span class="live"><span class="dot"></span>2:08:47 <small>LIVE</small></span>
+    <span class="tstat"><b>Gameplay</b> · Factorio</span>
+    <span class="tstat"><b>47</b> viewers</span>
+    <span class="tstat">ad in <b>16m</b></span>
+    <span class="sp"></span>
+    <button class="mute"><span class="sw"></span>MUTE MEDIA</button>
+    <button class="iconbtn">dashboard ↗</button>
+  </header>
+  <div class="body">
+    <div class="left">
+      <div class="lab"><span class="eyebrow">scene</span><span class="r chip">● OBS connected</span></div>
+      <div class="scenes">
+        <button class="scene">Starting<small>5:00</small></button>
+        <button class="scene on">Gameplay<small>live</small></button>
+        <button class="scene">Just chatting</button>
+        <button class="scene brb">BRB<small>pick a time</small></button>
+        <button class="scene">Ending</button>
+        <button class="scene">Camera</button>
+      </div>
+
+      <div class="lab"><span class="eyebrow">quick actions</span><span class="r eyebrow">module · Factorio</span></div>
+      <div class="actions">
+        <button class="act">Death +1<small>deaths = 4</small></button>
+        <button class="act">Hydrate<small>ready</small></button>
+        <button class="act">Clip that<small>cd 40s</small></button>
+        <button class="act">Lurk thanks<small>ready</small></button>
+        <button class="act off">Rubber duck<small>Dev stream only</small></button>
+      </div>
+
+      <div class="lab"><span class="eyebrow">sounds · 12</span><span class="r eyebrow">clips · 5</span></div>
+      <div class="pads">
+        <button class="pad" style="--c:#ffb86c">Quack<span class="len">1s</span></button>
+        <button class="pad playing" style="--c:#ffb86c">FF4 fanfare<span class="len">8s</span><span class="prog"></span></button>
+        <button class="pad" style="--c:#e07a6b">Sad trombone<span class="len">3s</span></button>
+        <button class="pad" style="--c:#e07a6b">Airhorn<span class="len">2s</span></button>
+        <button class="pad" style="--c:#9e82e8">Bonk<span class="len">1s</span></button>
+        <button class="pad" style="--c:#9e82e8">Chime<span class="len">2s</span></button>
+        <button class="pad" style="--c:#6aa8d4">Drumroll<span class="len">4s</span></button>
+        <button class="pad" style="--c:#6aa8d4">Ba dum tss<span class="len">2s</span></button>
+        <button class="pad" style="--c:#7fc8a3">Applause<span class="len">5s</span></button>
+        <button class="pad" style="--c:#7fc8a3">Level up<span class="len">2s</span></button>
+        <button class="pad" style="--c:#a2aabc">Record scratch<span class="len">1s</span></button>
+        <button class="pad" style="--c:#a2aabc">Wilhelm<span class="len">1s</span></button>
+        <button class="pad clip" style="--c:#bca6f0">Biters arrive<span class="len">clip 6s</span></button>
+        <button class="pad clip" style="--c:#bca6f0">Train crash<span class="len">clip 4s</span></button>
+        <button class="pad clip" style="--c:#bca6f0">Factory grows<span class="len">clip 8s</span></button>
+        <button class="pad clip" style="--c:#bca6f0">Spaghetti<span class="len">clip 5s</span></button>
+        <button class="pad clip" style="--c:#bca6f0">GG<span class="len">clip 3s</span></button>
+        <button class="pad" style="--c:transparent;border-style:dashed;color:var(--fg-3);background:transparent">■ stop all</button>
+      </div>
+
+      <div class="dock">
+        <div class="card">
+          <div class="lab"><span class="eyebrow">checklist · factorio</span><span class="r chip" style="color:var(--success-fg);border-color:var(--success-border)">3/6 · on stream</span></div>
+          <div class="chk"><i></i>Defense train to west outposts</div>
+          <div class="chk"><i></i>Rail layout v2</div>
+          <div class="chk"><i></i>Second space platform</div>
+          <div class="chk done"><i>✓</i>Blue science automated</div>
+        </div>
+        <div class="card">
+          <div class="lab"><span class="eyebrow">pinned on screen</span></div>
+          <p class="pin" style="margin-top:8px"><b>ore_n_more:</b> do you use LTN or vanilla interrupts?</p>
+          <div class="row"><button class="btn flex">change</button><button class="btn flex">clear</button></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="right">
+      <div class="rhead"><span class="t">Needs you</span><span class="count">3</span></div>
+      <div class="needs">
+        <div class="nitem"><div class="nk" style="color:var(--danger-fg)">automod held · profanity</div><div class="nn"><b>grumpy_gus</b><span>this build is [redacted] trash</span></div>
+          <div class="nact"><button class="allow">Allow</button><button class="deny">Deny</button></div></div>
+        <div class="nitem"><div class="nk" style="color:var(--note-fg)">raid · 34 viewers · 4m</div><div class="nn"><b>NebulaNest</b><span>was playing Satisfactory</span></div>
+          <div class="nact"><button class="so">Shout out</button><button class="btn" style="height:48px">thank</button><button class="btn" style="height:48px;margin-left:auto">done</button></div></div>
+      </div>
+      <div class="rhead"><span class="t">Chat</span><div class="seg"><button class="on">chat</button><button>chatters</button></div></div>
+      <div class="chat">
+        <div class="msg"><span class="who c3">ore_n_more</span><span>gg on the oil setup</span></div>
+        <div class="msg"><span class="who c2">signal_chain</span><span>brb grabbing tea</span></div>
+        <div class="msg"><span class="who c5">fernwood</span><span>hope you are having a good night code</span></div>
+        <div class="msg"><span class="who c3">nightjar_io</span><span>the space platform is wild</span></div>
+        <div class="msg hl"><span class="who c1">stargazer_42</span><span>how many hours in this run? @codeacula</span></div>
+        <div class="msg"><span class="who c3">quietorbit</span><span>pls name a train after me</span></div>
+        <div class="msg"><span class="who c7">codeacula</span><span>okay, rail layout coming up</span></div>
+        <div class="msg"><span class="who c1">copperplate</span><span>the throughput is insane</span></div>
+        <div class="msg"><span class="who c5">lanternfish</span><span>chain signals all the way down</span></div>
+        <div class="msg"><span class="who c4">mossy_dev</span><span>thanks for the welcome!</span></div>
+      </div>
+      <div class="latest">↓ JUMP TO LATEST</div>
+    </div>
+  </div>
+  <div class="annot" data-n="1" style="left:640px;top:10px">One slim bar. Mute media is a big switch you can hit without looking.</div>
+  <div class="annot" data-n="2" style="left:560px;top:176px">Disarmed actions say why, right on the button.</div>
+  <div class="annot" data-n="3" style="left:240px;top:626px">All 12 sounds + 5 clips above the fold. Length shown; the playing pad shows progress; stop-all is one tap.</div>
+  <div class="annot" data-n="4" style="left:1080px;top:70px">Allow left, Deny far right, both 48px.</div>
+</section>
+
+<!-- ================= LANDSCAPE BRB ================= -->
+<section class="view" id="brb" data-w="1368" data-h="912" data-blurb="Tapping BRB opens a sheet instead of switching instantly: pick a time, and choose whether to mute media and run an ad while you're away. During the break the countdown takes the top of the screen.">
+  <header class="top">
+    <span class="live"><span class="dot"></span>2:14:02 <small>LIVE</small></span>
+    <span class="tstat"><b>Be right back</b></span>
+    <span class="tstat"><b>45</b> viewers</span>
+    <span class="tstat" style="color:var(--gold-300)">ad running · 2:41 left</span>
+    <span class="sp"></span>
+    <button class="mute on"><span class="sw"></span>MEDIA MUTED</button>
+    <button class="iconbtn">dashboard ↗</button>
+  </header>
+  <div class="body">
+    <div class="left">
+      <div class="breakcard">
+        <div><div class="eyebrow" style="color:var(--note-fg)">on a break</div><div class="big">04:27</div></div>
+        <div style="color:var(--fg-2);font-size:14px;line-height:1.45">Screen says <i style="font-family:var(--font-display);font-size:18px;color:var(--fg-1)">“Be right back — grabbing tea”</i><br>Media muted while away · ad break running</div>
+        <div style="display:flex;flex-direction:column;gap:8px"><div class="adj"><button class="btn">−1m</button><button class="btn">+1m</button><button class="btn">+5m</button></div><button class="btn gold" style="height:52px">I'm back → Gameplay</button></div>
+      </div>
+      <div class="lab"><span class="eyebrow">scene</span></div>
+      <div class="scenes">
+        <button class="scene">Starting</button><button class="scene">Gameplay</button><button class="scene">Just chatting</button>
+        <button class="scene on" style="background:var(--note-fg);border-color:var(--note-fg)">BRB<small style="color:var(--navy-700)">04:27</small></button>
+        <button class="scene">Ending</button><button class="scene">Camera</button>
+      </div>
+      <div class="lab"><span class="eyebrow">sounds · muted while away</span></div>
+      <div class="pads" style="opacity:.45">
+        <button class="pad" style="--c:#ffb86c">Quack</button><button class="pad" style="--c:#ffb86c">FF4 fanfare</button><button class="pad" style="--c:#e07a6b">Sad trombone</button><button class="pad" style="--c:#e07a6b">Airhorn</button><button class="pad" style="--c:#9e82e8">Bonk</button><button class="pad" style="--c:#9e82e8">Chime</button>
+      </div>
+      <div class="lab"><span class="eyebrow">quick actions</span></div>
+      <div class="actions">
+        <button class="act">Death +1<small>deaths = 4</small></button><button class="act">Hydrate<small>ready</small></button><button class="act">Clip that<small>ready</small></button><button class="act">Lurk thanks<small>ready</small></button><button class="act off">Rubber duck<small>Dev stream only</small></button>
+      </div>
+      <div class="dock">
+        <div class="card">
+          <div class="lab"><span class="eyebrow">checklist · factorio</span><span class="r chip">3/6 · hidden during BRB</span></div>
+          <div class="chk"><i></i>Defense train to west outposts</div>
+          <div class="chk"><i></i>Rail layout v2</div>
+          <div class="chk"><i></i>Second space platform</div>
+        </div>
+        <div class="card">
+          <div class="lab"><span class="eyebrow">break screen text</span></div>
+          <p class="pin" style="margin-top:8px"><b>Be right back</b> — grabbing tea</p>
+          <div class="row"><button class="btn flex">edit text</button><button class="btn flex">pin a question</button></div>
+        </div>
+      </div>
+    </div>
+    <div class="right">
+      <div class="rhead"><span class="t">Needs you</span><span class="count">0</span></div>
+      <div class="needs"><div class="nitem" style="color:var(--fg-3);font-size:14px">All caught up.</div></div>
+      <div class="rhead"><span class="t">Chat</span><div class="seg"><button class="on">chat</button><button>chatters</button></div></div>
+      <div class="chat">
+        <div class="msg"><span class="who c2">signal_chain</span><span>brb grabbing tea</span></div>
+        <div class="msg"><span class="who c5">fernwood</span><span>tea break! good call</span></div>
+        <div class="msg"><span class="who c3">nightjar_io</span><span>the space platform is wild</span></div>
+        <div class="msg"><span class="who c3">quietorbit</span><span>pls name a train after me</span></div>
+      </div>
+      <div class="latest">↓ JUMP TO LATEST</div>
+    </div>
+  </div>
+  <div class="sheetwrap" style="display:none" id="sheet"></div>
+  <div class="annot" data-n="1" style="left:300px;top:620px">The break owns the top of the screen; coming back is one big button.</div>
+</section>
+
+<!-- ================= BRB SHEET (shown over live via button) ================= -->
+
+<!-- ================= PORTRAIT ================= -->
+<section class="view" id="portrait" data-w="912" data-h="1368" data-blurb="Portrait (912×1368): the same pieces stacked. Controls on top, chat underneath, so you can prop the tablet up beside the monitor.">
+  <header class="top">
+    <span class="live"><span class="dot"></span>2:08:47</span>
+    <span class="tstat"><b>Gameplay</b></span>
+    <span class="tstat"><b>47</b> viewers</span>
+    <span class="sp"></span>
+    <button class="mute"><span class="sw"></span>MUTE</button>
+  </header>
+  <div class="p-body">
+    <div class="p-top">
+      <div class="scenes">
+        <button class="scene">Starting</button><button class="scene on">Gameplay<small>live</small></button><button class="scene">Just chatting</button>
+        <button class="scene brb">BRB<small>pick a time</small></button><button class="scene">Ending</button><button class="scene">Camera</button>
+      </div>
+      <div class="actions">
+        <button class="act">Death +1<small>4</small></button><button class="act">Hydrate<small>ready</small></button><button class="act">Clip that<small>cd 40s</small></button><button class="act">Lurk<small>ready</small></button><button class="act off">Duck<small>Dev only</small></button>
+      </div>
+      <div class="pads">
+        <button class="pad" style="--c:#ffb86c">Quack</button><button class="pad" style="--c:#ffb86c">FF4 fanfare</button><button class="pad" style="--c:#e07a6b">Sad trombone</button><button class="pad" style="--c:#e07a6b">Airhorn</button>
+        <button class="pad" style="--c:#9e82e8">Bonk</button><button class="pad" style="--c:#9e82e8">Chime</button><button class="pad" style="--c:#6aa8d4">Drumroll</button><button class="pad" style="--c:#6aa8d4">Ba dum tss</button>
+        <button class="pad" style="--c:#7fc8a3">Applause</button><button class="pad" style="--c:#7fc8a3">Level up</button><button class="pad clip" style="--c:#bca6f0">Biters arrive</button><button class="pad" style="--c:transparent;border-style:dashed;color:var(--fg-3);background:transparent">more · 6</button>
+      </div>
+      <div class="card"><div class="lab"><span class="eyebrow">checklist · 3/6</span><span class="r chip" style="color:var(--success-fg);border-color:var(--success-border)">on stream</span></div>
+        <div class="chk"><i></i>Defense train to west outposts</div><div class="chk"><i></i>Rail layout v2</div></div>
+    </div>
+    <div class="right" style="flex:1">
+      <div class="nitem"><div class="nk" style="color:var(--danger-fg)">automod held · profanity</div><div class="nn"><b>grumpy_gus</b><span>this build is [redacted] trash</span></div>
+        <div class="nact"><button class="allow">Allow</button><button class="deny">Deny</button></div></div>
+      <div class="rhead"><span class="t">Chat</span><div class="seg"><button class="on">chat</button><button>chatters</button></div></div>
+      <div class="chat">
+        <div class="msg"><span class="who c5">fernwood</span><span>hope you are having a good night code</span></div>
+        <div class="msg hl"><span class="who c1">stargazer_42</span><span>how many hours in this run? @codeacula</span></div>
+        <div class="msg"><span class="who c3">quietorbit</span><span>pls name a train after me</span></div>
+        <div class="msg"><span class="who c7">codeacula</span><span>okay, rail layout coming up</span></div>
+        <div class="msg"><span class="who c1">copperplate</span><span>the throughput is insane</span></div>
+        <div class="msg"><span class="who c5">lanternfish</span><span>chain signals all the way down</span></div>
+        <div class="msg"><span class="who c4">mossy_dev</span><span>thanks for the welcome!</span></div>
+        <div class="msg"><span class="who c2">halcyon_kid</span><span>spaghetti base when</span></div>
+        <div class="msg"><span class="who c3">nightjar_io</span><span>the space platform is wild</span></div>
+        <div class="msg"><span class="who c1">ore_n_more</span><span>gg on the oil setup</span></div>
+        <div class="msg"><span class="who c2">signal_chain</span><span>back with tea</span></div>
+        <div class="msg"><span class="who c7">beltweaver</span><span>reminder: be kind in chat</span></div>
+      </div>
+      <div class="latest">↓ JUMP TO LATEST</div>
+    </div>
+  </div>
+</section>
+
+</div></div></div>
+
+<template id="sheet-tpl">
+  <div class="sheet">
+    <div class="grab"></div>
+    <div style="display:flex;align-items:flex-end;gap:16px"><h3>Take a break</h3><span class="eyebrow" style="margin-bottom:6px">switches to BRB with a countdown</span><button class="btn" style="margin-left:auto" data-close>cancel</button></div>
+    <div class="opts"><button class="btn">3 min</button><button class="btn gold">5 min</button><button class="btn">10 min</button><button class="btn">no timer</button></div>
+    <div class="togs"><label><span class="sw on"></span>Mute media while away</label><label><span class="sw on"></span>Run a 3m ad now</label></div>
+  </div>
+</template>
+
+<script>
+(function(){
+  const dev=document.getElementById('device'),scr=document.getElementById('screen'),blurb=document.getElementById('blurb');
+  let cur='live';
+  function fit(){const v=document.getElementById(cur);const w=+v.dataset.w,h=+v.dataset.h;scr.style.width=w+'px';scr.style.height=h+'px';
+    const vp=dev.parentElement;const s=Math.min(vp.clientWidth/(w+44),vp.clientHeight/(h+44))*0.96;dev.style.transform=`translate(-50%,-50%) scale(${s})`;}
+  function show(id){cur=id;document.querySelectorAll('.tab[data-v]').forEach(t=>t.setAttribute('aria-selected',t.dataset.v===id));
+    document.querySelectorAll('.view').forEach(v=>v.classList.toggle('on',v.id===id));blurb.textContent=document.getElementById(id).dataset.blurb;fit();}
+  document.querySelectorAll('.tab[data-v]').forEach(t=>t.addEventListener('click',()=>show(t.dataset.v)));
+  window.addEventListener('resize',fit);
+  const q=new URLSearchParams(location.search);
+  if(q.get('notes')==='0')document.body.classList.add('hide-notes');
+  const nb=document.getElementById('notes');function sync(){nb.textContent=document.body.classList.contains('hide-notes')?'notes off':'notes on';}
+  nb.addEventListener('click',()=>{document.body.classList.toggle('hide-notes');sync();});sync();
+  // BRB sheet: tap BRB on the live view
+  function openSheet(host){const w=document.createElement('div');w.className='sheetwrap';w.appendChild(document.getElementById('sheet-tpl').content.cloneNode(true));
+    w.addEventListener('click',e=>{if(e.target===w||e.target.hasAttribute('data-close'))w.remove();});host.appendChild(w);}
+  document.querySelectorAll('#live .scene.brb, #portrait .scene.brb').forEach(b=>b.addEventListener('click',()=>openSheet(b.closest('.view'))));
+  show(q.get('v')||'live');
+  if(q.get('sheet')==='1')openSheet(document.getElementById('live'));
+})();
+</script>
+</body>
+</html>

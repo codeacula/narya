@@ -1,0 +1,731 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Narya — redesign concepts</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@500;700&family=Cormorant+Garamond:ital,wght@0,500;0,600;1,500&family=JetBrains+Mono:wght@400;500;600;700&family=Montserrat:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+/* ---- Codeacula Design System tokens (lifted from narya/src/client/styles/tokens.css) ---- */
+:root{
+  --navy-950:#0c1220;--navy-900:#131b2d;--navy-800:#1c273e;--navy-700:#2a3654;--navy-600:#3a476a;--navy-500:#4c5a80;
+  --ivory-50:#fdfcf0;--silver-300:#d7dce2;--silver-400:#a2aabc;--silver-450:#949db3;--silver-500:#7b85a0;--silver-600:#5c6684;
+  --gold-300:#ffd6a0;--gold-400:#ffc488;--gold-500:#ffb86c;--gold-600:#e89a4a;--gold-700:#b8782e;
+  --arcane-400:#6b4fb8;--arcane-500:#503890;--arcane-600:#3d2b6b;--arcane-700:#2d1f50;
+  --fg-1:var(--ivory-50);--fg-2:var(--silver-400);--fg-3:var(--silver-450);--fg-accent:var(--gold-500);--fg-arcane:#9e82e8;
+  --bg-1:var(--navy-800);--bg-2:var(--navy-900);--bg-3:var(--navy-700);--bg-void:var(--navy-950);
+  --border-1:rgba(162,170,188,.18);--border-2:rgba(162,170,188,.32);--border-3:rgba(255,184,108,.45);
+  --success-base:#7fc8a3;--success-fg:#a8e0c4;--success-bg:#16302a;--success-border:rgba(127,200,163,.32);
+  --warning-fg:#ffd6a0;--warning-bg:#2f2516;--warning-border:rgba(255,184,108,.34);
+  --danger-base:#e07a6b;--danger-fg:#f0a99d;--danger-bg:#331d1b;--danger-border:rgba(224,122,107,.34);
+  --info-base:#6aa8d4;--info-fg:#9ccae8;--info-bg:#16273a;--info-border:rgba(106,168,212,.34);
+  --note-base:#9e82e8;--note-fg:#bca6f0;--note-bg:#211a39;--note-border:rgba(158,130,232,.34);
+  --font-logo:'Cinzel',Georgia,serif;--font-display:'Cormorant Garamond',Georgia,serif;
+  --font-body:'Montserrat',system-ui,sans-serif;--font-mono:'JetBrains Mono',ui-monospace,monospace;
+  --r1:2px;--r2:4px;--r3:8px;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%;background:#070b14;color:var(--fg-1);font-family:var(--font-body);overflow:hidden}
+button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
+button:focus-visible{outline:2px solid var(--gold-500);outline-offset:2px}
+
+/* ---- presentation chrome (outside the 1920 canvas) ---- */
+.chrome{height:52px;display:flex;align-items:center;gap:18px;padding:0 18px;background:#05080f;border-bottom:1px solid var(--border-1)}
+.chrome h1{font-family:var(--font-logo);font-size:13px;letter-spacing:.24em;color:var(--gold-500);font-weight:700}
+.chrome .group{display:flex;gap:4px;align-items:center}
+.chrome .group-label{font-family:var(--font-mono);font-size:10px;letter-spacing:.16em;text-transform:uppercase;color:var(--fg-3);margin-right:6px}
+.chrome .tab{font-family:var(--font-mono);font-size:11px;padding:7px 11px;border:1px solid var(--border-1);border-radius:var(--r2);color:var(--fg-2)}
+.chrome .tab[aria-selected=true]{border-color:var(--border-3);color:var(--gold-300);background:rgba(255,184,108,.08)}
+.chrome .blurb{margin-left:auto;font-size:12px;color:var(--fg-2);max-width:560px;line-height:1.35;text-align:right}
+.viewport{position:relative;height:calc(100% - 52px);display:grid;place-items:center}
+.stage{width:1920px;height:1080px;position:absolute;left:50%;top:50%;transform-origin:center;background:var(--bg-2);overflow:hidden;box-shadow:0 30px 80px rgba(0,0,0,.6)}
+.view{position:absolute;inset:0;display:none}
+.view.on{display:block}
+
+/* ---- shared product primitives ---- */
+.mono{font-family:var(--font-mono)}
+.eyebrow{font-family:var(--font-mono);font-size:11px;letter-spacing:.16em;text-transform:uppercase;color:var(--fg-3)}
+.chip{display:inline-flex;align-items:center;gap:6px;font-family:var(--font-mono);font-size:11px;padding:3px 8px;border:1px solid var(--border-1);border-radius:var(--r2);color:var(--fg-2);white-space:nowrap}
+.chip.gold{border-color:var(--border-3);color:var(--gold-300)}
+.chip.live{border-color:var(--danger-border);color:var(--danger-fg);background:var(--danger-bg)}
+.chip.ok{border-color:var(--success-border);color:var(--success-fg)}
+.chip.note{border-color:var(--note-border);color:var(--note-fg)}
+.chip.info{border-color:var(--info-border);color:var(--info-fg)}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;height:34px;padding:0 14px;border:1px solid var(--border-2);border-radius:var(--r2);font-family:var(--font-mono);font-size:12px;letter-spacing:.06em;color:var(--fg-1);background:var(--bg-1)}
+.btn:hover{border-color:var(--border-3)}
+.btn.sm{height:28px;padding:0 10px;font-size:11px}
+.btn.gold{background:var(--gold-500);color:var(--navy-900);border-color:var(--gold-500);font-weight:700}
+.btn.ghost{background:transparent}
+.btn.danger{border-color:var(--danger-border);color:var(--danger-fg);background:var(--danger-bg)}
+.btn.success{border-color:var(--success-border);color:var(--success-fg);background:var(--success-bg)}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--danger-base);box-shadow:0 0 10px var(--danger-base);display:inline-block}
+.dot.ok{background:var(--success-base);box-shadow:none}
+.panel{background:var(--bg-1);border:1px solid var(--border-1);border-radius:var(--r3);display:flex;flex-direction:column;min-height:0;overflow:hidden}
+.panel-head{height:44px;flex:none;display:flex;align-items:center;gap:10px;padding:0 16px;border-bottom:1px solid var(--border-1)}
+.panel-head .title{font-family:var(--font-mono);font-size:12px;letter-spacing:.16em;text-transform:uppercase;color:var(--fg-1)}
+.panel-head .count{font-family:var(--font-mono);font-size:11px;color:var(--fg-3);border:1px solid var(--border-1);border-radius:var(--r2);padding:1px 6px}
+.panel-head .right{margin-left:auto;display:flex;gap:6px;align-items:center}
+.scroll{overflow:hidden;min-height:0;flex:1}
+
+/* chat */
+.msg{display:flex;gap:10px;align-items:baseline;padding:7px 16px;font-size:15px;line-height:1.35;border-bottom:1px solid rgba(162,170,188,.06)}
+.msg .who{font-family:var(--font-mono);font-size:13px;font-weight:600;flex:none}
+.msg .txt{color:var(--fg-1)}
+.msg.hl{background:rgba(255,184,108,.07);box-shadow:inset 2px 0 0 var(--gold-500)}
+.msg.first{background:rgba(158,130,232,.08)}
+.msg .tag{margin-left:auto;flex:none}
+.c1{color:#ffc488}.c2{color:#9ccae8}.c3{color:#a8e0c4}.c4{color:#bca6f0}.c5{color:#f0a99d}.c6{color:#d7dce2}.c7{color:#ffd6a0}
+.composer{flex:none;display:flex;gap:8px;padding:10px 12px;border-top:1px solid var(--border-1)}
+.composer .who-sel{font-family:var(--font-mono);font-size:12px;height:36px;padding:0 10px;border:1px solid var(--border-2);border-radius:var(--r2);display:flex;align-items:center;gap:6px;color:var(--fg-2)}
+.composer .input{flex:1;height:36px;border:1px solid var(--border-2);border-radius:var(--r2);padding:0 12px;display:flex;align-items:center;color:var(--fg-3);font-size:14px;background:var(--bg-2)}
+
+/* ============ DASHBOARD A — the Cockpit ============ */
+.a-top{height:64px;display:flex;align-items:stretch;background:var(--bg-void);border-bottom:1px solid var(--border-1)}
+.brand{display:flex;align-items:center;gap:10px;padding:0 20px;font-family:var(--font-logo);letter-spacing:.24em;font-size:15px;font-weight:700}
+.brand i{width:18px;height:18px;border-radius:50%;background:radial-gradient(circle at 35% 35%,#9ccae8,#3a476a);display:inline-block}
+.nav{display:flex;align-items:center;gap:2px;padding-right:18px;border-right:1px solid var(--border-1)}
+.nav a{font-family:var(--font-mono);font-size:12px;letter-spacing:.12em;color:var(--fg-2);padding:8px 12px;border-radius:var(--r2);text-decoration:none}
+.nav a.on{color:var(--fg-1);background:var(--bg-3)}
+.state{display:flex;align-items:center;gap:26px;padding:0 24px;flex:1}
+.state .big{font-family:var(--font-mono);font-size:26px;font-weight:600;color:var(--gold-500);letter-spacing:.02em}
+.kv{display:flex;flex-direction:column;gap:3px}
+.kv .k{font-family:var(--font-mono);font-size:10px;letter-spacing:.16em;text-transform:uppercase;color:var(--fg-3)}
+.kv .v{font-family:var(--font-mono);font-size:14px;color:var(--fg-1)}
+.kv .v em{font-style:normal;color:var(--fg-3);font-size:12px}
+.vsep{width:1px;align-self:stretch;margin:14px 0;background:var(--border-1)}
+.endzone{display:flex;align-items:center;gap:12px;padding:0 20px;border-left:1px solid var(--border-1);background:linear-gradient(90deg,transparent,rgba(224,122,107,.06))}
+.hold{position:relative;height:40px;padding:0 18px;border:1px solid var(--danger-border);border-radius:var(--r2);background:var(--danger-bg);color:var(--danger-fg);font-family:var(--font-mono);font-size:12px;font-weight:700;letter-spacing:.12em;overflow:hidden}
+.hold::after{content:"";position:absolute;left:0;bottom:0;height:3px;width:38%;background:var(--danger-base)}
+.hold small{display:block;font-weight:400;font-size:9px;letter-spacing:.1em;opacity:.75;margin-top:1px}
+.a-grid{position:absolute;top:64px;left:0;right:0;bottom:0;display:grid;grid-template-columns:640px 1fr 460px;gap:14px;padding:14px}
+.a-mid{display:grid;grid-template-rows:1fr 330px;gap:14px;min-height:0}
+.att{display:flex;gap:14px;padding:14px 16px;border-bottom:1px solid var(--border-1);align-items:flex-start}
+.att .ic{width:30px;height:30px;flex:none;border-radius:var(--r2);display:grid;place-items:center;font-family:var(--font-mono);font-size:12px;font-weight:700}
+.att .body{flex:1;min-width:0}
+.att .kind{font-family:var(--font-mono);font-size:10px;letter-spacing:.16em;text-transform:uppercase}
+.att .name{font-family:var(--font-display);font-size:22px;font-style:italic;font-weight:600;line-height:1.1;margin-top:2px}
+.att .sub{font-size:13px;color:var(--fg-2);margin-top:3px}
+.att .acts{display:flex;gap:6px;flex:none;align-items:center}
+.att .age{font-family:var(--font-mono);font-size:11px;color:var(--fg-3);width:52px;text-align:right}
+.att.raid .ic{background:var(--note-bg);color:var(--note-fg);border:1px solid var(--note-border)}.att.raid .kind{color:var(--note-fg)}
+.att.sub .ic{background:var(--warning-bg);color:var(--gold-300);border:1px solid var(--warning-border)}.att.sub .kind{color:var(--gold-300)}
+.att.q .ic{background:var(--info-bg);color:var(--info-fg);border:1px solid var(--info-border)}.att.q .kind{color:var(--info-fg)}
+.att.mod .ic{background:var(--danger-bg);color:var(--danger-fg);border:1px solid var(--danger-border)}.att.mod .kind{color:var(--danger-fg)}
+.att.first .ic{background:var(--success-bg);color:var(--success-fg);border:1px solid var(--success-border)}.att.first .kind{color:var(--success-fg)}
+.att.done{opacity:.45}
+.tabs{display:flex;gap:2px;padding:0 10px;height:44px;align-items:center;border-bottom:1px solid var(--border-1)}
+.tabs button{font-family:var(--font-mono);font-size:11px;letter-spacing:.12em;text-transform:uppercase;padding:0 12px;height:44px;color:var(--fg-3);border-bottom:2px solid transparent}
+.tabs button.on{color:var(--fg-1);border-bottom-color:var(--gold-500)}
+.tabs button b{font-weight:500;color:var(--fg-3);margin-left:4px}
+.vrow{display:flex;align-items:center;gap:10px;padding:8px 16px;font-family:var(--font-mono);font-size:13px;border-bottom:1px solid rgba(162,170,188,.06)}
+.vrow .meta{margin-left:auto;font-size:11px;color:var(--fg-3)}
+.ctrl{display:flex;flex-direction:column;gap:14px;min-height:0}
+.sec{padding:14px 16px;border-bottom:1px solid var(--border-1)}
+.sec:last-child{border-bottom:0}
+.sec .eyebrow{display:flex;justify-content:space-between;margin-bottom:10px}
+.scenes{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
+.scene{height:44px;border:1px solid var(--border-2);border-radius:var(--r2);font-family:var(--font-mono);font-size:12px;color:var(--fg-2);background:var(--bg-2)}
+.scene.on{background:var(--gold-500);border-color:var(--gold-500);color:var(--navy-900);font-weight:700}
+.qa{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
+.qa button{height:48px;border:1px solid var(--border-2);border-radius:var(--r2);background:var(--bg-2);font-size:13px;font-weight:600;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px}
+.qa button small{font-family:var(--font-mono);font-size:10px;font-weight:400;color:var(--fg-3)}
+.qa button.off{opacity:.55}
+.sounds{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
+.sounds button{height:38px;border:1px solid var(--border-1);border-radius:var(--r2);background:var(--bg-2);font-family:var(--font-mono);font-size:11px;color:var(--fg-2)}
+.toggle{display:flex;align-items:center;gap:10px;font-size:13px;color:var(--fg-2)}
+.sw{width:34px;height:18px;border-radius:9px;background:var(--bg-3);border:1px solid var(--border-2);position:relative;flex:none}
+.sw::after{content:"";position:absolute;width:12px;height:12px;border-radius:50%;background:var(--silver-400);top:2px;left:2px}
+.sw.on{background:var(--gold-700);border-color:var(--gold-500)}.sw.on::after{left:18px;background:var(--ivory-50)}
+.check{display:flex;align-items:center;gap:10px;font-size:14px;padding:5px 0}
+.check i{width:16px;height:16px;border:1px solid var(--border-2);border-radius:3px;flex:none;display:grid;place-items:center;font-style:normal;font-size:11px}
+.check.done{color:var(--fg-3);text-decoration:line-through}
+.check.done i{background:var(--success-bg);border-color:var(--success-border);color:var(--success-fg)}
+.disclosure{display:flex;align-items:center;gap:10px;font-size:13px;color:var(--fg-2)}
+.disclosure .sum{font-family:var(--font-mono);font-size:12px;color:var(--fg-1)}
+
+/* ============ DASHBOARD B — Show flow ============ */
+.b-top{height:56px;display:flex;align-items:center;background:var(--bg-void);border-bottom:1px solid var(--border-1)}
+.flow{height:96px;display:flex;align-items:stretch;gap:0;padding:0 14px;background:linear-gradient(180deg,var(--bg-void),var(--bg-2));border-bottom:1px solid var(--border-1)}
+.phase{flex:1;position:relative;display:flex;flex-direction:column;justify-content:center;padding:0 22px;border-right:1px solid var(--border-1);text-align:left}
+.phase:last-child{border-right:0}
+.phase .pn{font-family:var(--font-mono);font-size:11px;letter-spacing:.18em;text-transform:uppercase;color:var(--fg-3)}
+.phase .pt{font-family:var(--font-display);font-size:28px;font-weight:600;color:var(--fg-2);line-height:1.1;margin-top:4px}
+.phase .ps{font-family:var(--font-mono);font-size:11px;color:var(--fg-3);margin-top:4px}
+.phase.past .pt{color:var(--silver-500)}
+.phase.now{background:linear-gradient(180deg,rgba(255,184,108,.10),rgba(255,184,108,.02))}
+.phase.now::before{content:"";position:absolute;left:0;right:0;top:0;height:3px;background:var(--gold-500)}
+.phase.now .pn{color:var(--gold-500)}.phase.now .pt{color:var(--fg-1)}.phase.now .ps{color:var(--gold-300)}
+.phase .arrow{position:absolute;right:-9px;top:50%;width:16px;height:16px;transform:translateY(-50%) rotate(45deg);background:var(--bg-2);border-top:1px solid var(--border-1);border-right:1px solid var(--border-1);z-index:2}
+.phase:last-child .arrow{display:none}
+.b-grid{position:absolute;top:152px;left:0;right:0;bottom:0;display:grid;grid-template-columns:760px 1fr;gap:14px;padding:14px}
+.b-right{display:grid;grid-template-columns:1fr 1fr;grid-template-rows:auto 1fr;gap:14px;min-height:0}
+.b-phasepanel{grid-column:1/3}
+.b-phasepanel .inner{display:grid;grid-template-columns:1.2fr 1fr 1fr;gap:0}
+.b-phasepanel .inner > div{padding:16px 18px;border-right:1px solid var(--border-1)}
+.b-phasepanel .inner > div:last-child{border-right:0}
+.bignum{font-family:var(--font-mono);font-size:44px;font-weight:600;color:var(--gold-500);line-height:1}
+.pre-check{display:flex;align-items:center;gap:10px;font-size:14px;padding:6px 0;color:var(--fg-1)}
+.pre-check .st{width:18px;height:18px;border-radius:50%;flex:none;display:grid;place-items:center;font-size:11px;font-family:var(--font-mono)}
+.pre-check .st.ok{background:var(--success-bg);color:var(--success-fg);border:1px solid var(--success-border)}
+.pre-check .st.warn{background:var(--warning-bg);color:var(--gold-300);border:1px solid var(--warning-border)}
+.pre-check em{font-style:normal;color:var(--fg-3);font-family:var(--font-mono);font-size:12px;margin-left:auto}
+.b-phasepanel .inner.ppanel{display:none}.b-phasepanel .inner.ppanel.on{display:grid}
+
+/* ============ DASHBOARD C — Chat-first + inspector ============ */
+.c-top{height:52px;display:flex;align-items:center;background:var(--bg-void);border-bottom:1px solid var(--border-1)}
+.c-top .state{gap:20px}
+.c-grid{position:absolute;top:52px;left:0;right:0;bottom:64px;display:grid;grid-template-columns:380px 1fr 500px;gap:0}
+.c-col{border-right:1px solid var(--border-1);display:flex;flex-direction:column;min-height:0}
+.c-col:last-child{border-right:0}
+.qitem{display:flex;gap:10px;padding:12px 16px;border-bottom:1px solid var(--border-1);align-items:center}
+.qitem .k{font-family:var(--font-mono);font-size:10px;letter-spacing:.14em;text-transform:uppercase;width:58px;flex:none}
+.qitem .n{font-size:14px;font-weight:600}
+.qitem .s{font-size:12px;color:var(--fg-3)}
+.qitem.sel{background:rgba(255,184,108,.08);box-shadow:inset 3px 0 0 var(--gold-500)}
+.qitem .age{margin-left:auto;font-family:var(--font-mono);font-size:11px;color:var(--fg-3)}
+.insp{padding:24px 26px;display:flex;flex-direction:column;gap:18px}
+.insp h2{font-family:var(--font-display);font-style:italic;font-size:40px;font-weight:600;line-height:1}
+.facts{display:grid;grid-template-columns:1fr 1fr;gap:12px 18px}
+.facts .k{font-family:var(--font-mono);font-size:10px;letter-spacing:.14em;text-transform:uppercase;color:var(--fg-3)}
+.facts .v{font-size:15px;margin-top:3px}
+.cmdbar{position:absolute;left:0;right:0;bottom:0;height:64px;border-top:1px solid var(--border-2);background:var(--bg-void);display:flex;align-items:center;gap:12px;padding:0 18px}
+.cmdbar .cmdfield{flex:1;height:42px;border:1px solid var(--border-3);border-radius:var(--r2);background:var(--bg-2);display:flex;align-items:center;gap:10px;padding:0 14px;font-family:var(--font-mono);font-size:15px}
+.caret{width:2px;height:20px;background:var(--gold-500);display:inline-block;animation:blink 1.1s steps(2) infinite}
+@keyframes blink{to{opacity:0}}
+@media (prefers-reduced-motion:reduce){.caret{animation:none}}
+.kbd{font-family:var(--font-mono);font-size:11px;border:1px solid var(--border-2);border-bottom-width:2px;border-radius:3px;padding:1px 6px;color:var(--fg-2)}
+.palette{position:absolute;left:398px;bottom:72px;width:760px;background:var(--bg-1);border:1px solid var(--border-2);border-radius:var(--r3);box-shadow:0 20px 50px rgba(0,0,0,.55);overflow:hidden}
+.prow{display:flex;align-items:center;gap:14px;padding:11px 16px;border-bottom:1px solid var(--border-1);font-size:14px}
+.prow .cmd{font-family:var(--font-mono);color:var(--gold-300);width:150px;flex:none}
+.prow .d{color:var(--fg-2)}
+.prow .r{margin-left:auto}
+.prow.sel{background:rgba(255,184,108,.08)}
+
+/* ============ SETTINGS (shared shell) ============ */
+.s-top{height:56px;display:flex;align-items:center;background:var(--bg-void);border-bottom:1px solid var(--border-1)}
+.s-top .mini{margin-left:auto;display:flex;gap:16px;align-items:center;padding:0 20px;font-family:var(--font-mono);font-size:12px;color:var(--fg-2)}
+.s-body{position:absolute;top:56px;left:0;right:0;bottom:0;display:grid;grid-template-columns:260px 420px 1fr}
+.rail{background:var(--bg-void);border-right:1px solid var(--border-1);padding:18px 14px;display:flex;flex-direction:column;gap:18px}
+.search{height:38px;border:1px solid var(--border-2);border-radius:var(--r2);display:flex;align-items:center;gap:8px;padding:0 10px;font-size:13px;color:var(--fg-3);background:var(--bg-2)}
+.search .kbd{margin-left:auto}
+.rg .eyebrow{margin:0 8px 6px}
+.ri{display:flex;align-items:center;gap:8px;padding:7px 10px;border-radius:var(--r2);font-size:14px;color:var(--fg-2)}
+.ri .n{margin-left:auto;font-family:var(--font-mono);font-size:11px;color:var(--fg-3)}
+.ri.on{background:var(--bg-3);color:var(--fg-1);box-shadow:inset 2px 0 0 var(--gold-500)}
+.ri .warn{width:7px;height:7px;border-radius:50%;background:var(--gold-500);margin-left:auto}
+.list{border-right:1px solid var(--border-1);display:flex;flex-direction:column;min-height:0;background:var(--bg-2)}
+.list-head{padding:18px 18px 12px;border-bottom:1px solid var(--border-1)}
+.list-head h2{font-family:var(--font-display);font-size:30px;font-weight:600;line-height:1}
+.list-head .tools{display:flex;gap:6px;margin-top:12px}
+.list-head .tools .search{flex:1;height:32px}
+.lg{font-family:var(--font-mono);font-size:10px;letter-spacing:.16em;text-transform:uppercase;color:var(--fg-3);padding:12px 18px 6px}
+.li{display:flex;align-items:center;gap:10px;height:40px;padding:0 18px;font-size:14px;border-bottom:1px solid rgba(162,170,188,.06)}
+.li .meta{margin-left:auto;display:flex;gap:6px}
+.li.on{background:rgba(255,184,108,.08);box-shadow:inset 3px 0 0 var(--gold-500)}
+.li .off{color:var(--fg-3)}
+.editor{display:flex;flex-direction:column;min-height:0;position:relative}
+.ed-head{padding:22px 32px 16px;border-bottom:1px solid var(--border-1);display:flex;align-items:flex-end;gap:16px}
+.ed-head h1{font-family:var(--font-display);font-size:40px;font-weight:600;line-height:1}
+.ed-body{flex:1;padding:22px 32px;display:grid;grid-template-columns:1fr 1fr;gap:18px 28px;align-content:start;overflow:hidden}
+.field{display:flex;flex-direction:column;gap:6px}
+.field.wide{grid-column:1/3}
+.field label{font-family:var(--font-mono);font-size:11px;letter-spacing:.14em;text-transform:uppercase;color:var(--fg-3)}
+.field .hint{font-size:12px;color:var(--fg-3)}
+.inp{height:40px;border:1px solid var(--border-2);border-radius:var(--r2);background:var(--bg-2);display:flex;align-items:center;padding:0 12px;font-size:14px;gap:8px}
+.inp .sfx{margin-left:auto;font-family:var(--font-mono);font-size:12px;color:var(--fg-3)}
+.seg{display:inline-flex;border:1px solid var(--border-2);border-radius:var(--r2);overflow:hidden;height:40px}
+.seg span{padding:0 16px;display:flex;align-items:center;font-family:var(--font-mono);font-size:12px;color:var(--fg-2);border-right:1px solid var(--border-2)}
+.seg span:last-child{border-right:0}
+.seg span.on{background:var(--gold-500);color:var(--navy-900);font-weight:700}
+.steps{border:1px solid var(--border-1);border-radius:var(--r3);overflow:hidden}
+.step{display:flex;align-items:center;gap:14px;padding:12px 16px;border-bottom:1px solid var(--border-1);font-size:14px;background:var(--bg-1)}
+.step:last-child{border-bottom:0}
+.step .num{font-family:var(--font-mono);font-size:12px;color:var(--fg-3);width:18px}
+.step .what{font-weight:600}
+.step .det{color:var(--fg-2);font-size:13px}
+.step .r{margin-left:auto;display:flex;gap:6px}
+.actionbar{height:68px;flex:none;border-top:1px solid var(--border-2);background:var(--bg-void);display:flex;align-items:center;gap:10px;padding:0 32px}
+.actionbar .status{font-family:var(--font-mono);font-size:12px;color:var(--gold-300)}
+.actionbar .spacer{flex:1}
+
+/* Settings B — recipes */
+.sb-body{position:absolute;top:56px;left:0;right:0;bottom:0;display:grid;grid-template-columns:260px 1fr 460px}
+.recipes{padding:24px 32px;display:flex;flex-direction:column;gap:0;min-height:0;border-right:1px solid var(--border-1)}
+.recipes h1{font-family:var(--font-display);font-size:40px;font-weight:600;line-height:1}
+.recipes .lede{color:var(--fg-2);font-size:14px;margin-top:8px;max-width:760px;line-height:1.5}
+.rlist{margin-top:18px;border:1px solid var(--border-1);border-radius:var(--r3);overflow:hidden}
+.recipe{display:grid;grid-template-columns:1fr auto;gap:6px 16px;padding:14px 18px;border-bottom:1px solid var(--border-1);background:var(--bg-2)}
+.recipe:last-child{border-bottom:0}
+.recipe.on{background:var(--bg-1);box-shadow:inset 3px 0 0 var(--gold-500)}
+.recipe .sent{font-size:16px;line-height:1.45}
+.recipe .sent b{font-weight:600;color:var(--gold-300)}
+.recipe .sent .then{color:var(--fg-3);font-family:var(--font-mono);font-size:13px;margin:0 6px}
+.recipe .tags{display:flex;gap:6px;justify-content:flex-end;align-items:center}
+.recipe .sub{grid-column:1/3;font-family:var(--font-mono);font-size:12px;color:var(--fg-3)}
+.flowcard{margin-top:16px;border:1px solid var(--border-3);border-radius:var(--r3);background:var(--bg-1);overflow:hidden}
+.fc-row{display:grid;grid-template-columns:110px 1fr;border-bottom:1px solid var(--border-1)}
+.fc-row:last-child{border-bottom:0}
+.fc-row .lab{font-family:var(--font-mono);font-size:12px;letter-spacing:.18em;color:var(--gold-500);padding:16px 18px;border-right:1px solid var(--border-1);background:rgba(255,184,108,.04)}
+.fc-row .con{padding:12px 18px;display:flex;flex-wrap:wrap;gap:8px;align-items:center;font-size:15px}
+.pill{display:inline-flex;align-items:center;gap:8px;height:34px;padding:0 12px;border:1px solid var(--border-2);border-radius:var(--r2);background:var(--bg-2);font-size:14px}
+.pill .x{font-family:var(--font-mono);font-size:11px;color:var(--fg-3)}
+.dostep{width:100%;display:flex;align-items:center;gap:12px;padding:8px 0;border-bottom:1px dashed var(--border-1)}
+.dostep:last-child{border-bottom:0}
+.tryit{display:flex;flex-direction:column;min-height:0;background:var(--bg-void)}
+.tryit .sec{padding:18px 22px}
+.log{font-family:var(--font-mono);font-size:12px;line-height:1.7;color:var(--fg-2)}
+.log .ok{color:var(--success-fg)}.log .dry{color:var(--gold-300)}.log .t{color:var(--fg-3)}
+.annot{position:absolute;font-family:var(--font-mono);font-size:11px;letter-spacing:.04em;color:var(--navy-900);background:var(--gold-300);padding:5px 9px;border-radius:3px;box-shadow:0 6px 18px rgba(0,0,0,.45);z-index:20;max-width:260px;line-height:1.35}
+.annot::before{content:attr(data-n);font-weight:700;margin-right:6px}
+body.hide-notes .annot{display:none}
+</style>
+</head>
+<body>
+<div class="chrome">
+  <h1>NARYA · CONCEPTS</h1>
+  <div class="group" role="tablist"><span class="group-label">Dashboard</span>
+    <button class="tab" data-v="da" aria-selected="true">A · Cockpit</button>
+    <button class="tab" data-v="db">B · Show flow</button>
+    <button class="tab" data-v="dc">C · Chat + inspector</button>
+  </div>
+  <div class="group"><span class="group-label">Settings</span>
+    <button class="tab" data-v="sa">A · Workbench</button>
+    <button class="tab" data-v="sb">B · Recipes</button>
+  </div>
+  <div class="group"><button class="tab" id="notes" aria-pressed="true">notes on</button></div>
+  <p class="blurb" id="blurb"></p>
+</div>
+<div class="viewport"><div class="stage" id="stage">
+
+<!-- ======================= DASHBOARD A ======================= -->
+<section class="view on" id="da" data-blurb="Three columns. Chat is capped, the thank-you queue gets the middle and acts inline, and everything you press live sits in one right-hand column. End Stream lives alone, far right, hold-to-confirm.">
+  <header class="a-top">
+    <div class="brand"><i></i>NARYA</div>
+    <nav class="nav"><a class="on">dashboard</a><a>viewers</a><a>settings</a></nav>
+    <div class="state">
+      <div class="kv"><span class="k"><span class="dot"></span>&nbsp; live</span><span class="big">2:08:47</span></div>
+      <div class="vsep"></div>
+      <div class="kv"><span class="k">scene</span><span class="v">Gameplay</span></div>
+      <div class="kv"><span class="k">category</span><span class="v">Factorio</span></div>
+      <div class="kv"><span class="k">viewers</span><span class="v">47</span></div>
+      <div class="kv"><span class="k">health</span><span class="v" style="color:var(--success-fg)">6012 kbps</span></div>
+      <div class="vsep"></div>
+      <div class="kv"><span class="k">next ad</span><span class="v">in 16m <em>· 3 snoozes</em></span></div>
+      <button class="btn sm ghost">snooze</button><button class="btn sm ghost">run ad…</button>
+      <div class="kv" style="margin-left:auto"><span class="k">local</span><span class="v">3:48 PM</span></div>
+    </div>
+    <div class="endzone"><button class="hold">END STREAM<small>hold 1.5s</small></button></div>
+  </header>
+
+  <div class="a-grid">
+    <!-- chat -->
+    <div class="panel">
+      <div class="panel-head"><span class="title">Chat</span><span class="count">30</span><div class="right"><span class="chip">search /</span><span class="chip">pop out</span></div></div>
+      <div class="scroll">
+        <div class="msg hl"><span class="who c1">ore_n_more</span><span class="txt">do you use LTN or vanilla interrupts? @codeacula</span></div>
+        <div class="msg"><span class="who c7">codeacula</span><span class="txt">welcome in, everyone</span></div>
+        <div class="msg"><span class="who c2">stargazer_42</span><span class="txt">KEKW the roundabout</span></div>
+        <div class="msg first"><span class="who c3">nightjar_io</span><span class="txt">back from lurking, what did I miss</span><span class="tag chip ok">first msg</span></div>
+        <div class="msg"><span class="who c3">quietorbit</span><span class="txt">that blueprint book is gorgeous</span></div>
+        <div class="msg"><span class="who c5">fernwood</span><span class="txt">how long have you been on this save?</span></div>
+        <div class="msg"><span class="who c5">lanternfish</span><span class="txt">chat is cozy tonight</span></div>
+        <div class="msg"><span class="who c4">mossy_dev</span><span class="txt">can you show the rail layout?</span></div>
+        <div class="msg"><span class="who c7">beltweaver</span><span class="txt">reminder: be kind in chat</span></div>
+        <div class="msg"><span class="who c1">copperplate</span><span class="txt">this music slaps, what is it</span></div>
+        <div class="msg"><span class="who c2">halcyon_kid</span><span class="txt">spaghetti base when</span></div>
+        <div class="msg"><span class="who c3">ore_n_more</span><span class="txt">gg on the oil setup</span></div>
+        <div class="msg"><span class="who c2">signal_chain</span><span class="txt">brb grabbing tea</span></div>
+        <div class="msg"><span class="who c5">fernwood</span><span class="txt">hope you are having a good night code</span></div>
+        <div class="msg"><span class="who c3">nightjar_io</span><span class="txt">the space platform is wild</span></div>
+        <div class="msg"><span class="who c1">stargazer_42</span><span class="txt">how many hours in this run?</span></div>
+        <div class="msg"><span class="who c3">quietorbit</span><span class="txt">pls name a train after me</span></div>
+        <div class="msg"><span class="who c7">codeacula</span><span class="txt">okay, rail layout coming up</span></div>
+        <div class="msg" style="opacity:.5"><span class="who c6">spammy_bot_99</span><span class="txt">cheap viewers at example dot com</span><span class="tag chip live">banned · beltweaver</span></div>
+        <div class="msg"><span class="who c1">copperplate</span><span class="txt">the throughput is insane</span></div>
+        <div class="msg"><span class="who c5">lanternfish</span><span class="txt">chain signals all the way down</span></div>
+        <div class="msg"><span class="who c4">mossy_dev</span><span class="txt">thanks for the welcome!</span></div>
+      </div>
+      <div class="composer"><span class="who-sel">as codeacula ▾</span><span class="input">Message chat, or / for commands</span><button class="btn">send</button></div>
+    </div>
+
+    <!-- middle -->
+    <div class="a-mid">
+      <div class="panel">
+        <div class="panel-head"><span class="title">Needs you</span><span class="count">5</span><div class="right"><button class="btn sm ghost">filters</button><button class="btn sm ghost">dismiss all</button></div></div>
+        <div class="scroll">
+          <div class="att raid"><span class="ic">R</span><div class="body"><div class="kind">raid · 34 viewers</div><div class="name">NebulaNest</div><div class="sub">Was playing Satisfactory · follows you since March</div></div><div class="acts"><button class="btn sm gold">shout out</button><button class="btn sm ghost">thank in chat</button><button class="btn sm ghost">✓</button></div><span class="age">4m</span></div>
+          <div class="att sub"><span class="ic">S</span><div class="body"><div class="kind">new sub · tier 1</div><div class="name">fernwood</div><div class="sub">“hope you are having a good night code”</div></div><div class="acts"><button class="btn sm ghost">thank in chat</button><button class="btn sm ghost">✓</button></div><span class="age">9m</span></div>
+          <div class="att q"><span class="ic">?</span><div class="body"><div class="kind">question · mentions you</div><div class="name">ore_n_more</div><div class="sub">“do you use LTN or vanilla interrupts?”</div></div><div class="acts"><button class="btn sm">pin on screen</button><button class="btn sm ghost">✓</button></div><span class="age">1m</span></div>
+          <div class="att first"><span class="ic">1</span><div class="body"><div class="kind">first message ever</div><div class="name">nightjar_io</div><div class="sub">“back from lurking, what did I miss”</div></div><div class="acts"><button class="btn sm ghost">welcome</button><button class="btn sm ghost">✓</button></div><span class="age">2m</span></div>
+          <div class="att mod"><span class="ic">!</span><div class="body"><div class="kind">automod held · 2</div><div class="name">halcyon_kid</div><div class="sub">“link to my discord server …”</div></div><div class="acts"><button class="btn sm success">allow</button><span style="width:28px"></span><button class="btn sm danger">deny</button></div><span class="age">30s</span></div>
+          <div class="att done"><span class="ic" style="border:1px solid var(--border-1)">✓</span><div class="body"><div class="kind" style="color:var(--fg-3)">handled · gift ×3</div><div class="name" style="font-size:18px">copperplate</div></div><span class="age">22m</span></div>
+        </div>
+      </div>
+      <div class="panel">
+        <div class="tabs"><button class="on">viewers<b>17</b></button><button>activity<b>13</b></button><button>shoutouts<b>5</b></button><span style="margin-left:auto" class="eyebrow">tab remembered</span></div>
+        <div class="scroll">
+          <div class="vrow"><span class="c7">codeacula</span><span class="chip gold">broadcaster</span><span class="meta">here 2h</span></div>
+          <div class="vrow"><span class="c7">beltweaver</span><span class="chip ok">mod</span><span class="meta">42 msgs</span></div>
+          <div class="vrow"><span class="c5">lanternfish</span><span class="chip note">vip</span><span class="meta">18 msgs</span></div>
+          <div class="vrow"><span class="c2">signal_chain</span><span class="meta">9 msgs</span></div>
+          <div class="vrow"><span class="c2">stargazer_42</span><span class="chip">sub 7mo</span><span class="meta">14 msgs</span></div>
+          <div class="vrow"><span class="c1">copperplate</span><span class="chip">sub 2mo</span><span class="meta">11 msgs</span></div>
+          <div class="vrow"><span class="c6">drift_wood</span><span class="meta">lurking</span></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- live controls -->
+    <div class="panel ctrl" style="gap:0">
+      <div class="panel-head"><span class="title">Live controls</span></div>
+      <div class="sec"><div class="eyebrow"><span>scene</span><span>studio mode on</span></div>
+        <div class="scenes"><button class="scene">Starting</button><button class="scene on">Gameplay</button><button class="scene">Just chatting</button><button class="scene">BRB</button><button class="scene">Ending</button><button class="scene">Camera only</button></div></div>
+      <div class="sec"><div class="eyebrow"><span>quick actions</span><span>module · Factorio</span></div>
+        <div class="qa"><button>Death +1<small>deaths = 4</small></button><button>Hydrate<small>ready</small></button><button class="off">Rubber duck<small>Dev stream only</small></button><button>Lurk thanks<small>ready</small></button><button>Clip that<small>cd 40s</small></button><button>Hype train<small>ready</small></button></div></div>
+      <div class="sec"><div class="eyebrow"><span>sounds</span><span>▾ 12</span></div>
+        <div class="sounds"><button>quack</button><button>ff4 fanfare</button><button>sad trombone</button><button>airhorn</button><button>bonk</button><button>chime</button><button>drumroll</button><button>more…</button></div></div>
+      <div class="sec"><div class="eyebrow"><span>checklist · factorio</span><span>3/6 · on stream</span></div>
+        <div class="check done"><i>✓</i>Finish oil processing</div>
+        <div class="check done"><i>✓</i>Blue science automated</div>
+        <div class="check"><i></i>Defense train to west outposts</div>
+        <div class="check"><i></i>Rail layout v2</div></div>
+      <div class="sec"><div class="disclosure"><span class="eyebrow" style="margin:0">scenes &amp; holding</span><span class="sum">BRB 5m · next: Fri 7pm · no pin</span><span style="margin-left:auto">▸</span></div></div>
+      <div class="sec"><div class="toggle"><span class="sw"></span>Mute media commands</div></div>
+    </div>
+  </div>
+  <div class="annot" data-n="1" style="left:1560px;top:76px">End Stream alone, far right, hold to confirm. No double-click can end the stream.</div>
+  <div class="annot" data-n="2" style="left:880px;top:76px">Ads get snooze + an armed “run” button, and read “in 16m”, not a clock time.</div>
+  <div class="annot" data-n="3" style="left:1100px;top:250px">Every row acts inline: shout out, thank, pin, allow/deny (pulled apart).</div>
+  <div class="annot" data-n="4" style="left:1440px;top:930px">Quick actions, sounds and the checklist come to the desk. Disarmed actions say why.</div>
+  <div class="annot" data-n="5" style="left:430px;top:1010px">Chat capped at 640px; its text never used more.</div>
+</section>
+
+<!-- ======================= DASHBOARD B ======================= -->
+<section class="view" id="db" data-blurb="The stream is a show with acts. The top strip is the scene switcher and the timeline at once; the panel under it changes with the act, so countdowns only appear when they matter. Click the acts.">
+  <header class="b-top">
+    <div class="brand"><i></i>NARYA</div>
+    <nav class="nav"><a class="on">dashboard</a><a>viewers</a><a>settings</a></nav>
+    <div class="state">
+      <div class="kv"><span class="k">viewers</span><span class="v">47</span></div>
+      <div class="kv"><span class="k">health</span><span class="v" style="color:var(--success-fg)">6012 kbps</span></div>
+      <div class="kv"><span class="k">next ad</span><span class="v">in 16m</span></div>
+      <div class="kv"><span class="k">local</span><span class="v">3:48 PM</span></div>
+    </div>
+  </header>
+  <div class="flow">
+    <button class="phase past" data-p="pre"><span class="pn">act 0 · pre-show</span><span class="pt">Pre-show</span><span class="ps">checks passed 5:52 PM</span><i class="arrow"></i></button>
+    <button class="phase past" data-p="start"><span class="pn">act 1 · starting</span><span class="pt">Starting soon</span><span class="ps">ran 5:00</span><i class="arrow"></i></button>
+    <button class="phase now" data-p="live"><span class="pn"><span class="dot"></span>&nbsp; act 2 · live</span><span class="pt">Gameplay · 2:08:47</span><span class="ps">Factorio · Space Age run</span><i class="arrow"></i></button>
+    <button class="phase" data-p="brb"><span class="pn">break</span><span class="pt">Be right back</span><span class="ps">press to start 5:00</span><i class="arrow"></i></button>
+    <button class="phase" data-p="end"><span class="pn">act 3 · ending</span><span class="pt">Wind down</span><span class="ps">title suffix · raid target</span><i class="arrow"></i></button>
+  </div>
+  <div class="b-grid">
+    <div class="panel">
+      <div class="panel-head"><span class="title">Chat</span><span class="count">30</span><div class="right"><span class="chip">pop out</span></div></div>
+      <div class="scroll">
+        <div class="msg hl"><span class="who c1">ore_n_more</span><span class="txt">do you use LTN or vanilla interrupts? @codeacula</span></div>
+        <div class="msg"><span class="who c7">codeacula</span><span class="txt">welcome in, everyone</span></div>
+        <div class="msg"><span class="who c2">stargazer_42</span><span class="txt">KEKW the roundabout</span></div>
+        <div class="msg first"><span class="who c3">nightjar_io</span><span class="txt">back from lurking, what did I miss</span><span class="tag chip ok">first msg</span></div>
+        <div class="msg"><span class="who c3">quietorbit</span><span class="txt">that blueprint book is gorgeous</span></div>
+        <div class="msg"><span class="who c5">fernwood</span><span class="txt">how long have you been on this save?</span></div>
+        <div class="msg"><span class="who c5">lanternfish</span><span class="txt">chat is cozy tonight</span></div>
+        <div class="msg"><span class="who c4">mossy_dev</span><span class="txt">can you show the rail layout?</span></div>
+        <div class="msg"><span class="who c7">beltweaver</span><span class="txt">reminder: be kind in chat</span></div>
+        <div class="msg"><span class="who c1">copperplate</span><span class="txt">this music slaps, what is it</span></div>
+        <div class="msg"><span class="who c2">halcyon_kid</span><span class="txt">spaghetti base when</span></div>
+        <div class="msg"><span class="who c2">signal_chain</span><span class="txt">brb grabbing tea</span></div>
+        <div class="msg"><span class="who c3">nightjar_io</span><span class="txt">the space platform is wild</span></div>
+        <div class="msg"><span class="who c1">stargazer_42</span><span class="txt">how many hours in this run?</span></div>
+        <div class="msg"><span class="who c3">quietorbit</span><span class="txt">pls name a train after me</span></div>
+        <div class="msg"><span class="who c7">codeacula</span><span class="txt">okay, rail layout coming up</span></div>
+        <div class="msg"><span class="who c1">copperplate</span><span class="txt">the throughput is insane</span></div>
+      </div>
+      <div class="composer"><span class="who-sel">as codeacula ▾</span><span class="input">Message chat, or / for commands</span><button class="btn">send</button></div>
+    </div>
+    <div class="b-right">
+      <!-- phase panels -->
+      <div class="panel b-phasepanel">
+        <div class="panel-head"><span class="title" id="ph-title">Live · what this act needs</span><div class="right"><span class="eyebrow">changes with the act</span></div></div>
+        <div class="inner ppanel on" data-pp="live">
+          <div><div class="eyebrow" style="margin-bottom:10px">quick actions</div>
+            <div class="qa"><button>Death +1<small>deaths = 4</small></button><button>Hydrate<small>ready</small></button><button>Clip that<small>cd 40s</small></button></div>
+            <div class="eyebrow" style="margin:14px 0 8px">sounds</div>
+            <div class="sounds"><button>quack</button><button>ff4 fanfare</button><button>airhorn</button><button>bonk</button></div></div>
+          <div><div class="eyebrow" style="margin-bottom:8px">checklist · factorio · 3/6</div>
+            <div class="check done"><i>✓</i>Blue science automated</div><div class="check"><i></i>Defense train to west outposts</div><div class="check"><i></i>Rail layout v2</div>
+            <div class="toggle" style="margin-top:10px"><span class="sw on"></span>On stream</div></div>
+          <div><div class="eyebrow" style="margin-bottom:8px">pinned on screen</div>
+            <div style="font-size:14px;color:var(--fg-2);line-height:1.5">“do you use LTN or vanilla interrupts?” — ore_n_more</div>
+            <div style="display:flex;gap:6px;margin-top:10px"><button class="btn sm">change</button><button class="btn sm ghost">clear</button></div>
+            <div class="toggle" style="margin-top:14px"><span class="sw"></span>Mute media commands</div></div>
+        </div>
+        <div class="inner ppanel" data-pp="pre">
+          <div><div class="eyebrow" style="margin-bottom:8px">before you go live</div>
+            <div class="pre-check"><span class="st ok">✓</span>OBS connected<em>studio mode</em></div>
+            <div class="pre-check"><span class="st ok">✓</span>Title &amp; category<em>Factorio</em></div>
+            <div class="pre-check"><span class="st warn">!</span>Checklist for Factorio not on stream<em>turn on?</em></div>
+            <div class="pre-check"><span class="st ok">✓</span>Discord announcement ready<em>#going-live</em></div></div>
+          <div><div class="eyebrow" style="margin-bottom:8px">tonight</div><div class="field"><span class="inp">Factorio · rail layout v2 + defense trains</span></div><div class="field" style="margin-top:8px"><span class="inp">Starting countdown<span class="sfx">5 min</span></span></div></div>
+          <div style="display:flex;flex-direction:column;justify-content:center;gap:10px"><button class="btn gold" style="height:52px;font-size:14px">GO LIVE · starting scene</button><span class="eyebrow" style="text-align:center">starts OBS · posts to Discord</span></div>
+        </div>
+        <div class="inner ppanel" data-pp="start">
+          <div><div class="eyebrow">starting countdown</div><div class="bignum" style="margin-top:8px">03:12</div><div style="display:flex;gap:6px;margin-top:12px"><button class="btn sm">−1m</button><button class="btn sm">+1m</button><button class="btn sm">+5m</button></div></div>
+          <div><div class="eyebrow" style="margin-bottom:8px">scene text</div><div style="font-family:var(--font-display);font-size:26px;font-style:italic">Starting soon</div><div style="color:var(--fg-2);font-size:13px;margin-top:4px">Grab a drink — trains incoming.</div></div>
+          <div style="display:flex;flex-direction:column;justify-content:center;gap:10px"><button class="btn gold" style="height:52px">Skip to Gameplay</button></div>
+        </div>
+        <div class="inner ppanel" data-pp="brb">
+          <div><div class="eyebrow">break</div><div class="bignum" style="margin-top:8px">05:00</div><div style="display:flex;gap:6px;margin-top:12px"><button class="btn sm">3m</button><button class="btn sm">5m</button><button class="btn sm">10m</button></div></div>
+          <div><div class="eyebrow" style="margin-bottom:8px">while away</div><div class="toggle"><span class="sw on"></span>Auto-mute media commands</div><div class="toggle" style="margin-top:8px"><span class="sw on"></span>Run ad break now (3m)</div></div>
+          <div style="display:flex;flex-direction:column;justify-content:center;gap:10px"><button class="btn gold" style="height:52px">Start break</button></div>
+        </div>
+        <div class="inner ppanel" data-pp="end">
+          <div><div class="eyebrow" style="margin-bottom:8px">wind-down</div><div class="toggle"><span class="sw on"></span>Title suffix “· wrapping up”</div><div class="field" style="margin-top:10px"><span class="inp">Next stream: Friday at 7pm — more trains</span></div></div>
+          <div><div class="eyebrow" style="margin-bottom:8px">raid someone</div><div class="vrow" style="padding:6px 0">NebulaNest<span class="meta">live · 22 viewers</span></div><div class="vrow" style="padding:6px 0">quietorbit<span class="meta">live · 6 viewers</span></div></div>
+          <div style="display:flex;flex-direction:column;justify-content:center;gap:10px"><button class="hold" style="height:52px">END STREAM<small>hold 1.5s · ending scene first</small></button></div>
+        </div>
+      </div>
+      <div class="panel">
+        <div class="panel-head"><span class="title">Needs you</span><span class="count">5</span></div>
+        <div class="scroll">
+          <div class="att raid"><span class="ic">R</span><div class="body"><div class="kind">raid · 34</div><div class="name">NebulaNest</div></div><div class="acts"><button class="btn sm gold">shout out</button></div></div>
+          <div class="att sub"><span class="ic">S</span><div class="body"><div class="kind">new sub</div><div class="name">fernwood</div></div><div class="acts"><button class="btn sm ghost">thank</button></div></div>
+          <div class="att q"><span class="ic">?</span><div class="body"><div class="kind">question</div><div class="name">ore_n_more</div></div><div class="acts"><button class="btn sm">pin</button></div></div>
+          <div class="att mod"><span class="ic">!</span><div class="body"><div class="kind">automod · 2</div><div class="name">halcyon_kid</div></div><div class="acts"><button class="btn sm success">allow</button><span style="width:20px"></span><button class="btn sm danger">deny</button></div></div>
+        </div>
+      </div>
+      <div class="panel">
+        <div class="tabs"><button class="on">viewers<b>17</b></button><button>activity<b>13</b></button><button>shoutouts<b>5</b></button></div>
+        <div class="scroll">
+          <div class="vrow"><span class="c7">beltweaver</span><span class="chip ok">mod</span><span class="meta">42 msgs</span></div>
+          <div class="vrow"><span class="c5">lanternfish</span><span class="chip note">vip</span><span class="meta">18 msgs</span></div>
+          <div class="vrow"><span class="c2">stargazer_42</span><span class="chip">sub 7mo</span><span class="meta">14 msgs</span></div>
+          <div class="vrow"><span class="c1">copperplate</span><span class="chip">sub 2mo</span><span class="meta">11 msgs</span></div>
+          <div class="vrow"><span class="c2">signal_chain</span><span class="meta">9 msgs</span></div>
+          <div class="vrow"><span class="c6">drift_wood</span><span class="meta">lurking</span></div>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="annot" data-n="1" style="left:1500px;top:12px">The act strip IS the scene switcher. BRB and Ending get their own controls only when you're in them.</div>
+  <div class="annot" data-n="2" style="left:1480px;top:380px">Pre-show turns into a go-live checklist; Ending puts End Stream next to the raid list.</div>
+</section>
+
+<!-- ======================= DASHBOARD C ======================= -->
+<section class="view" id="dc" data-blurb="Chat in the middle, a slim queue on the left, and an inspector on the right that shows whatever you selected. Everything else is a keystroke: a command bar that knows /so, /check, /scene, /ad.">
+  <header class="c-top">
+    <div class="brand"><i></i>NARYA</div>
+    <nav class="nav"><a class="on">dashboard</a><a>viewers</a><a>settings</a></nav>
+    <div class="state">
+      <span class="chip live"><span class="dot"></span> LIVE 2:08:47</span>
+      <span class="chip gold">Gameplay</span>
+      <span class="chip">Factorio</span>
+      <span class="chip">47 viewers</span>
+      <span class="chip ok">6012 kbps</span>
+      <span class="chip">ad in 16m</span>
+      <span style="margin-left:auto" class="kv"><span class="v">3:48 PM</span></span>
+    </div>
+    <div class="endzone"><button class="hold" style="height:36px">END STREAM<small>hold 1.5s</small></button></div>
+  </header>
+  <div class="c-grid">
+    <div class="c-col">
+      <div class="panel-head"><span class="title">Queue</span><span class="count">5</span><div class="right"><span class="kbd">J</span><span class="kbd">K</span></div></div>
+      <div class="qitem sel"><span class="k" style="color:var(--note-fg)">raid</span><div><div class="n">NebulaNest</div><div class="s">34 viewers</div></div><span class="age">4m</span></div>
+      <div class="qitem"><span class="k" style="color:var(--gold-300)">sub</span><div><div class="n">fernwood</div><div class="s">tier 1</div></div><span class="age">9m</span></div>
+      <div class="qitem"><span class="k" style="color:var(--info-fg)">question</span><div><div class="n">ore_n_more</div><div class="s">LTN or vanilla?</div></div><span class="age">1m</span></div>
+      <div class="qitem"><span class="k" style="color:var(--success-fg)">first</span><div><div class="n">nightjar_io</div><div class="s">first message</div></div><span class="age">2m</span></div>
+      <div class="qitem"><span class="k" style="color:var(--danger-fg)">automod</span><div><div class="n">halcyon_kid</div><div class="s">2 held</div></div><span class="age">30s</span></div>
+      <div style="margin-top:auto;padding:14px 16px;border-top:1px solid var(--border-1)">
+        <div class="eyebrow" style="margin-bottom:8px">checklist · 3/6</div>
+        <div class="check"><i></i>Defense train to west outposts</div><div class="check"><i></i>Rail layout v2</div>
+      </div>
+    </div>
+    <div class="c-col">
+      <div class="panel-head"><span class="title">Chat</span><span class="count">30</span><div class="right"><span class="chip">pop out</span></div></div>
+      <div class="scroll" style="font-size:16px">
+        <div class="msg hl"><span class="who c1">ore_n_more</span><span class="txt">do you use LTN or vanilla interrupts? @codeacula</span></div>
+        <div class="msg"><span class="who c7">codeacula</span><span class="txt">welcome in, everyone</span></div>
+        <div class="msg"><span class="who c2">stargazer_42</span><span class="txt">KEKW the roundabout</span></div>
+        <div class="msg first"><span class="who c3">nightjar_io</span><span class="txt">back from lurking, what did I miss</span><span class="tag chip ok">first msg</span></div>
+        <div class="msg"><span class="who c3">quietorbit</span><span class="txt">that blueprint book is gorgeous</span></div>
+        <div class="msg"><span class="who c5">fernwood</span><span class="txt">how long have you been on this save?</span></div>
+        <div class="msg"><span class="who c5">lanternfish</span><span class="txt">chat is cozy tonight</span></div>
+        <div class="msg"><span class="who c4">mossy_dev</span><span class="txt">can you show the rail layout?</span></div>
+        <div class="msg"><span class="who c7">beltweaver</span><span class="txt">reminder: be kind in chat</span></div>
+        <div class="msg"><span class="who c1">copperplate</span><span class="txt">this music slaps, what is it</span></div>
+        <div class="msg"><span class="who c2">halcyon_kid</span><span class="txt">spaghetti base when</span></div>
+        <div class="msg"><span class="who c2">signal_chain</span><span class="txt">brb grabbing tea</span></div>
+        <div class="msg"><span class="who c3">nightjar_io</span><span class="txt">the space platform is wild</span></div>
+        <div class="msg"><span class="who c1">stargazer_42</span><span class="txt">how many hours in this run?</span></div>
+        <div class="msg"><span class="who c3">quietorbit</span><span class="txt">pls name a train after me</span></div>
+        <div class="msg"><span class="who c7">codeacula</span><span class="txt">okay, rail layout coming up</span></div>
+        <div class="msg"><span class="who c1">copperplate</span><span class="txt">the throughput is insane</span></div>
+        <div class="msg"><span class="who c5">lanternfish</span><span class="txt">chain signals all the way down</span></div>
+        <div class="msg"><span class="who c4">mossy_dev</span><span class="txt">thanks for the welcome!</span></div>
+      </div>
+    </div>
+    <div class="c-col" style="background:var(--bg-1)">
+      <div class="panel-head"><span class="title">Inspector</span><div class="right"><span class="eyebrow">selected · raid</span></div></div>
+      <div class="insp">
+        <div><div class="eyebrow" style="color:var(--note-fg)">raided you · 34 viewers · 4m ago</div><h2 style="margin-top:6px">NebulaNest</h2></div>
+        <div class="facts">
+          <div><div class="k">was playing</div><div class="v">Satisfactory</div></div>
+          <div><div class="k">follows you</div><div class="v">since March</div></div>
+          <div><div class="k">last raid</div><div class="v">Oct 14 · 21 viewers</div></div>
+          <div><div class="k">shout-out</div><div class="v" style="color:var(--success-fg)">ready</div></div>
+        </div>
+        <div style="display:flex;gap:8px"><button class="btn gold" style="flex:1;height:44px">Shout out <span class="kbd" style="color:var(--navy-900);border-color:var(--navy-700)">S</span></button><button class="btn" style="height:44px">Thank in chat <span class="kbd">T</span></button></div>
+        <div style="display:flex;gap:8px"><button class="btn ghost sm">open on Twitch</button><button class="btn ghost sm">mark handled <span class="kbd">E</span></button></div>
+        <div style="border-top:1px solid var(--border-1);padding-top:16px"><div class="eyebrow" style="margin-bottom:10px">their messages this stream</div>
+          <div class="msg" style="padding:6px 0"><span class="who c4">NebulaNest</span><span class="txt">raid from the factory floor!</span></div>
+          <div class="msg" style="padding:6px 0"><span class="who c4">NebulaNest</span><span class="txt">those rails are clean</span></div></div>
+      </div>
+    </div>
+  </div>
+  <div class="palette">
+    <div class="prow sel"><span class="cmd">/so NebulaNest</span><span class="d">Shout out the raider</span><span class="r kbd">↵</span></div>
+    <div class="prow"><span class="cmd">/scene brb 5m</span><span class="d">BRB with a 5 minute countdown</span></div>
+    <div class="prow"><span class="cmd">/check rail</span><span class="d">Tick “Rail layout v2” on the checklist</span></div>
+    <div class="prow"><span class="cmd">/clear</span><span class="d">Hide on-screen chat (keeps it here)</span></div>
+    <div class="prow"><span class="cmd">/sound quack</span><span class="d">Play a sound</span><span class="r chip">media unmuted</span></div>
+  </div>
+  <div class="cmdbar"><span class="who-sel" style="font-family:var(--font-mono);font-size:12px;color:var(--fg-2)">as codeacula ▾</span><div class="cmdfield"><span style="color:var(--gold-500)">/s</span><span class="caret"></span><span style="margin-left:auto;color:var(--fg-3);font-size:12px">chat, or / for commands</span></div><span class="kbd">Ctrl K</span></div>
+  <div class="annot" data-n="1" style="left:1440px;top:600px">Select anything (raid, viewer, chat line) and its actions appear here. One place to act.</div>
+  <div class="annot" data-n="2" style="left:1180px;top:900px">Every button has a command and a key. Fast at the desk, nothing for the mouse to miss.</div>
+</section>
+
+<!-- ======================= SETTINGS A ======================= -->
+<section class="view" id="sa" data-blurb="Three panes that use the whole screen: grouped rail with search, a full-height one-line list, and an editor whose Save bar never leaves the bottom. Delete sits apart, on the left.">
+  <header class="s-top"><div class="brand"><i></i>NARYA</div><nav class="nav"><a>dashboard</a><a>viewers</a><a class="on">settings</a></nav><div class="mini"><span class="chip live"><span class="dot"></span> LIVE 2:08:47</span><span>Gameplay</span><span>47 viewers</span></div></header>
+  <div class="s-body">
+    <aside class="rail">
+      <div class="search">Search settings<span class="kbd">/</span></div>
+      <div class="rg"><div class="eyebrow">stream</div><div class="ri">Go live</div><div class="ri">Scenes</div><div class="ri">Wind-down</div><div class="ri">Checklists</div><div class="ri">Categories</div></div>
+      <div class="rg"><div class="eyebrow">automation</div><div class="ri on">Triggers<span class="n">16</span></div><div class="ri">Actions<span class="n">10</span></div><div class="ri">Modules<span class="n">2</span></div><div class="ri">Counters<span class="n">4</span></div><div class="ri">Quotes<span class="n">6</span></div></div>
+      <div class="rg"><div class="eyebrow">media &amp; voice</div><div class="ri">Media<span class="n">17</span></div><div class="ri">Speech</div><div class="ri">AI</div></div>
+      <div class="rg"><div class="eyebrow">channel</div><div class="ri">Connections<span class="warn"></span></div><div class="ri">Viewer rewards<span class="n">10</span></div><div class="ri">Apps</div></div>
+      <div style="margin-top:auto;font-size:12px;color:var(--fg-3);line-height:1.5;padding:0 8px">Connections: Twitch needs one re-authorize for <span class="mono">/clear</span> on Twitch.</div>
+    </aside>
+    <div class="list">
+      <div class="list-head"><h2>Triggers</h2><div class="tools"><div class="search">Filter 16 triggers</div><button class="btn sm gold">+ new</button></div></div>
+      <div class="lg">channel point reward · 4</div>
+      <div class="li">Hydrate reward<span class="meta"><span class="chip">global</span></span></div>
+      <div class="li">Quack reward<span class="meta"><span class="chip">global</span></span></div>
+      <div class="li">Rubber duck<span class="meta"><span class="chip note">dev stream</span></span></div>
+      <div class="li"><span class="off">Song request</span><span class="meta"><span class="chip">paused</span></span></div>
+      <div class="lg">twitch event · 5</div>
+      <div class="li">Sub alert<span class="meta"><span class="chip">global</span></span></div>
+      <div class="li on">Raid alert<span class="meta"><span class="chip gold">editing</span></span></div>
+      <div class="li">Follow alert<span class="meta"><span class="chip">global</span></span></div>
+      <div class="li">Gift sub alert<span class="meta"><span class="chip">global</span></span></div>
+      <div class="li">Cheer alert<span class="meta"><span class="chip">global</span></span></div>
+      <div class="lg">slash command · 4</div>
+      <div class="li">/clear<span class="meta"><span class="chip">dashboard</span></span></div>
+      <div class="li">/deaths<span class="meta"><span class="chip">dashboard</span></span></div>
+      <div class="li">/so<span class="meta"><span class="chip">dashboard</span></span></div>
+      <div class="li">/hydrate<span class="meta"><span class="chip">dashboard</span></span></div>
+      <div class="lg">chat command · 3</div>
+      <div class="li">!quack<span class="meta"><span class="chip">cd 30s</span></span></div>
+      <div class="li">!lurk<span class="meta"><span class="chip">cd 10s</span></span></div>
+      <div class="li">!quote<span class="meta"><span class="chip">cd 15s</span></span></div>
+    </div>
+    <div class="editor">
+      <div class="ed-head"><div><div class="eyebrow">trigger · twitch event</div><h1 style="margin-top:6px">Raid alert</h1></div><span class="chip ok" style="margin-bottom:6px">armed · fired 1× this stream</span></div>
+      <div class="ed-body">
+        <div class="field"><label>Fires on</label><div class="inp">Twitch event · Raid<span class="sfx">▾</span></div></div>
+        <div class="field"><label>Only when</label><div class="inp">viewers ≥ 5<span class="sfx">+ condition</span></div></div>
+        <div class="field wide"><label>Runs action</label>
+          <div class="steps">
+            <div class="step" style="background:var(--bg-3)"><span class="what">Raid alert</span><span class="det">3 steps · used by 1 trigger</span><span class="r"><button class="btn sm ghost">open action →</button></span></div>
+            <div class="step"><span class="num">1</span><span class="what">Show text</span><span class="det">“{actor} raided with {viewers}!”</span><span class="r"><span class="chip ok">runs in test</span></span></div>
+            <div class="step"><span class="num">2</span><span class="what">Play media</span><span class="det">ff4-fanfaire · stop after 8s</span><span class="r"><span class="chip ok">runs in test</span></span></div>
+            <div class="step"><span class="num">3</span><span class="what">Shout out</span><span class="det">/shoutout {actor}</span><span class="r"><span class="chip gold">dry run in test</span></span></div>
+          </div></div>
+        <div class="field"><label>Scope</label><div class="seg"><span class="on">Always</span><span>Only in module…</span></div></div>
+        <div class="field"><label>Cooldowns</label><div style="display:flex;gap:8px"><div class="inp" style="flex:1">global<span class="sfx">30s</span></div><div class="inp" style="flex:1">per viewer<span class="sfx">1m</span></div></div></div>
+        <div class="field wide"><label>Test values</label><div style="display:flex;gap:8px"><div class="inp" style="flex:1"><span class="mono" style="color:var(--fg-3)">actor</span> test_raider</div><div class="inp" style="flex:1"><span class="mono" style="color:var(--fg-3)">viewers</span> 34</div><div class="inp" style="flex:1"><span class="mono" style="color:var(--fg-3)">game</span> Satisfactory</div></div><span class="hint">Fake values used by Test. Twitch, OBS and chat steps are simulated.</span></div>
+      </div>
+      <div class="actionbar"><button class="btn ghost" style="color:var(--danger-fg);border-color:var(--danger-border)">Delete trigger</button><span class="spacer"></span><span class="status">● 1 unsaved change</span><button class="btn">Test (dry run)</button><button class="btn ghost">Discard</button><button class="btn gold">Save trigger</button></div>
+    </div>
+  </div>
+  <div class="annot" data-n="1" style="left:24px;top:850px">Rail regrouped by job: Stream · Automation · Media &amp; voice · Channel. Counts at a glance; a dot when something needs you.</div>
+  <div class="annot" data-n="2" style="left:420px;top:990px">One-line rows: all 16 triggers fit without a scroll (today: 5 of 16).</div>
+  <div class="annot" data-n="3" style="left:1300px;top:720px">The action's steps show inline, with which ones run for real in a test.</div>
+  <div class="annot" data-n="4" style="left:1250px;top:960px">Save is always visible. Delete is on the far side.</div>
+</section>
+
+<!-- ======================= SETTINGS B ======================= -->
+<section class="view" id="sb" data-blurb="Triggers and Actions merge into Automations, written as sentences: When this happens → do these steps. The editor reads top-down, and a Try-it panel shows the dry-run result before you save.">
+  <header class="s-top"><div class="brand"><i></i>NARYA</div><nav class="nav"><a>dashboard</a><a>viewers</a><a class="on">settings</a></nav><div class="mini"><span class="chip">offline</span><span>last stream 2d ago</span></div></header>
+  <div class="sb-body">
+    <aside class="rail">
+      <div class="search">Search settings<span class="kbd">/</span></div>
+      <div class="rg"><div class="eyebrow">stream</div><div class="ri">Go live</div><div class="ri">Scenes</div><div class="ri">Wind-down</div><div class="ri">Checklists</div><div class="ri">Categories</div></div>
+      <div class="rg"><div class="eyebrow">automation</div><div class="ri on">Automations<span class="n">16</span></div><div class="ri">Modules<span class="n">2</span></div><div class="ri">Counters<span class="n">4</span></div><div class="ri">Quotes<span class="n">6</span></div></div>
+      <div class="rg"><div class="eyebrow">media &amp; voice</div><div class="ri">Media<span class="n">17</span></div><div class="ri">Speech</div><div class="ri">AI</div></div>
+      <div class="rg"><div class="eyebrow">channel</div><div class="ri">Connections</div><div class="ri">Viewer rewards<span class="n">10</span></div><div class="ri">Apps</div></div>
+    </aside>
+    <div class="recipes">
+      <div style="display:flex;align-items:flex-end;gap:16px"><div><div class="eyebrow">automation</div><h1 style="margin-top:6px">Automations</h1></div><div style="margin-left:auto;display:flex;gap:8px"><div class="search" style="width:280px">Filter by event, step or file</div><button class="btn gold">+ new automation</button></div></div>
+      <p class="lede">Each row is one sentence. A shared step list (today's “Action”) can still be reused by several automations; it shows as a link, not a separate page you have to go find.</p>
+      <div class="rlist">
+        <div class="recipe on"><div class="sent">When <b>someone raids</b> with at least 5 viewers <span class="then">→</span> show text, play <b>ff4-fanfaire</b> (8s), shout them out</div><div class="tags"><span class="chip ok">on</span><span class="chip">fired 1× last stream</span></div></div>
+        <div class="recipe"><div class="sent">When <b>someone subscribes</b> <span class="then">→</span> show text, play <b>ff4-fanfaire</b> (8s), speak the message</div><div class="tags"><span class="chip ok">on</span></div></div>
+        <div class="recipe"><div class="sent">When <b>Hydrate</b> is redeemed <span class="then">→</span> play <b>water-drop</b>, add 1 to <b>hydrate</b></div><div class="tags"><span class="chip ok">on</span><span class="chip">cd 30s</span></div></div>
+        <div class="recipe"><div class="sent">When chat types <b>!quack</b> <span class="then">→</span> play a random <b>quack</b> sound</div><div class="tags"><span class="chip ok">on</span><span class="chip">cd 30s</span></div></div>
+        <div class="recipe"><div class="sent">When I type <b>/clear</b> <span class="then">→</span> hide on-screen chat</div><div class="tags"><span class="chip">dashboard only</span></div></div>
+        <div class="recipe"><div class="sent">When <b>Rubber duck</b> is redeemed <span class="then">→</span> play <b>duck-squeak</b>, show text</div><div class="tags"><span class="chip note">Dev stream only</span></div></div>
+        <div class="recipe"><div class="sent">When I press <b>Death +1</b> <span class="then">→</span> add 1 to <b>deaths</b>, reply “deaths = {deaths}”</div><div class="tags"><span class="chip">quick action</span></div></div>
+      </div>
+      <div class="flowcard">
+        <div class="fc-row"><div class="lab">WHEN</div><div class="con"><span class="pill">Twitch event <span class="x">raid</span></span></div></div>
+        <div class="fc-row"><div class="lab">ONLY IF</div><div class="con"><span class="pill">viewers ≥ 5</span><span class="pill">not on cooldown <span class="x">30s</span></span><span class="pill" style="border-style:dashed;color:var(--fg-3)">+ condition</span></div></div>
+        <div class="fc-row"><div class="lab">DO</div><div class="con" style="flex-direction:column;align-items:stretch;gap:0">
+          <div class="dostep"><span class="num mono" style="color:var(--fg-3)">1</span><b>Show text</b><span style="color:var(--fg-2)">“{actor} raided with {viewers}!” · 6s</span><span style="margin-left:auto" class="chip ok">live in test</span></div>
+          <div class="dostep"><span class="num mono" style="color:var(--fg-3)">2</span><b>Play media</b><span style="color:var(--fg-2)">ff4-fanfaire · stop after 8s</span><span style="margin-left:auto" class="chip ok">live in test</span></div>
+          <div class="dostep"><span class="num mono" style="color:var(--fg-3)">3</span><b>Shout out</b><span style="color:var(--fg-2)">{actor}</span><span style="margin-left:auto" class="chip gold">dry run in test</span></div>
+          <div class="dostep" style="color:var(--fg-3)">+ add step</div>
+        </div></div>
+      </div>
+    </div>
+    <aside class="tryit">
+      <div class="sec"><div class="eyebrow" style="margin-bottom:12px">try it</div>
+        <div class="field"><label>actor</label><div class="inp">test_raider</div></div>
+        <div class="field" style="margin-top:10px"><label>viewers</label><div class="inp">34</div></div>
+        <button class="btn gold" style="width:100%;margin-top:14px;height:44px">Run test</button>
+        <div class="hint" style="font-size:12px;color:var(--fg-3);margin-top:8px">Overlays, media and speech run for real. Twitch, OBS and chat are simulated.</div></div>
+      <div class="sec" style="flex:1"><div class="eyebrow" style="margin-bottom:10px">last test · 3:41 PM</div>
+        <div class="log"><span class="t">0.00</span> <span class="ok">✓ show text</span> “test_raider raided with 34!”<br><span class="t">0.02</span> <span class="ok">✓ play media</span> ff4-fanfaire, stopped at 8.0s<br><span class="t">0.02</span> <span class="dry">◌ DRY RUN</span> would shout out test_raider<br><span class="t">8.01</span> done · no cooldown used</div></div>
+      <div class="sec" style="display:flex;gap:8px;align-items:center;border-top:1px solid var(--border-2)"><button class="btn ghost" style="color:var(--danger-fg);border-color:var(--danger-border)">Delete</button><span style="flex:1"></span><button class="btn ghost">Discard</button><button class="btn gold">Save</button></div>
+    </aside>
+  </div>
+  <div class="annot" data-n="1" style="left:330px;top:965px">You read what it does without opening it.</div>
+  <div class="annot" data-n="2" style="left:760px;top:965px">The editor is the sentence, top-down: when / only if / do.</div>
+  <div class="annot" data-n="3" style="left:1500px;top:470px">The test result sits next to the editor, so you never leave to check it.</div>
+</section>
+
+</div></div>
+<script>
+(function(){
+  const stage=document.getElementById('stage'), blurb=document.getElementById('blurb');
+  function fit(){const vp=stage.parentElement;const s=Math.min(vp.clientWidth/1920,vp.clientHeight/1080)*0.98;stage.style.transform=`translate(-50%,-50%) scale(${s})`;}
+  window.addEventListener('resize',fit);fit();
+  const tabs=[...document.querySelectorAll('.tab[data-v]')];
+  function show(id){tabs.forEach(t=>t.setAttribute('aria-selected',t.dataset.v===id));document.querySelectorAll('.view').forEach(v=>v.classList.toggle('on',v.id===id));blurb.textContent=document.getElementById(id).dataset.blurb;try{localStorage.setItem('narya-concept',id)}catch(e){}}
+  tabs.forEach(t=>t.addEventListener('click',()=>show(t.dataset.v)));
+  const q=new URLSearchParams(location.search);show(q.get('v')||(()=>{try{return localStorage.getItem('narya-concept')}catch(e){return null}})()||'da');
+  if(q.get('notes')==='0')document.body.classList.add('hide-notes');
+  const nb=document.getElementById('notes');
+  function syncNotes(){const off=document.body.classList.contains('hide-notes');nb.textContent=off?'notes off':'notes on';nb.setAttribute('aria-pressed',!off);}
+  nb.addEventListener('click',()=>{document.body.classList.toggle('hide-notes');syncNotes();});syncNotes();
+  const titles={pre:'Pre-show · get ready',start:'Starting · countdown',live:'Live · what this act needs',brb:'Break',end:'Ending · land the stream'};
+  document.querySelectorAll('#db .phase').forEach(p=>p.addEventListener('click',()=>{
+    document.querySelectorAll('#db .phase').forEach(x=>x.classList.remove('now'));p.classList.add('now');
+    document.querySelectorAll('#db .ppanel').forEach(x=>x.classList.toggle('on',x.dataset.pp===p.dataset.p));
+    document.getElementById('ph-title').textContent=titles[p.dataset.p];
+  }));
+})();
+</script>
+</body>
+</html>
