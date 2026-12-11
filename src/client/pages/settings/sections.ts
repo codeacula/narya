@@ -104,6 +104,7 @@ export const SETTINGS_SECTIONS: ReadonlyArray<SettingsSection> = [
     title: 'Category modules',
     blurb: 'A module owns Twitch categories and channel-point reward groups. Switching game deactivates one module and activates another, turning its reward groups on and the outgoing module’s off.',
     keywords: ['category', 'game', 'reward groups'],
+    workbench: true,
   },
   {
     id: 'counters',

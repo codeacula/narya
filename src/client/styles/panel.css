@@ -4468,6 +4468,13 @@ button.settings-item-row.is-selected .settings-item-main b { color: var(--fg-acc
   gap: 12px;
   flex-wrap: wrap;
 }
+/* The same block in the workbench's list head: the text on one row, Reconcile under
+   it, and either failure line full width below. */
+.module-live--compact { gap: 8px; }
+.module-live--compact .module-live-text { flex: 1 1 100%; min-width: 0; }
+.module-live--compact .set-label { font-size: 13px; }
+.module-live--compact .set-sub { font-size: 12px; line-height: 1.45; }
+.module-live--compact .command-settings-status { flex: 1 1 100%; }
 .module-status {
   display: inline-flex;
   align-items: center;
