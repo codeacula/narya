@@ -1,5 +1,6 @@
-import type { DashboardStatus } from '../../shared/api';
+import type { CategoryModulesResponse, DashboardStatus, ObsStatus } from '../../shared/api';
 import { chatConnectionWord, connectionWord, OBS_OFFLINE } from '../connectionWords';
+import { sceneLabel } from '../scenes';
 
 /**
  * What the stat bar's gauges say, kept apart from `StatBar` so the wording rule is
@@ -75,23 +76,25 @@ export function adGaugeSub({
   adScheduleError,
   adBreakDurationSeconds,
   snoozeCount,
+  compact = false,
 }: {
   mode: AdCountdownMode | null;
   adScheduleStatus: DashboardStatus['adScheduleStatus'];
   adScheduleError: string | null;
   adBreakDurationSeconds: number | null;
   snoozeCount: number | null;
+  /** Under a "Next ad" label, which already says an ad is scheduled (the status bar). */
+  compact?: boolean;
 }): { text: string; title?: string } {
   if (mode === 'active') return { text: 'ads running' };
   if (mode === 'preroll') return { text: 'pre-roll off' };
   if (mode === 'next') {
-    return {
-      text: [
-        'next ad scheduled',
-        adBreakDurationSeconds !== null ? `${formatShortDuration(adBreakDurationSeconds)} break` : null,
-        snoozeCount !== null ? `${snoozeCount} snooze${snoozeCount === 1 ? '' : 's'}` : null,
-      ].filter(Boolean).join(' · '),
-    };
+    const text = [
+      compact ? null : 'next ad scheduled',
+      adBreakDurationSeconds !== null ? `${formatShortDuration(adBreakDurationSeconds)} break` : null,
+      snoozeCount !== null ? `${snoozeCount} snooze${snoozeCount === 1 ? '' : 's'}` : null,
+    ].filter(Boolean).join(' · ');
+    return { text: text || 'scheduled' };
   }
   switch (adScheduleStatus) {
     case 'available':
@@ -180,4 +183,71 @@ export function liveDataRows(
     { label: 'OBS', value: connectionWord(status.obsConnected) },
   ];
   return known ? rows : rows.map(row => ({ ...row, value: UNKNOWN_VALUE }));
+}
+
+/**
+ * The status bar's Scene reading: the OBS program scene, labelled the way the scene
+ * buttons label it (prefix and order number stripped). `sub` is set only when the
+ * scene is unknown, and says why.
+ */
+export function sceneReading(
+  obs: Pick<ObsStatus, 'connected' | 'currentProgramScene' | 'scenePrefix'>,
+): { value: string; sub: string | null } {
+  if (!obs.connected) return { value: UNKNOWN_VALUE, sub: OBS_OFFLINE };
+  if (!obs.currentProgramScene) return { value: UNKNOWN_VALUE, sub: 'no scene reported' };
+  return { value: sceneLabel(obs.currentProgramScene, obs.scenePrefix), sub: null };
+}
+
+/**
+ * The status bar's Category reading: the live Twitch category the category-module
+ * coordinator last established. A failed lookup is not "no category" and says so.
+ */
+export function categoryReading(
+  modules: Pick<CategoryModulesResponse, 'activeGameName' | 'lookupError'> | null,
+  status: 'loading' | 'loaded' | 'failed',
+): { value: string; sub: string | null; title?: string } {
+  if (status === 'failed' && modules === null) return { value: UNKNOWN_VALUE, sub: 'unavailable' };
+  if (modules === null) return { value: UNKNOWN_VALUE, sub: null };
+  if (modules.lookupError) return { value: modules.activeGameName ?? UNKNOWN_VALUE, sub: 'lookup failed', title: modules.lookupError };
+  if (!modules.activeGameName) return { value: UNKNOWN_VALUE, sub: 'none set' };
+  return { value: modules.activeGameName, sub: null };
+}
+
+/**
+ * The status bar's sub-line under the uptime: where the uptime comes from, plus the
+ * chat/events read-out only when one of them is not connected. The full read-out is
+ * always in the Display menu's Live Data list.
+ */
+export function streamStatusSub({
+  uptimeSourceLabel,
+  chatConnection,
+  eventSubConnected,
+}: {
+  uptimeSourceLabel: string;
+  chatConnection: DashboardStatus['chatConnection'];
+  eventSubConnected: boolean;
+}): string {
+  const allConnected = chatConnectionWord(chatConnection) === 'connected' && eventSubConnected;
+  return allConnected ? uptimeSourceLabel : `${uptimeSourceLabel} · ${connectionsLine({ chatConnection, eventSubConnected })}`;
+}
+
+/**
+ * The status bar's Health sub-line: the reason there is no reading, or the share of
+ * dropped frames. `healthGauge`'s full drop/lag line goes in the reading's title.
+ */
+export function healthShortSub({
+  obsConnected,
+  bitrateKbps,
+  totalFrames,
+  droppedFrames,
+}: {
+  obsConnected: boolean;
+  bitrateKbps: number | null;
+  totalFrames: number | null;
+  droppedFrames: number | null;
+}): string {
+  if (!obsConnected) return OBS_OFFLINE;
+  if (bitrateKbps === null) return 'not streaming';
+  const frameBase = totalFrames && totalFrames > 0 ? totalFrames : 1;
+  return `${(((droppedFrames ?? 0) / frameBase) * 100).toFixed(2)}% dropped`;
 }

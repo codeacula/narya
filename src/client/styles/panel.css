@@ -340,6 +340,160 @@ html, body { margin: 0; height: 100%; overflow: hidden; }
 .attention-stack { grid-template-rows: minmax(180px, 0.85fr) minmax(0, 1.15fr); }
 .attention-stack.with-controls { grid-template-rows: auto minmax(180px, 0.85fr) minmax(0, 1.15fr); }
 
+/* Three columns (THREE_COLUMN_MIN_WIDTH, dashboardLayout.ts): chat is capped at 640px,
+   since its lines never use more and the width is better spent on the Attention feed;
+   the middle column gives Attention the height, with the tabbed panel under it; Live
+   controls take the right. The DOM is the two-column one (chat, then controls,
+   Attention, tabs in one wrapper, see DashboardStage), so the wrapper's own grid
+   places them and a resize across the breakpoint remounts nothing. */
+.stage--three { grid-template-columns: minmax(420px, 640px) minmax(0, 1fr); }
+.stage-rest {
+  grid-template-columns: minmax(0, 1fr) 460px;
+  grid-template-rows: minmax(0, 1.7fr) minmax(300px, 1fr);
+}
+.stage-rest > :nth-child(1) { grid-column: 2; grid-row: 1 / span 2; }
+.stage-rest > :nth-child(2) { grid-column: 1; grid-row: 1; }
+.stage-rest > :nth-child(3) { grid-column: 1; grid-row: 2; }
+
+/* ================= STATUS BAR (2026-12) =================
+   One 64px row in place of the nav row + stat bar: brand and nav, the stream's
+   readings, the nav tools, then End Stream alone at the far right. */
+.cockpit.cockpit--statusbar { grid-template-rows: auto minmax(0, 1fr); }
+.statusbar {
+  display: flex;
+  align-items: stretch;
+  height: 64px;
+  border-bottom: 1px solid var(--border-1);
+  background: var(--bg-void);
+  position: relative;
+  overflow: hidden;
+}
+.statusbar .brand { flex: none; padding: 0 var(--space-4) 0 var(--space-5); }
+.statusbar .navlinks {
+  flex: none;
+  padding-right: var(--space-4);
+  border-right: 1px solid var(--border-1);
+}
+.sb-strip {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  padding: 0 var(--space-5);
+  overflow: hidden;
+}
+.sb-reading {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 3px;
+  min-width: max-content;
+}
+.sb-label {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--fg-3);
+  display: flex; align-items: center; gap: 6px;
+}
+.sb-value {
+  font-family: var(--font-mono);
+  font-size: 14px;
+  line-height: 1.1;
+  color: var(--fg-1);
+  font-variant-numeric: tabular-nums;
+  display: flex; align-items: center; gap: 7px;
+  white-space: nowrap;
+}
+.sb-value small { font-size: 11px; color: var(--fg-2); }
+.sb-sub {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  color: var(--fg-2);
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+  display: flex; align-items: center; gap: 6px;
+}
+.sb-stream .sb-value { font-size: 24px; font-weight: 600; letter-spacing: 0.02em; }
+.sb-stream.live .sb-value { color: var(--gold-500); }
+.sb-stream.offline .sb-value { color: var(--silver-500); }
+.sb-sep { flex: none; width: 1px; align-self: stretch; margin: 14px 0; background: var(--border-1); }
+.sb-category { flex: 0 1 auto; min-width: 0; }
+.sb-category .sb-value { min-width: 0; }
+.sb-ellipsis { flex: 0 1 auto; min-width: 4ch; max-width: 220px; overflow: hidden; text-overflow: ellipsis; }
+.sb-inline-btn {
+  height: 20px;
+  display: inline-flex; align-items: center; gap: 4px;
+  padding: 0 7px;
+  border: 1px solid var(--border-2);
+  border-radius: var(--radius-2);
+  background: transparent;
+  color: var(--fg-2);
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  cursor: pointer;
+}
+.sb-inline-btn:hover { color: var(--accent-fg); border-color: var(--border-3); background: var(--accent-soft); }
+.sb-ad.ad-safe .sb-value { color: var(--success-fg); }
+.sb-ad.ad-warn .sb-value { color: var(--warning-fg); }
+.sb-run-ad { flex: none; }
+.sb-message {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 280px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--fg-2);
+}
+.sb-clock { margin-left: auto; }
+.sb-tools {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0 var(--space-4);
+  border-left: 1px solid var(--border-1);
+}
+.statusbar .stat-endzone {
+  padding: 0 var(--space-4);
+  background: linear-gradient(90deg, transparent, rgba(224, 122, 107, 0.06)), var(--bg-void);
+}
+.statusbar.is-stale .sb-value { opacity: 0.5; }
+.statusbar.is-stale .sb-sub { color: var(--warning-fg); }
+.statusbar.is-stale .live-dot { animation: none; opacity: 0.5; }
+/* Narrower than about 1900px the bar tightens before anything is clipped: the orb
+   stands in for the wordmark, the separators go and the gaps close up. A long
+   category name then ellipsizes (.sb-category shrinks first). */
+@media (max-width: 1899px) {
+  .statusbar .brand { padding-right: var(--space-3); }
+  .statusbar .brand .wm { display: none; }
+  .sb-strip { gap: 14px; padding: 0 var(--space-4); }
+  .sb-sep { display: none; }
+  .sb-stream .sb-value { font-size: 20px; }
+  .sb-health .health-bars { display: none; }
+  .sb-inline-btn span { display: none; }
+}
+@media (max-width: 1599px) {
+  .statusbar .navlink { padding: 6px 8px; }
+  .sb-tools { gap: 6px; padding: 0 var(--space-3); }
+  .sb-tools .nav-avatar { display: none; }
+}
+/* The local clock goes last: the desktop's own clock is on screen too. */
+@media (max-width: 1499px) {
+  .sb-clock { display: none; }
+}
+/* A laptop-width window: the health reading keeps its value; its drop share stays in the title. */
+@media (max-width: 1379px) {
+  .sb-health .sb-sub { display: none; }
+}
+
 /* ================= PANEL ================= */
 .panel {
   min-height: 0; min-width: 0;

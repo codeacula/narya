@@ -27,6 +27,7 @@ import {
   runEndStream,
   switchObsScene,
   reconnectEventSub,
+  getCategoryModules,
 } from '../services/dashboard';
 import { useSessionShoutouts } from '../shoutouts';
 import { useSocket, useSocketState } from '../realtime';
@@ -46,13 +47,17 @@ import {
 import { ViewersPage } from './ViewersPage';
 import { StreamInfoModal, type StreamInfoForm } from './StreamInfoModal';
 import { useAutomodQueue, AutomodPanel } from '../automod';
-import type { ChatEntry, StreamEvent, StreamEventUpdate, DashboardStatus, ChatMessage as LiveChatMessage, WhisperMessage, ObsStatus } from '../../shared/api';
+import type { CategoryModulesResponse, ChatEntry, StreamEvent, StreamEventUpdate, DashboardStatus, ChatMessage as LiveChatMessage, WhisperMessage, ObsStatus } from '../../shared/api';
 import { NO_ACTIVE_SESSION_FOR_PLANNED_END } from '../../shared/api';
 import { errorMessage } from '../errors';
 import { useToast } from '../ui/notifications';
-import { liveDataRows, statusIsStale } from '../ui/statBarText';
+import { categoryReading, liveDataRows, sceneReading, statusIsStale } from '../ui/statBarText';
 import { createLatestOnly } from '../latestOnly';
 import { isRightTab, usePersistentRightTab, type RightTab } from '../rightTab';
+import { pickDashboardLayout, useClassicLayout, useViewportWidth } from '../dashboardLayout';
+import { DashboardStage, ClassicLayoutToggle } from '../ui/dashboardStage';
+import { StatusBar } from '../ui/statusBar';
+import { useLiveValueState } from '../liveValue';
 
 /* ---------------- constants ---------------- */
 
@@ -168,6 +173,13 @@ export function DashboardPage({ initialPage = 'dashboard' }: { initialPage?: Das
   const [sceneError, setSceneError] = useState<string | null>(null);
   const automodQueue = useAutomodQueue();
   const [rightTab, setRightTab] = usePersistentRightTab();
+  const [classicLayout, setClassicLayout] = useClassicLayout();
+  const layout = pickDashboardLayout({ viewportWidth: useViewportWidth(), classic: classicLayout });
+  // TEMPORARY: classic layout, remove after 2027-01
+  const classic = layout === 'classic';
+  // The live Twitch category for the status bar, as the category-module coordinator
+  // last established it.
+  const categoryModules = useLiveValueState<CategoryModulesResponse | null>(getCategoryModules, 'category-modules:updated', null);
   const checklistControls = useChecklistControls(React.useCallback(
     (message: string) => pushToast({ kind: 'error', title: 'Checklist', message }),
     [pushToast],
@@ -739,117 +751,146 @@ export function DashboardPage({ initialPage = 'dashboard' }: { initialPage?: Das
     </Panel>
   );
 
-  const dashboardLayout = (
-    <div className="stage stage--cockpit">
-      {slot('chat')}
-      {/* Stream Controls is always mounted. It used to show only while OBS was
-          connected, so an OBS drop took the mute, wind-down, holding scenes and pinned
-          card with it and threw away a typed draft without asking. */}
-      <div className="col-stack attention-stack with-controls">
-        <Panel
-          id="controls"
-          title="stream controls"
-          dot={false}
-          popped={false}
-          onPop={() => undefined}
-        >
-          <ControlsPanel
-            status={status}
-            statusKnown={statusKnown}
-            scenes={obsStatus.scenes}
-            scenePrefix={obsStatus.scenePrefix}
-            currentScene={obsStatus.currentProgramScene}
-            onSwitchScene={handleSwitchScene}
-            sceneSwitching={sceneSwitching}
-            sceneError={sceneError}
-          />
-        </Panel>
-        {attentionPanel}
-        <Panel
-          id="chatters"
-          title={RIGHT_TAB_TITLE[rightTab]}
-          titleHidden
-          dot={true}
-          popped={!!popped['chatters']}
-          onPop={handlePop}
-          tabs={[
-            { id: 'chatters', label: 'Viewers', badge: feed.chatters.length },
-            { id: 'activity', label: 'Activity', badge: events.length },
-            { id: 'shoutouts', label: 'Shoutouts', badge: shoutouts.length },
-            { id: 'checklist', label: 'Checklist', badge: checklistLeft },
-            { id: 'automod', label: 'AutoMod', badge: automodQueue.pending.length },
-          ]}
-          activeTab={rightTab}
-          onTabChange={id => { if (isRightTab(id)) setRightTab(id); }}
-        >
-          {renderRightTab(rightTab)}
-        </Panel>
-      </div>
-    </div>
+  // Every layout shows these same panels; DashboardStage only decides where they sit.
+  // In three columns the controls get the right-hand column to themselves, named for
+  // what they are during a stream.
+  const controlsPanel = (
+    <Panel
+      id="controls"
+      title={layout === 'three-column' ? 'live controls' : 'stream controls'}
+      dot={false}
+      popped={false}
+      onPop={() => undefined}
+    >
+      <ControlsPanel
+        status={status}
+        statusKnown={statusKnown}
+        scenes={obsStatus.scenes}
+        scenePrefix={obsStatus.scenePrefix}
+        currentScene={obsStatus.currentProgramScene}
+        onSwitchScene={handleSwitchScene}
+        sceneSwitching={sceneSwitching}
+        sceneError={sceneError}
+      />
+    </Panel>
   );
 
+  const tabsPanel = (
+    <Panel
+      id="chatters"
+      title={RIGHT_TAB_TITLE[rightTab]}
+      titleHidden
+      dot={true}
+      popped={!!popped['chatters']}
+      onPop={handlePop}
+      tabs={[
+        { id: 'chatters', label: 'Viewers', badge: feed.chatters.length },
+        { id: 'activity', label: 'Activity', badge: events.length },
+        { id: 'shoutouts', label: 'Shoutouts', badge: shoutouts.length },
+        { id: 'checklist', label: 'Checklist', badge: checklistLeft },
+        { id: 'automod', label: 'AutoMod', badge: automodQueue.pending.length },
+      ]}
+      activeTab={rightTab}
+      onTabChange={id => { if (isRightTab(id)) setRightTab(id); }}
+    >
+      {renderRightTab(rightTab)}
+    </Panel>
+  );
+
+  const dashboardLayout = (
+    <DashboardStage
+      layout={layout}
+      chat={slot('chat')}
+      controls={controlsPanel}
+      attention={attentionPanel}
+      tabs={tabsPanel}
+    />
+  );
+
+  const automodAlert = automodQueue.pending.length > 0 ? (
+    <button
+      className="nav-automod-alert"
+      title="Held messages awaiting review"
+      onClick={() => {
+        void changePage('dashboard').then(moved => {
+          if (!moved) return;
+          // The AutoMod queue lives in the tabbed right panel; re-dock it so
+          // the tab switch below lands somewhere the operator can see.
+          handlePop('chatters', false);
+          setRightTab('automod');
+        });
+      }}
+    >
+      <span className="nav-automod-dot" aria-hidden="true" />
+      {automodQueue.pending.length} held
+    </button>
+  ) : undefined;
+
+  // What both top bars read: the classic stat bar and the status bar take the same
+  // stream status and the same handlers, so neither can fall behind the other.
+  const statProps = {
+    clock24: false,
+    onGoLive: handleGoLive,
+    onEndStream: handleEndStream,
+    onRunPreroll: handleRunPreroll,
+    onOpenStreamInfo: handleOpenStreamInfo,
+    goLiveBusy,
+    endStreamBusy,
+    prerollBusy,
+    actionMessage,
+    twitchMissingScopes: status.twitchMissingScopes,
+    streamActive: status.streamActive,
+    uptimeSeconds: status.uptimeSeconds,
+    uptimeSource: status.uptimeSource,
+    viewerCount: status.viewerCount,
+    bitrateKbps: status.bitrateKbps,
+    congestion: status.congestion,
+    totalFrames: status.totalFrames,
+    droppedFrames: status.droppedFrames,
+    laggedFrames: status.laggedFrames,
+    adBreakEndsAt: status.adBreakEndsAt,
+    adScheduleStatus: status.adScheduleStatus,
+    adScheduleError: status.adScheduleError,
+    nextAdAt: status.nextAdAt,
+    adBreakDurationSeconds: status.adBreakDurationSeconds,
+    prerollFreeTimeSeconds: status.prerollFreeTimeSeconds,
+    snoozeCount: status.snoozeCount,
+    chatConnection: status.chatConnection,
+    obsConnected: status.obsConnected,
+    eventSubConnected: status.eventSubConnected,
+    eventSubError: status.eventSubError,
+    onReconnectEventSub: handleReconnectEventSub,
+    stale: statusStale,
+  };
+  const toggleTweaks = () => setTweaksOpen(o => !o);
+
   return (
-    <div className="cockpit">
-      <NavBar
-        page={page}
-        setPage={changePage}
-        tweaksOpen={tweaksOpen}
-        onTweaksToggle={() => setTweaksOpen(o => !o)}
-        channel={status.channel}
-        alert={automodQueue.pending.length > 0 ? (
-          <button
-            className="nav-automod-alert"
-            title="Held messages awaiting review"
-            onClick={() => {
-              void changePage('dashboard').then(moved => {
-                if (!moved) return;
-                // The AutoMod queue lives in the tabbed right panel; re-dock it so
-                // the tab switch below lands somewhere the operator can see.
-                handlePop('chatters', false);
-                setRightTab('automod');
-              });
-            }}
-          >
-            <span className="nav-automod-dot" aria-hidden="true" />
-            {automodQueue.pending.length} held
-          </button>
-        ) : undefined}
-      />
-      <StatBar
-        clock24={false}
-        starfield={true}
-        onGoLive={handleGoLive}
-        onEndStream={handleEndStream}
-        onRunPreroll={handleRunPreroll}
-        onOpenStreamInfo={handleOpenStreamInfo}
-        goLiveBusy={goLiveBusy}
-        endStreamBusy={endStreamBusy}
-        prerollBusy={prerollBusy}
-        actionMessage={actionMessage}
-        twitchMissingScopes={status.twitchMissingScopes}
-        streamActive={status.streamActive}
-        uptimeSeconds={status.uptimeSeconds}
-        uptimeSource={status.uptimeSource}
-        viewerCount={status.viewerCount}
-        bitrateKbps={status.bitrateKbps}
-        congestion={status.congestion}
-        totalFrames={status.totalFrames}
-        droppedFrames={status.droppedFrames}
-        laggedFrames={status.laggedFrames}
-        adBreakEndsAt={status.adBreakEndsAt}
-        adScheduleStatus={status.adScheduleStatus}
-        adScheduleError={status.adScheduleError}
-        nextAdAt={status.nextAdAt}
-        adBreakDurationSeconds={status.adBreakDurationSeconds}
-        prerollFreeTimeSeconds={status.prerollFreeTimeSeconds}
-        snoozeCount={status.snoozeCount}
-        chatConnection={status.chatConnection}
-        obsConnected={status.obsConnected}
-        eventSubConnected={status.eventSubConnected}
-        eventSubError={status.eventSubError}
-        onReconnectEventSub={handleReconnectEventSub}
-        stale={statusStale}
-      />
+    <div className={'cockpit' + (classic ? '' : ' cockpit--statusbar')}>
+      {classic ? (
+        <>
+          <NavBar
+            page={page}
+            setPage={changePage}
+            tweaksOpen={tweaksOpen}
+            onTweaksToggle={toggleTweaks}
+            channel={status.channel}
+            alert={automodAlert}
+          />
+          <StatBar starfield={true} {...statProps} />
+        </>
+      ) : (
+        <StatusBar
+          {...statProps}
+          page={page}
+          setPage={changePage}
+          tweaksOpen={tweaksOpen}
+          onTweaksToggle={toggleTweaks}
+          channel={status.channel}
+          alert={automodAlert}
+          scene={sceneReading(obsStatus)}
+          category={categoryReading(categoryModules.value, categoryModules.status)}
+        />
+      )}
       {page === 'viewers' || page === 'viewer' ? (
         // One page, two panes. /viewers is the list with nothing selected; /viewers/<login>
         // is the same list with that viewer open on the right, so the URL stays linkable
@@ -918,6 +959,8 @@ export function DashboardPage({ initialPage = 'dashboard' }: { initialPage?: Das
             page — see OverlayBoundsToggle. */}
         <TweakSection label="Overlays" />
         <OverlayBoundsToggle />
+        <TweakSection label="Layout" />
+        <ClassicLayoutToggle checked={classicLayout} onChange={setClassicLayout} />
       </TweaksPanel>
     </div>
   );

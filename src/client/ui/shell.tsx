@@ -43,6 +43,7 @@ export function useDrag(initial: DragPos) {
 
 /* ---------------- NavBar ---------------- */
 
+/** The classic layout's nav row. The default layout puts Brand, NavLinks and NavTools in the StatusBar (statusBar.tsx). */
 export function NavBar({
   page,
   setPage,
@@ -59,46 +60,78 @@ export function NavBar({
   alert?: React.ReactNode;
 }) {
   const channelName = channel.trim();
+  return (
+    <div className="navbar">
+      <Brand />
+      <NavLinks page={page} setPage={setPage} />
+      <div className="nav-spacer" />
+      <NavTools tweaksOpen={tweaksOpen} onTweaksToggle={onTweaksToggle} channel={channelName} alert={alert} />
+    </div>
+  );
+}
+
+export function Brand() {
+  return (
+    <div className="brand">
+      {/* The overlay's crystal orb; the mark.svg this replaced was never shipped and 404'd. */}
+      <CrystalOrb variant="arcane" size={18} />
+      <span className="wm">Narya</span>
+    </div>
+  );
+}
+
+export function NavLinks({ page, setPage }: { page: DashboardRoute; setPage: (p: string) => void }) {
   // Every settings section lives behind this one link now — the rail inside the settings
   // shell navigates between them, so the top nav stays three fixed destinations.
   const settingsActive = isSettingsRoute(page);
-
   return (
-    <div className="navbar">
-      <div className="brand">
-        {/* The overlay's crystal orb; the mark.svg this replaced was never shipped and 404'd. */}
-        <CrystalOrb variant="arcane" size={18} />
-        <span className="wm">Narya</span>
-      </div>
-      <div className="navlinks">
-        <button
-          className={'navlink' + (page === 'dashboard' ? ' active' : '')}
-          onClick={() => setPage('dashboard')}
-        >
-          dashboard
-        </button>
-        <button
-          className={'navlink' + (page === 'viewers' || page === 'viewer' ? ' active' : '')}
-          onClick={() => setPage('viewers')}
-        >
-          viewers
-        </button>
-        <button
-          className={'navlink' + (settingsActive ? ' active' : '')}
-          onClick={() => setPage('settings')}
-        >
-          settings
-        </button>
-      </div>
-      <div className="nav-spacer" />
+    <div className="navlinks">
+      <button
+        className={'navlink' + (page === 'dashboard' ? ' active' : '')}
+        onClick={() => setPage('dashboard')}
+      >
+        dashboard
+      </button>
+      <button
+        className={'navlink' + (page === 'viewers' || page === 'viewer' ? ' active' : '')}
+        onClick={() => setPage('viewers')}
+      >
+        viewers
+      </button>
+      <button
+        className={'navlink' + (settingsActive ? ' active' : '')}
+        onClick={() => setPage('settings')}
+      >
+        settings
+      </button>
+    </div>
+  );
+}
+
+/** The held-messages alert, the tablet link, the Display menu button and the channel initial. */
+export function NavTools({
+  tweaksOpen,
+  onTweaksToggle,
+  channel,
+  alert,
+}: {
+  tweaksOpen: boolean;
+  onTweaksToggle: () => void;
+  channel: string;
+  alert?: React.ReactNode;
+}) {
+  const channelName = channel.trim();
+  return (
+    <>
       {alert}
       <a className="nav-icon" href="/tablet" title="Tablet mode" aria-label="Tablet mode">
         <Icon name="dock" size={15} />
       </a>
       <button
         className={'nav-icon' + (tweaksOpen ? ' active' : '')}
-        title="Dev Menu"
-        aria-label="Dev menu"
+        title="Display"
+        aria-label="Display"
+        aria-expanded={tweaksOpen}
         onClick={onTweaksToggle}
       >
         <Icon name="grid" size={15} />
@@ -108,7 +141,7 @@ export function NavBar({
       <div className="nav-avatar" title={channelName ? undefined : 'No channel set'}>
         {channelName ? channelName.charAt(0).toUpperCase() : <Icon name="user" size={15} aria-hidden="true" />}
       </div>
-    </div>
+    </>
   );
 }
 
@@ -200,6 +233,7 @@ function EndStreamHoldButton({ obsConnected, busy, onEndStream }: {
   );
 }
 
+/** The classic layout's stat bar. The default layout's one-row header is StatusBar (statusBar.tsx). */
 export function StatBar({
   clock24,
   starfield,

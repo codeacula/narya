@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { UNKNOWN_VALUE, adCountdownValue, adGaugeSub, healthGauge, statusIsStale, viewersGauge } from './statBarText';
+import { UNKNOWN_VALUE, adCountdownValue, adGaugeSub, categoryReading, healthGauge, healthShortSub, sceneReading, statusIsStale, streamStatusSub, viewersGauge } from './statBarText';
 
 describe('adCountdownValue', () => {
   // It sits next to the Local time gauge: a bare "16:56" read as a time of day.
@@ -144,5 +144,45 @@ describe('statusIsStale', () => {
   test('an open socket with a good refresh is fresh, and so is the first connect', () => {
     expect(statusIsStale({ socket: 'open', refreshFailed: false })).toBe(false);
     expect(statusIsStale({ socket: 'connecting', refreshFailed: false })).toBe(false);
+  });
+});
+
+describe('status bar readings', () => {
+  test('scene: the program scene labelled like its button, or a dash with the reason', () => {
+    expect(sceneReading({ connected: true, currentProgramScene: 'Scene - 02 - Gameplay', scenePrefix: 'Scene - ' }))
+      .toEqual({ value: 'Gameplay', sub: null });
+    expect(sceneReading({ connected: false, currentProgramScene: 'Scene - 02 - Gameplay', scenePrefix: 'Scene - ' }))
+      .toEqual({ value: UNKNOWN_VALUE, sub: 'OBS offline' });
+    expect(sceneReading({ connected: true, currentProgramScene: null, scenePrefix: 'Scene - ' }).value).toBe(UNKNOWN_VALUE);
+  });
+
+  test('category: the live category; a failed lookup is not "none"', () => {
+    expect(categoryReading({ activeGameName: 'Factorio', lookupError: null }, 'loaded')).toEqual({ value: 'Factorio', sub: null });
+    expect(categoryReading({ activeGameName: null, lookupError: null }, 'loaded')).toEqual({ value: UNKNOWN_VALUE, sub: 'none set' });
+    expect(categoryReading({ activeGameName: null, lookupError: 'Helix 500' }, 'loaded'))
+      .toEqual({ value: UNKNOWN_VALUE, sub: 'lookup failed', title: 'Helix 500' });
+    expect(categoryReading(null, 'failed')).toEqual({ value: UNKNOWN_VALUE, sub: 'unavailable' });
+    expect(categoryReading(null, 'loading')).toEqual({ value: UNKNOWN_VALUE, sub: null });
+  });
+
+  test('stream sub-line: quiet when chat and EventSub are up, specific when not', () => {
+    expect(streamStatusSub({ uptimeSourceLabel: 'Twitch uptime', chatConnection: 'OPEN', eventSubConnected: true })).toBe('Twitch uptime');
+    expect(streamStatusSub({ uptimeSourceLabel: 'Twitch uptime', chatConnection: 'OPEN', eventSubConnected: false }))
+      .toBe('Twitch uptime · chat connected · events offline');
+    expect(streamStatusSub({ uptimeSourceLabel: 'OBS uptime', chatConnection: 'CLOSED', eventSubConnected: true }))
+      .toBe('OBS uptime · chat offline · events connected');
+  });
+
+  test('health sub-line: the reason, or the dropped share', () => {
+    expect(healthShortSub({ obsConnected: false, bitrateKbps: null, totalFrames: null, droppedFrames: null })).toBe('OBS offline');
+    expect(healthShortSub({ obsConnected: true, bitrateKbps: null, totalFrames: 10, droppedFrames: 1 })).toBe('not streaming');
+    expect(healthShortSub({ obsConnected: true, bitrateKbps: 6000, totalFrames: 1000, droppedFrames: 5 })).toBe('0.50% dropped');
+  });
+
+  test('compact ad sub-line drops the "next ad scheduled" its label already says', () => {
+    const args = { mode: 'next' as const, adScheduleStatus: 'available' as const, adScheduleError: null, adBreakDurationSeconds: 180, snoozeCount: 3 };
+    expect(adGaugeSub(args).text).toBe('next ad scheduled · 3m break · 3 snoozes');
+    expect(adGaugeSub({ ...args, compact: true }).text).toBe('3m break · 3 snoozes');
+    expect(adGaugeSub({ ...args, adBreakDurationSeconds: null, snoozeCount: null, compact: true }).text).toBe('scheduled');
   });
 });

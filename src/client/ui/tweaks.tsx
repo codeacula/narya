@@ -27,6 +27,7 @@ const STYLE = `
   .twk-toggle{display:flex;align-items:center;gap:8px;cursor:pointer;color:var(--fg-1)}
   .twk-toggle input{accent-color:var(--gold-500);cursor:pointer;margin:0}
   .twk-toggle input:disabled{cursor:default;opacity:0.5}
+  .twk-note{margin:0;color:var(--fg-3);font-size:10.5px;line-height:1.35}
   /* Deliberately loud: while this is on, boxes are being drawn over whatever OBS is
      composing, and the flag is in-memory so nothing else will remind the operator. */
   .twk-warn{margin:0;padding:6px 8px;border-radius:5px;
