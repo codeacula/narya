@@ -184,6 +184,7 @@ export function DashboardPage({ initialPage = 'dashboard' }: { initialPage?: Das
   // The live Twitch category for the status bar, as the category-module coordinator
   // last established it.
   const categoryModules = useLiveValueState<CategoryModulesResponse | null>(getCategoryModules, 'category-modules:updated', null);
+  const activeModuleName = categoryModules.value?.modules.find(module => module.id === categoryModules.value?.activeModuleId)?.name ?? null;
   const checklistControls = useChecklistControls(React.useCallback(
     (message: string) => pushToast({ kind: 'error', title: 'Checklist', message }),
     [pushToast],
@@ -800,9 +801,11 @@ export function DashboardPage({ initialPage = 'dashboard' }: { initialPage?: Das
         scenes={obsStatus.scenes}
         scenePrefix={obsStatus.scenePrefix}
         currentScene={obsStatus.currentProgramScene}
+        studioMode={obsStatus.studioMode}
         onSwitchScene={handleSwitchScene}
         sceneSwitching={sceneSwitching}
         sceneError={sceneError}
+        activeModuleName={activeModuleName}
       />
     </Panel>
   );

@@ -1,12 +1,12 @@
-// Manual automation triggers, rendered as buttons on the tablet. The dashboard has no
-// quick-actions panel: one was written and registered in MODULES (622a5ff) but no
-// dashboard layout ever mounted it, so it was removed rather than left as dead code.
-// useQuickActions stays separate from the tablet chrome so a dashboard panel can be
-// added back on top of it.
+// Manual automation triggers, rendered as buttons on the tablet and in the dashboard's
+// Live controls column (ui/panels/QuickActionsGrid.tsx). useQuickActions stays separate
+// from either surface's chrome.
 import React from 'react';
-import type { AutomationTrigger, CategoryModulesResponse, TriggerRunResult } from '../shared/api';
-import { getAutomationTriggers, getCategoryModules, runAutomationTrigger } from './services/dashboard';
+import type { Action, AutomationTrigger, CategoryModulesResponse, Counter, CountersResponse, TriggerRunResult } from '../shared/api';
+import { getActions, getAutomationTriggers, getCategoryModules, getCounters, runAutomationTrigger } from './services/dashboard';
 import { useSocket } from './realtime';
+import { useLiveValueState } from './liveValue';
+import { triggerActionFacts, type MuteScope } from './quickActionFace';
 import { runResultTone } from './pages/settings/automation';
 import { errorMessage } from './errors';
 import { EmptyState } from './ui/emptyState';
@@ -21,7 +21,13 @@ export type QuickAction = {
   moduleName: string | null;
   /** False when the trigger is scoped to a module that is not the active one. */
   armed: boolean;
+  /** Counters the trigger's Actions adjust (empty when the Action list is unknown). */
+  counterIds: string[];
+  /** How much of the trigger the media mute silences ('none' when unknown). */
+  muteScope: MuteScope;
 };
+
+const NO_COUNTERS: CountersResponse = { counters: [] };
 
 export type QuickActionsState = {
   actions: QuickAction[];
@@ -35,6 +41,8 @@ export type QuickActionsState = {
   runs: Record<string, TriggerRunResult>;
   runningId: string | null;
   run: (id: string) => void;
+  /** Current counter values by id; null until they are known. */
+  counters: ReadonlyMap<string, Counter> | null;
 };
 
 /**
@@ -51,15 +59,28 @@ export function useQuickActions(): QuickActionsState {
   const [attempt, setAttempt] = React.useState(0);
   const [runs, setRuns] = React.useState<Record<string, TriggerRunResult>>({});
   const [runningId, setRunningId] = React.useState<string | null>(null);
+  // The Actions behind each trigger: which counters a button moves and whether the
+  // mute silences it. Optional: when they cannot be read the buttons still work, they
+  // just say "ready" instead of a counter value.
+  const [actionList, setActionList] = React.useState<Action[] | null>(null);
+  const counterState = useLiveValueState<CountersResponse>(getCounters, 'counters:updated', NO_COUNTERS);
 
   React.useEffect(() => {
     let cancelled = false;
     setLoading(true);
-    Promise.all([getAutomationTriggers(), getCategoryModules()])
-      .then(([nextTriggers, nextModules]) => {
+    Promise.all([
+      getAutomationTriggers(),
+      getCategoryModules(),
+      getActions().catch((caught: unknown) => {
+        console.error('Quick actions could not read the Action list:', caught);
+        return null;
+      }),
+    ])
+      .then(([nextTriggers, nextModules, nextActions]) => {
         if (cancelled) return;
         setTriggers(nextTriggers);
         setModules(nextModules);
+        setActionList(nextActions);
         setLoadError(null);
       })
       .catch((caught: unknown) => {
@@ -91,6 +112,7 @@ export function useQuickActions(): QuickActionsState {
   const actions = React.useMemo<QuickAction[]>(() => {
     const activeModuleId = modules?.activeModuleId ?? null;
     const moduleNames = new Map((modules?.modules ?? []).map(module => [module.id, module.name]));
+    const actionsById = new Map((actionList ?? []).map(action => [action.id, action]));
 
     return triggers
       .filter((trigger): trigger is Extract<AutomationTrigger, { kind: 'manual' }> => trigger.kind === 'manual')
@@ -101,11 +123,18 @@ export function useQuickActions(): QuickActionsState {
         moduleId: trigger.moduleId,
         moduleName: trigger.moduleId ? moduleNames.get(trigger.moduleId) ?? 'Unknown module' : null,
         armed: trigger.moduleId === null || trigger.moduleId === activeModuleId,
+        ...triggerActionFacts(trigger, actionsById),
       }))
       .sort((a, b) => a.label.localeCompare(b.label));
-  }, [triggers, modules]);
+  }, [triggers, modules, actionList]);
 
-  return { actions, loading, loadError, runError, retry, runs, runningId, run };
+  const counterList = counterState.value.counters;
+  const counters = React.useMemo<ReadonlyMap<string, Counter> | null>(
+    () => (counterState.status === 'loaded' ? new Map(counterList.map(counter => [counter.id, counter])) : null),
+    [counterState.status, counterList],
+  );
+
+  return { actions, loading, loadError, runError, retry, runs, runningId, run, counters };
 }
 
 /** Tablet variant: reuses the tablet's own button chrome from styles.css. */

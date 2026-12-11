@@ -338,7 +338,10 @@ html, body { margin: 0; height: 100%; overflow: hidden; }
 /* Attention and the tabbed panel share the column, attention slightly smaller.
    Both scroll internally rather than pushing the other off screen. */
 .attention-stack { grid-template-rows: minmax(180px, 0.85fr) minmax(0, 1.15fr); }
-.attention-stack.with-controls { grid-template-rows: auto minmax(180px, 0.85fr) minmax(0, 1.15fr); }
+/* Live controls (scenes, quick actions, sounds, …) are taller than the old Stream
+   Controls, so they get a share of the column and scroll inside it rather than an
+   `auto` row that pushed Attention and the tabs off the bottom. */
+.attention-stack.with-controls { grid-template-rows: minmax(0, 1fr) minmax(180px, 0.85fr) minmax(0, 1.15fr); }
 
 /* Three columns (THREE_COLUMN_MIN_WIDTH, dashboardLayout.ts): chat is capped at 640px,
    since its lines never use more and the width is better spent on the Attention feed;
@@ -1965,6 +1968,96 @@ button.settings-item-row.is-selected .settings-item-main b { color: var(--fg-acc
   opacity: 1;
 }
 .ctrl-scene-button:disabled { cursor: not-allowed; opacity: 0.5; }
+
+/* ================= LIVE CONTROLS (2026-12) =================
+   The controls column, top to bottom: scenes, quick actions, sounds, then the
+   holding controls and switches. Sections are eyebrow-over-body, after the redesign's
+   A · Cockpit mockup. Scene buttons are 44px: they are pressed mid-stream. */
+.lc-panel { padding: 0; }
+.lc-section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 14px;
+  border-bottom: 1px solid var(--border-1);
+  min-width: 0;
+}
+.lc-eyebrow {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--fg-3);
+}
+.lc-eyebrow > span:last-child:not(:first-child) { letter-spacing: 0.06em; text-align: right; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lc-note {
+  margin: 0;
+  color: var(--fg-3);
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  letter-spacing: 0.03em;
+  line-height: 1.45;
+}
+.lc-note--problem { color: var(--danger-fg); }
+
+.lc-scene-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 6px; }
+.ctrl-scene-button.lc-scene { min-height: 44px; font-size: 12px; }
+.ctrl-scene-button.lc-scene.active { font-weight: 700; }
+
+.lc-qa-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 6px; }
+.lc-qa {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  min-height: 50px;
+  padding: 6px 8px;
+  border: 1px solid var(--border-2);
+  border-radius: var(--radius-2);
+  background: rgba(255,255,255,0.03);
+  color: var(--fg-1);
+  cursor: pointer;
+  transition: border-color var(--dur-fast), background var(--dur-fast);
+}
+.lc-qa:hover:not(:disabled) { border-color: var(--silver-400); background: rgba(255,255,255,0.06); }
+.lc-qa:focus-visible { outline: 2px solid var(--accent-fg); outline-offset: 2px; }
+.lc-qa:disabled { cursor: not-allowed; }
+.lc-qa-label { font-family: var(--font-body); font-size: 12.5px; font-weight: 600; line-height: 1.2; text-align: center; overflow-wrap: anywhere; }
+.lc-qa-state { font-family: var(--font-mono); font-size: 10px; letter-spacing: 0.02em; color: var(--fg-3); }
+.lc-qa--counter .lc-qa-state { color: var(--fg-accent); }
+.lc-qa--busy .lc-qa-state { color: var(--fg-2); }
+.lc-qa--muted .lc-qa-state { color: var(--warning-fg); }
+.lc-qa--failed { border-color: var(--danger-border); }
+.lc-qa--failed .lc-qa-state { color: var(--danger-fg); }
+.lc-qa--partial .lc-qa-state { color: var(--warning-fg); }
+/* Disarmed: dimmed, but the reason stays readable. */
+.lc-qa--off { border-style: dashed; background: transparent; }
+.lc-qa--off .lc-qa-label { color: var(--fg-3); }
+.lc-qa--off .lc-qa-state { color: var(--fg-2); }
+
+.lc-sound-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
+.lc-sound {
+  min-height: 34px;
+  padding: 4px 6px;
+  border: 1px solid var(--border-1);
+  border-radius: var(--radius-2);
+  background: rgba(255,255,255,0.02);
+  color: var(--fg-2);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.lc-sound:hover { border-color: var(--silver-400); color: var(--fg-1); }
+.lc-sound:focus-visible { outline: 2px solid var(--accent-fg); outline-offset: 2px; }
+.lc-sound--more { color: var(--fg-3); border-style: dashed; }
+.lc-sound-count { color: var(--fg-3); }
 
 /* ================= CHATTERS LIST ================= */
 .chatter-list { display: flex; flex-direction: column; padding: 6px 0; }

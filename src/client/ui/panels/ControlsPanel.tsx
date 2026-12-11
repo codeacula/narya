@@ -13,6 +13,8 @@ import { SettingsAnnouncer } from '../../pages/settings/shared';
 import { obsNotice } from '../../obsNotice';
 import { clearOffered, holdingReadoutText, liveValueProblem, pinnedCardReadout } from '../../controlFaces';
 import type { LiveValueStatus } from '../../liveValue';
+import { QuickActionsGrid } from './QuickActionsGrid';
+import { SoundsRow } from './SoundsRow';
 
 /**
  * The dashboard's stream controls. Always mounted: only the scene buttons need OBS, and
@@ -28,15 +30,46 @@ const OBS_OFFLINE_NOTE = obsNotice({
   commandError: null,
 })?.message ?? '';
 
+/** One Live controls section: a mono eyebrow (name left, a fact right) over its body. */
+function LiveSection({
+  label,
+  aside,
+  className = '',
+  children,
+}: {
+  label: string;
+  aside?: React.ReactNode;
+  className?: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <section className={'lc-section ' + className} aria-label={label}>
+      <div className="lc-eyebrow">
+        <span>{label}</span>
+        {aside ? <span>{aside}</span> : null}
+      </div>
+      {children}
+    </section>
+  );
+}
+
+/**
+ * The dashboard's Live controls column (the right-hand column of the three-column
+ * cockpit; the top of the controls stack in the narrower layouts). Top to bottom:
+ * scenes, quick actions, sounds, then the holding-scene and pinned-card controls, and
+ * the switches (Mute media commands, wind-down) at the bottom.
+ */
 export function ControlsPanel({
   status,
   statusKnown,
   scenes,
   scenePrefix,
   currentScene,
+  studioMode,
   onSwitchScene,
   sceneSwitching,
   sceneError,
+  activeModuleName,
 }: {
   status: DashboardStatus;
   /** False until the first status lands, so "OBS offline" is not said off a placeholder. */
@@ -44,61 +77,71 @@ export function ControlsPanel({
   scenes: string[];
   scenePrefix: string;
   currentScene: string | null;
+  /** OBS studio mode, as OBS reports it (false while OBS is down). */
+  studioMode: boolean;
   onSwitchScene: (sceneName: string) => void;
   sceneSwitching: boolean;
   /** The operator's last scene switch failed, already worded. Cleared by the next one. */
   sceneError: string | null;
+  /** The category module now active, named beside the quick actions it arms. */
+  activeModuleName: string | null;
 }) {
+  const { pushToast } = useToast();
+  const onSoundError = React.useCallback(
+    (message: string) => pushToast({ kind: 'error', title: 'Sounds', message }),
+    [pushToast],
+  );
+  // One read of the mute for the whole column: the switch at the bottom, and the
+  // quick actions it silences ("muted" under the button).
+  const media = useMediaMute();
   const sceneOptions = switchableScenes(scenes, scenePrefix);
-  // Lay scenes out in exactly two balanced rows so the buttons line up evenly
-  // instead of wrapping raggedly into a single tall row.
-  const sceneColumns = Math.max(1, Math.ceil(sceneOptions.length / 2));
   const showScenes = status.obsConnected && sceneOptions.length > 0;
   const obsOffline = statusKnown && !status.obsConnected;
   return (
-    <div className="ctrl-panel">
-      {showScenes || obsOffline || sceneError ? (
-        <div className="ctrl-section ctrl-scene-section">
-          <span className="ctrl-label">scene</span>
-          {showScenes ? (
-            <div
-              className="ctrl-scene-grid"
-              style={{ gridTemplateColumns: `repeat(${sceneColumns}, minmax(0, 1fr))` }}
-              role="group"
-              aria-label="Switch OBS scene"
-            >
-              {sceneOptions.map(sceneName => {
-                const isActive = currentScene === sceneName;
-                return (
-                  <button
-                    className={`ctrl-scene-button${isActive ? ' active' : ''}`}
-                    type="button"
-                    aria-pressed={isActive}
-                    disabled={sceneSwitching || isActive}
-                    key={sceneName}
-                    onClick={() => onSwitchScene(sceneName)}
-                  >
-                    {sceneLabel(sceneName, scenePrefix)}
-                  </button>
-                );
-              })}
-            </div>
-          ) : obsOffline ? (
-            <p className="ctrl-scene-note">{OBS_OFFLINE_NOTE}</p>
-          ) : null}
-          {sceneError ? <p className="ctrl-inline-warning ctrl-inline-problem" aria-hidden="true">{sceneError}</p> : null}
-        </div>
-      ) : null}
-      {/* The spoken half of a failed switch, outside the section so it is mounted
-          before the failure arrives. */}
-      <SettingsAnnouncer error={sceneError} />
+    <div className="ctrl-panel lc-panel">
+      <LiveSection label="scene" aside={status.obsConnected && studioMode ? 'studio mode on' : null} className="lc-scenes">
+        {showScenes ? (
+          <div className="lc-scene-grid" role="group" aria-label="Switch OBS scene">
+            {sceneOptions.map(sceneName => {
+              const isActive = currentScene === sceneName;
+              return (
+                <button
+                  className={`ctrl-scene-button lc-scene${isActive ? ' active' : ''}`}
+                  type="button"
+                  aria-pressed={isActive}
+                  disabled={sceneSwitching || isActive}
+                  key={sceneName}
+                  onClick={() => onSwitchScene(sceneName)}
+                >
+                  {sceneLabel(sceneName, scenePrefix)}
+                </button>
+              );
+            })}
+          </div>
+        ) : obsOffline ? (
+          <p className="lc-note">{OBS_OFFLINE_NOTE}</p>
+        ) : status.obsConnected ? (
+          <p className="lc-note">OBS reports no scenes to switch between.</p>
+        ) : (
+          <p className="lc-note">Checking OBS…</p>
+        )}
+        {sceneError ? <p className="lc-note lc-note--problem" aria-hidden="true">{sceneError}</p> : null}
+        {/* The spoken half of a failed switch, mounted before the failure arrives. */}
+        <SettingsAnnouncer error={sceneError} />
+      </LiveSection>
+      <LiveSection label="quick actions" aside={activeModuleName ? `module · ${activeModuleName}` : null}>
+        <QuickActionsGrid muted={media.status === 'loaded' ? media.muted : null} />
+      </LiveSection>
+      <LiveSection label="sounds">
+        <SoundsRow onError={onSoundError} />
+      </LiveSection>
+      <HoldingScenesControls />
+      <PinnedCardControls />
       {/* The overlay-bounds switch used to live here. It moved to the nav bar's
           Display panel, which is reachable from every page. The mute toggle stays:
           it is persisted operator state, not a positioning aid. */}
-      <MediaMuteToggle />
       <WindDownToggle />
-      <HoldingScenesControls />
-      <PinnedCardControls />
+      <MediaMuteToggle media={media} />
     </div>
   );
 }
@@ -109,14 +152,14 @@ export function ControlsPanel({
  * once, while unflagged redemptions keep working. Persisted, so a restart keeps it
  * lit until the operator turns it off.
  */
-function MediaMuteToggle() {
-  const { muted, status, stale, retry, busy, error, toggle } = useMediaMute();
+function MediaMuteToggle({ media }: { media: ReturnType<typeof useMediaMute> }) {
+  const { muted, status, stale, retry, busy, error, toggle } = media;
   // Until the server has said, the box is not drawn ticked or unticked as if it knew.
   const known = status === 'loaded';
 
   return (
     <div className="ctrl-section ctrl-mute-section">
-      <span className="ctrl-label">commands</span>
+      <span className="ctrl-label">media</span>
       <label className={'ctrl-toggle' + (known && muted ? ' is-muted' : '')}>
         <input
           type="checkbox"
