@@ -187,6 +187,10 @@ export type StreamEvent = {
   receivedAt?: string;
   /** Stream session the event belongs to. Null for events recorded off-stream or before sessions were tracked. */
   sessionId?: string | null;
+  /** The actor's Twitch login (lowercase). Null for anonymous events and rows recorded before logins were stored. */
+  login?: string | null;
+  /** Raid viewers, gifted subs, or cheered bits. Null for kinds without a count and for older rows. */
+  amount?: number | null;
 };
 
 /** One person to thank at the end of the stream, with everything they did this session. */

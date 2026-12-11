@@ -6,7 +6,7 @@ import {
   TWITCH_AD_SCHEDULE_CACHE_MS,
   TWITCH_STREAM_STATUS_CACHE_MS,
 } from '../../shared/constants';
-import type { ChatEntry, SessionShoutout, ViewerRosterEntry } from '../../shared/api';
+import type { ChatEntry, SessionShoutout, StreamEvent, ViewerRosterEntry } from '../../shared/api';
 import { chatHighlight, getViewerRolesFromBadges } from '../../shared/roles';
 import { formatAgo } from '../../shared/time';
 import { twitchClient } from '../chat';
@@ -628,22 +628,7 @@ export function registerDashboardRoutes(app: express.Express, state: RuntimeStat
   });
 
   app.get('/api/dashboard/events', (_request, response) => {
-    const rows = db.prepare(`
-      select id, kind, actor, detail, tone, received_at as receivedAt, session_id as sessionId
-      from stream_events
-      order by received_at desc
-      limit 50
-    `).all() as Array<{
-      id: string; kind: string; actor: string; detail: string;
-      tone: string; receivedAt: string; sessionId: string | null;
-    }>;
-
-    if (rows.length > 0) {
-      response.json(rows.map(r => ({ ...r, ago: formatAgo(r.receivedAt) })));
-      return;
-    }
-
-    response.json([]);
+    response.json(listRecentStreamEvents());
   });
 
   // Everyone worth thanking this session, newest activity first. Unlike the
@@ -652,6 +637,25 @@ export function registerDashboardRoutes(app: express.Express, state: RuntimeStat
   app.get('/api/dashboard/session-shoutouts', (_request, response) => {
     response.json(getSessionShoutouts());
   });
+}
+
+const selectRecentStreamEvents = db.prepare(`
+  select id, kind, actor, detail, tone, received_at as receivedAt, session_id as sessionId,
+         actor_login as login, amount
+  from stream_events
+  order by received_at desc
+  limit 50
+`);
+
+/**
+ * The dashboard's event feed seed: the newest 50 events. `login` lets the
+ * "Needs you" queue shout out a raider whose display name is localized, and
+ * `amount` gives it the raid's viewer count without parsing the detail line.
+ * Both are null on rows recorded before they were stored.
+ */
+export function listRecentStreamEvents(): StreamEvent[] {
+  const rows = selectRecentStreamEvents.all() as Array<Omit<StreamEvent, 'ago'>>;
+  return rows.map(row => ({ ...row, ago: formatAgo(row.receivedAt ?? '') }));
 }
 
 // An allowlist, matching the attention feed's: a new non-thankable kind must not

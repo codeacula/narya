@@ -40,7 +40,9 @@ function emitStreamEvent(kind: string, actor: string, detail: string, tone: stri
   const login = actorLogin?.toLowerCase() || null;
   const storedAmount = typeof amount === 'number' && Number.isFinite(amount) ? Math.trunc(amount) : null;
   insertStreamEvent.run(id, kind, actor, detail, tone, receivedAt, sessionId, login, storedAmount);
-  broadcast('stream:event', { id, kind, actor, detail, tone, ago: 'just now', receivedAt, sessionId });
+  broadcast('stream:event', {
+    id, kind, actor, detail, tone, ago: 'just now', receivedAt, sessionId, login, amount: storedAmount,
+  });
   return id;
 }
 
