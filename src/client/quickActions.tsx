@@ -1,17 +1,13 @@
-// Manual automation triggers, rendered as buttons on the tablet and in the dashboard's
-// Live controls column (ui/panels/QuickActionsGrid.tsx). useQuickActions stays separate
-// from either surface's chrome.
+// Manual automation triggers, rendered as quick-action buttons by QuickActionsGrid
+// (ui/panels/QuickActionsGrid.tsx) in the dashboard's Live controls column and on the
+// tablet. useQuickActions stays separate from either surface's chrome.
 import React from 'react';
 import type { Action, AutomationTrigger, CategoryModulesResponse, Counter, CountersResponse, TriggerRunResult } from '../shared/api';
 import { getActions, getAutomationTriggers, getCategoryModules, getCounters, runAutomationTrigger } from './services/dashboard';
 import { useSocket } from './realtime';
 import { useLiveValueState } from './liveValue';
 import { triggerActionFacts, type MuteScope } from './quickActionFace';
-import { runResultTone } from './pages/settings/automation';
 import { errorMessage } from './errors';
-import { EmptyState } from './ui/emptyState';
-import { ListUnavailable, SettingsAnnouncer } from './pages/settings/shared';
-import { listFace } from './pages/settings/listState';
 
 export type QuickAction = {
   id: string;
@@ -135,53 +131,4 @@ export function useQuickActions(): QuickActionsState {
   );
 
   return { actions, loading, loadError, runError, retry, runs, runningId, run, counters };
-}
-
-/** Tablet variant: reuses the tablet's own button chrome from styles.css. */
-export function TabletQuickActions() {
-  const { actions, loading, loadError, runError, retry, runs, runningId, run } = useQuickActions();
-  const face = listFace({ loading, loadFailed: loadError !== null, count: actions.length });
-
-  return (
-    <section className="tablet-panel quick-actions-panel">
-      <div className="tablet-panel-header">
-        <div>
-          <p className="eyebrow">Automation</p>
-          <h2>Quick actions</h2>
-        </div>
-      </div>
-
-      {/* The load error is the unavailable face below, not this line: drawing both
-          put "No quick actions" under "Could not load quick actions". */}
-      <SettingsAnnouncer error={runError} />
-      {runError && <p className="tablet-error" aria-hidden="true">{runError}</p>}
-
-      <div className="tablet-button-grid">
-        {face === 'unavailable' ? (
-          <ListUnavailable size="note" title="Quick actions unavailable" onRetry={retry} retrying={loading} />
-        ) : face === 'loading' ? (
-          <EmptyState size="note" title="Loading quick actions…" />
-        ) : face === 'empty' ? (
-          <EmptyState size="note" title="No quick actions">
-            Add a Manual button trigger in Settings → Automation.
-          </EmptyState>
-        ) : actions.map(action => {
-          const result = runs[action.id];
-          const tone = result ? runResultTone(result) : null;
-          return (
-            <button
-              key={action.id}
-              className={tone ? `quick-action-tone-${tone}` : undefined}
-              disabled={runningId === action.id || !action.armed}
-              title={action.armed ? undefined : `Only fires while ${action.moduleName} is the active module.`}
-              onClick={() => run(action.id)}
-            >
-              {action.label}
-              {runningId === action.id ? ' …' : ''}
-            </button>
-          );
-        })}
-      </div>
-    </section>
-  );
 }

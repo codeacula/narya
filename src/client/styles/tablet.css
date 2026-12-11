@@ -1,0 +1,633 @@
+/* ── Tablet (2026-12 redesign) ─────────────────────────────────────────────
+   docs/design/2026-12-redesign/tablet.html. Landscape (1368×912) never scrolls as a
+   page: a 60px top bar over two columns, the controls on the left and "Needs you" over
+   chat on the right, each scrolling on its own. Portrait (`.is-portrait`, set from the
+   orientation in Tablet.tsx) stacks the same pieces.
+
+   Touch floor: every control is at least 44px tall, AutoMod's Allow/Deny 48px.
+
+   Specificity: styles.css gives every `.tablet-shell button` a large default chrome,
+   and its `:hover:not(:disabled)` rule (0,3,1) repaints border and background — which a
+   touch screen keeps after a tap. Neutral buttons here accept that; anything whose
+   colour is its meaning (the lit mute, the current scene, Allow/Deny, the gold
+   buttons) is written `.tablet-shell.tb-shell …` with enough classes to keep it. */
+
+.tablet-shell.tb-shell {
+  height: 100vh;
+  height: 100dvh;
+  min-height: 0;
+  overflow: hidden;
+  padding: 0;
+  display: grid;
+  grid-template-rows: 60px minmax(0, 1fr);
+  background: var(--bg-2);
+}
+
+/* ---------- Top bar ---------- */
+.tb-shell > .tb-top {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 18px;
+  min-width: 0;
+  margin: 0;
+  padding: 0 16px;
+  background: var(--bg-void);
+  border-bottom: 1px solid var(--border-1);
+}
+.tb-live {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  flex: none;
+  font-family: var(--font-mono);
+  font-size: 20px;
+  font-weight: 600;
+  color: var(--gold-500);
+  white-space: nowrap;
+}
+.tb-live small {
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--fg-3);
+}
+.tb-live.is-live small { color: var(--danger-fg); }
+.tb-stat {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--font-mono);
+  font-size: 13px;
+  color: var(--fg-2);
+}
+.tb-stat b { color: var(--fg-1); font-weight: 500; }
+.tb-stat.is-warning { color: var(--gold-300); }
+.tb-top-spacer { flex: 1; }
+.tb-shell .tb-mute {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  flex: none;
+  height: 44px;
+  min-height: 44px;
+  padding: 0 16px;
+  border: 1px solid var(--border-2);
+  border-radius: var(--radius-2);
+  background: transparent;
+  color: var(--fg-2);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+.tablet-shell.tb-shell .tb-mute.is-on,
+.tablet-shell.tb-shell .tb-mute.is-on:hover:not(:disabled) {
+  border-color: var(--warning-border);
+  background: var(--warning-bg);
+  color: var(--gold-300);
+}
+/* The switch glyph: a pill with a knob, right and gold when on. */
+.tb-switch {
+  position: relative;
+  flex: none;
+  width: 36px;
+  height: 20px;
+  border: 1px solid var(--border-2);
+  border-radius: 10px;
+  background: var(--bg-3);
+}
+.tb-switch::after {
+  content: '';
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--silver-400);
+  transition: left var(--dur-fast) var(--ease-out);
+}
+.is-on > .tb-switch,
+input:checked + .tb-switch { background: var(--gold-700); border-color: var(--gold-500); }
+.is-on > .tb-switch::after,
+input:checked + .tb-switch::after { left: 18px; background: var(--ivory-50); }
+.tb-iconlink {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  height: 44px;
+  padding: 0 12px;
+  border: 1px solid var(--border-1);
+  border-radius: var(--radius-2);
+  color: var(--fg-2);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  white-space: nowrap;
+}
+.tb-iconlink:hover { color: var(--gold-400); border-color: var(--border-3); }
+
+/* ---------- Body ---------- */
+.tb-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 470px;
+  min-height: 0;
+}
+.tb-left {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+  min-height: 0;
+  padding: 12px 14px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border-right: 1px solid var(--border-1);
+}
+.tb-right {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  background: var(--bg-1);
+}
+.tb-section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  flex: none;
+}
+.tb-eyebrow {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 18px;
+  min-width: 0;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--fg-3);
+}
+.tb-eyebrow > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tb-eyebrow > :last-child:not(:first-child) { margin-left: auto; flex: none; max-width: 60%; }
+.tb-chip {
+  padding: 3px 8px;
+  border: 1px solid var(--border-1);
+  border-radius: var(--radius-2);
+  color: var(--fg-2);
+  letter-spacing: 0.04em;
+  text-transform: none;
+}
+.tb-note { margin: 0; font-size: 13px; line-height: 1.4; color: var(--fg-2); }
+.tb-note--problem { color: var(--danger-fg); }
+.tb-note--warning { color: var(--warning-fg); }
+.tb-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex: none;
+  padding: 4px 4px 4px 12px;
+  border: 1px solid var(--danger-border);
+  border-radius: var(--radius-2);
+  background: var(--danger-bg);
+}
+
+/* Small buttons (44px): clear, retry, the sheet's cancel. */
+.tb-shell .tb-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  flex: none;
+  height: 44px;
+  min-height: 44px;
+  padding: 0 14px;
+  border: 1px solid var(--border-2);
+  border-radius: var(--radius-2);
+  background: var(--bg-2);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  letter-spacing: 0.04em;
+}
+.tablet-shell.tb-shell .tb-btn.tb-btn--gold,
+.tablet-shell.tb-shell .tb-btn.tb-btn--gold:hover:not(:disabled) {
+  border-color: var(--gold-500);
+  background: var(--gold-500);
+  color: var(--navy-900);
+  font-weight: 700;
+}
+.tb-row { display: flex; gap: 8px; }
+.tb-row .tb-btn { flex: 1; }
+
+/* ---------- Scenes ---------- */
+.tb-scenes {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(118px, 1fr));
+  gap: 8px;
+}
+.tb-shell .tb-scene {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  min-width: 0;
+  height: 72px;
+  min-height: 72px;
+  padding: 4px 8px;
+  border: 1px solid var(--border-2);
+  border-radius: var(--radius-2);
+  background: var(--bg-1);
+  font-size: 15px;
+  font-weight: 600;
+}
+.tb-scene > span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tb-scene small {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 400;
+  letter-spacing: 0.06em;
+  color: var(--fg-3);
+}
+.tb-shell .tb-scene--brb { border-color: var(--note-border); }
+.tablet-shell.tb-shell .tb-scene.is-current,
+.tablet-shell.tb-shell .tb-scene.is-current:disabled {
+  border-color: var(--gold-500);
+  background: var(--gold-500);
+  color: var(--navy-900);
+  opacity: 1;
+}
+/* On a break the BRB button goes arcane, the break card's colour, not live gold. */
+.tablet-shell.tb-shell .tb-scene--brb.is-current,
+.tablet-shell.tb-shell .tb-scene--brb.is-current:disabled {
+  border-color: var(--note-fg);
+  background: var(--note-fg);
+}
+.tb-scene.is-current small { color: var(--navy-700); }
+.tablet-shell.tb-shell .tb-scene--transition,
+.tablet-shell.tb-shell .tb-scene--transition:hover:not(:disabled) {
+  border-color: var(--arcane-400);
+  background: rgba(107, 79, 184, 0.14);
+}
+
+/* ---------- Quick actions (QuickActionsGrid, the dashboard's, at touch size) ---------- */
+.tb-qa .lc-qa-grid { grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 8px; }
+.tb-shell .tb-qa .lc-qa {
+  min-height: 72px;
+  gap: 3px;
+  padding: 6px 10px;
+  border: 1px solid var(--border-2);
+  background: var(--bg-1);
+}
+.tb-qa .lc-qa-label { font-size: 15px; }
+.tb-qa .lc-qa-state { font-size: 10px; }
+.tb-shell .tb-qa .lc-qa--off { border-style: dashed; background: transparent; }
+.tb-qa .lc-qa--off .lc-qa-state { color: var(--gold-300); }
+.tb-qa .lc-note { font-family: var(--font-body); font-size: 13px; letter-spacing: 0; color: var(--fg-2); }
+
+/* ---------- Pads ---------- */
+.tb-pads {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(128px, 1fr));
+  gap: 8px;
+}
+.tb-shell .tb-pad {
+  position: relative;
+  display: flex;
+  align-items: flex-end;
+  min-width: 0;
+  height: 90px;
+  min-height: 90px;
+  padding: 8px 10px 10px 14px;
+  overflow: hidden;
+  border: 1px solid var(--border-1);
+  border-radius: var(--radius-2);
+  background: var(--bg-3);
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 1.15;
+  text-align: left;
+}
+.tb-pad::before {
+  content: '';
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 4px;
+  background: var(--pad-accent, var(--info-base));
+  opacity: 0.85;
+}
+.tb-shell .tb-pad--clip { background: var(--bg-1); }
+.tb-pad-len {
+  position: absolute;
+  top: 7px;
+  right: 8px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--fg-3);
+}
+.tb-pad--clip .tb-pad-len { color: var(--note-fg); }
+.tb-pad-name {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+.tb-shell .tb-pad.is-playing { box-shadow: inset 0 0 0 2px var(--gold-500); }
+.tb-pad-prog {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  height: 4px;
+  background: var(--gold-500);
+  transition: width 200ms linear;
+}
+.tb-shell .tb-pad--more,
+.tb-shell .tb-pad--stop {
+  border-style: dashed;
+  background: transparent;
+  color: var(--fg-2);
+}
+.tb-pad--more::before,
+.tb-pad--stop::before { display: none; }
+.tb-pads-section.is-dimmed .tb-pad:not(.tb-pad--stop) { opacity: 0.45; }
+.tb-pads-section.is-dimmed .tb-eyebrow { color: var(--warning-fg); }
+
+/* ---------- Dock: checklist and pinned card ---------- */
+.tb-dock {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  flex: 1 1 160px;
+  min-height: 160px;
+  margin-top: auto;
+}
+.tb-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  min-height: 0;
+  padding: 8px 12px 10px;
+  overflow: hidden;
+  border: 1px solid var(--border-1);
+  border-radius: var(--radius-3);
+  background: var(--bg-1);
+}
+.tb-shell .tb-chip-btn {
+  height: 44px;
+  min-height: 44px;
+  padding: 0 10px;
+  border: 1px solid var(--border-1);
+  background: transparent;
+  color: var(--fg-2);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  letter-spacing: 0.04em;
+  text-transform: none;
+}
+.tablet-shell.tb-shell .tb-chip-btn.is-on,
+.tablet-shell.tb-shell .tb-chip-btn.is-on:hover:not(:disabled) {
+  border-color: var(--success-border);
+  background: var(--success-bg);
+  color: var(--success-fg);
+}
+.tb-select {
+  flex: none;
+  min-height: 44px;
+  padding: 0 10px;
+  border: 1px solid var(--border-2);
+  border-radius: var(--radius-2);
+  background: var(--bg-2);
+  color: var(--fg-1);
+  font: 14px var(--font-body);
+}
+.tb-checks {
+  flex: 1;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+.tb-shell .tb-check {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 44px;
+  padding: 0 2px;
+  border: 0;
+  border-top: 1px solid rgba(162, 170, 188, 0.08);
+  border-radius: 0;
+  background: transparent;
+  font-size: 15px;
+  text-align: left;
+}
+.tb-checks li:first-child .tb-check { border-top: 0; }
+.tb-check-box {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 24px;
+  height: 24px;
+  border: 1px solid var(--border-2);
+  border-radius: 5px;
+}
+.tb-check-text { min-width: 0; overflow-wrap: anywhere; }
+.tb-check.is-done { color: var(--fg-3); }
+.tb-check.is-done .tb-check-text { text-decoration: line-through; }
+.tb-check.is-done .tb-check-box { border-color: var(--success-border); background: var(--success-bg); color: var(--success-fg); }
+.tb-pinned-text {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  margin: 0;
+  overflow: hidden;
+  color: var(--fg-1);
+  font-size: 14px;
+  line-height: 1.4;
+}
+.tb-pinned-text.is-empty { color: var(--fg-3); }
+.tb-pinned .tb-row { margin-top: auto; }
+
+/* ---------- Right column ---------- */
+.tb-rhead {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+  min-height: 52px;
+  padding: 0 14px;
+  border-bottom: 1px solid var(--border-1);
+}
+.tb-rhead-title {
+  margin: 0;
+  color: var(--fg-1);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+}
+.tb-count {
+  padding: 1px 6px;
+  border: 1px solid var(--border-1);
+  border-radius: var(--radius-2);
+  color: var(--fg-3);
+  font-family: var(--font-mono);
+  font-size: 11px;
+}
+.tb-rhead-spacer { flex: 1; }
+.tb-shell .tb-rhead .att-dismiss {
+  height: 44px;
+  min-height: 44px;
+  padding: 0 12px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+
+/* Needs you: sized to its rows, at most about half the column, then it scrolls. */
+.tb-needs {
+  display: flex;
+  flex-direction: column;
+  flex: 0 1 auto;
+  min-height: 0;
+  max-height: 52%;
+  border-bottom: 1px solid var(--border-2);
+}
+.tb-needs-body { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; overflow: hidden; }
+.tb-needs-note { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 6px 14px; }
+.tb-needs .att-feed > .empty-state { align-items: flex-start; padding: 12px 14px; text-align: left; }
+.tb-needs .att-row { padding: 10px 14px; gap: 8px; }
+/* One line of kind, then the name and the message on one line (the mockup's row), so
+   a row is about 110px and three fit before the list scrolls. The eyebrow names the
+   kind, so the icon goes. */
+.tb-needs .att-row > .evt-icon { display: none; }
+.tb-needs .att-row .evt-body {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: 8px;
+  flex-basis: 100%;
+  padding-right: 56px;
+}
+.tb-needs .att-row .att-eyebrow { flex-basis: 100%; }
+.tb-needs .att-row .att-actor { flex: none; max-width: 55%; font-size: 18px; }
+.tb-needs .att-row .evt-detail { flex: 1 1 0; min-width: 0; font-size: 14px; color: var(--fg-2); }
+.tb-needs .att-row .att-result { flex-basis: 100%; }
+.tb-needs .att-row .evt-ago { position: absolute; top: 10px; right: 14px; width: auto; }
+.tb-needs .att-acts { width: 100%; margin-left: 0; gap: 8px; }
+/* Allow stays at the left, Deny goes to the far right edge: the gap takes the rest. */
+.tb-needs .att-act-gap { flex: 1; width: auto; }
+.tablet-shell.tb-shell .tb-needs .att-act {
+  height: 48px;
+  min-height: 48px;
+  padding: 0 16px;
+  font-family: var(--font-mono);
+  font-size: 13px;
+  font-weight: 600;
+}
+.tb-needs .att-act--done { margin-left: auto; min-width: 56px; }
+.tablet-shell.tb-shell .tb-needs .att-act.att-act--allow,
+.tablet-shell.tb-shell .tb-needs .att-act.att-act--allow:hover:not(:disabled) {
+  flex: 0 1 150px;
+  border-color: var(--success-border);
+  background: var(--success-bg);
+  color: var(--success-fg);
+}
+.tablet-shell.tb-shell .tb-needs .att-act.att-act--deny,
+.tablet-shell.tb-shell .tb-needs .att-act.att-act--deny:hover:not(:disabled) {
+  flex: 0 1 150px;
+  border-color: var(--danger-border);
+  background: var(--danger-bg);
+  color: var(--danger-fg);
+}
+.tablet-shell.tb-shell .tb-needs .att-act.att-act--shoutout.out-btn--idle,
+.tablet-shell.tb-shell .tb-needs .att-act.att-act--shoutout.out-btn--idle:hover:not(:disabled) {
+  border-color: var(--gold-500);
+  background: var(--gold-500);
+  color: var(--navy-900);
+  font-weight: 700;
+}
+.tb-shell .tb-needs .att-more { height: 44px; font-size: 11px; }
+
+/* Chat: the dashboard's Chat with its toolbar at touch size. */
+.tb-chat { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; }
+.tb-chat-body.tablet-chat-body { flex: 1; height: auto; min-height: 0; }
+.tb-seg {
+  display: flex;
+  margin-left: auto;
+  overflow: hidden;
+  border: 1px solid var(--border-2);
+  border-radius: var(--radius-2);
+}
+.tablet-shell.tb-shell .tb-seg button {
+  height: 44px;
+  min-height: 44px;
+  padding: 0 16px;
+  border: 0;
+  border-right: 1px solid var(--border-2);
+  border-radius: 0;
+  background: transparent;
+  color: var(--fg-3);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+.tablet-shell.tb-shell .tb-seg button:last-child { border-right: 0; }
+.tablet-shell.tb-shell .tb-seg button.active,
+.tablet-shell.tb-shell .tb-seg button.active:hover:not(:disabled) {
+  background: var(--gold-500);
+  color: var(--navy-900);
+  font-weight: 700;
+}
+.tb-chat .chat-bar { padding: 6px 14px; }
+.tb-chat .chat-search { min-height: 44px; font-size: 14px; }
+.tablet-shell.tb-shell .tb-chat .chat-bar button {
+  height: 44px;
+  min-height: 44px;
+  padding: 0 14px;
+  border: 1px solid var(--border-1);
+  background: transparent;
+  font-family: var(--font-mono);
+  font-size: 11px;
+}
+/* A chat row's name opens the viewer. It stays one line of text, but its tap target is
+   44px: the negative margins keep the row's line height while the box grows. Equal
+   specificity to styles.css's inline-text rule for it, and later, so this wins. */
+.tablet-shell.tb-shell .tb-chat button.msg-user,
+.tablet-shell.tb-shell .tb-chat button.msg-user:hover:not(:disabled),
+.tablet-shell.tb-shell .tb-chat button.msg-user:active:not(:disabled) {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  margin-block: -11px;
+  vertical-align: middle;
+}
+
+/* ---------- Portrait: the same pieces, stacked ---------- */
+.tb-shell.is-portrait .tb-body {
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr);
+}
+.tb-shell.is-portrait .tb-left {
+  max-height: 66vh;
+  max-height: 66dvh;
+  border-right: 0;
+  border-bottom: 1px solid var(--border-2);
+}
+.tb-shell.is-portrait .tb-scenes { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.tb-shell.is-portrait .tb-pads { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.tb-shell.is-portrait .tb-dock { flex: none; min-height: 0; height: 170px; margin-top: 0; }
+.tb-shell.is-portrait > .tb-top { gap: 12px; }
+.tb-shell.is-portrait .tb-needs { max-height: 50%; }

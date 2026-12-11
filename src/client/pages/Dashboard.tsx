@@ -62,6 +62,7 @@ import { pickDashboardLayout, useClassicLayout, useViewportWidth } from '../dash
 import { DashboardStage, ClassicLayoutToggle } from '../ui/dashboardStage';
 import { StatusBar } from '../ui/statusBar';
 import { useLiveValueState } from '../liveValue';
+import { EMPTY_DASHBOARD_STATUS as EMPTY_STATUS, EMPTY_OBS_STATUS } from '../dashboardStatus';
 
 /* ---------------- constants ---------------- */
 
@@ -80,60 +81,6 @@ const RIGHT_TAB_TITLE: Record<RightTab, string> = {
 };
 
 type PoppedState = { x: number; y: number; w: number; h: number };
-
-const EMPTY_STATUS: DashboardStatus = {
-  channel: '',
-  chatConnection: 'UNKNOWN',
-  obsConnected: false,
-  eventSubConnected: false,
-  eventSubError: null,
-  redisConnected: false,
-  lastPublishError: null,
-  eventSubFailedSubscriptions: [],
-  twitchAuthenticated: false,
-  twitchAuthSource: null,
-  twitchTokenExpiresAt: null,
-  twitchMissingScopes: [],
-  twitchBotAuthenticated: false,
-  twitchBotAuthSource: null,
-  twitchBotTokenExpiresAt: null,
-  twitchBotMissingScopes: [],
-  streamActive: null,
-  uptimeSeconds: null,
-  streamStartedAt: null,
-  uptimeSource: null,
-  viewerCount: null,
-  activeChatters: 0,
-  sessionChatters: 0,
-  knownChatters: 0,
-  streamSessionId: null,
-  streamSessionStartedAt: null,
-  bitrateKbps: null,
-  congestion: null,
-  totalFrames: null,
-  droppedFrames: null,
-  laggedFrames: null,
-  adBreakEndsAt: null,
-  adScheduleStatus: 'not_configured',
-  adScheduleError: null,
-  nextAdAt: null,
-  lastAdAt: null,
-  adBreakDurationSeconds: null,
-  prerollFreeTimeSeconds: null,
-  snoozeCount: null,
-  snoozeRefreshAt: null,
-};
-
-const EMPTY_OBS_STATUS: ObsStatus = {
-  connected: false,
-  scenes: [],
-  scenePrefix: '',
-  currentProgramScene: null,
-  currentPreviewScene: null,
-  studioMode: false,
-  lastError: null,
-  updatedAt: new Date(0).toISOString(),
-};
 
 /* ---------------- Dashboard page ---------------- */
 

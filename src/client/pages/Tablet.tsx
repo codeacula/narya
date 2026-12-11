@@ -1,34 +1,67 @@
 import React from 'react';
-import type { HoldingScene, ObsStatus } from '../../shared/api';
-import { AutomodQuickActions } from '../automod';
-import { TabletChatPanel } from '../tabletChat';
-import { TabletQuickActions } from '../quickActions';
+import type { CategoryModulesResponse, DashboardStatus, ObsStatus } from '../../shared/api';
+import { TabletChatPanel, useTabletLive, type TabletLive } from '../tabletChat';
 import { useClipButtons } from '../clips';
 import { useCountdown } from '../countdown';
-import { endsAtFor, useHoldingSceneControls } from '../holdingScenes';
+import { useHoldingScenes } from '../holdingScenes';
 import { usePinnedCardControls } from '../pinnedCard';
 import { activeChecklist, checklistProgress, checklistShowFace, useChecklistControls } from '../checklists';
-import { clearOffered, holdingReadoutText, liveValueProblem, pinnedCardReadout } from '../controlFaces';
+import { clearOffered, liveValueProblem, pinnedCardReadout } from '../controlFaces';
 import { ControlProblem } from '../ui/controlProblem';
-import type { LiveValueStatus } from '../liveValue';
 import { MEDIA_MUTE_LABEL, useMediaMute } from '../mediaMute';
 import { useSocket } from '../realtime';
 import { useSoundButtons } from '../sounds';
 import { sceneLabel, switchableScenes } from '../scenes';
+import { holdingAct } from '../holdingDisclosure';
+import { useLiveValueState } from '../liveValue';
+import { useLoadOnce } from '../loadOnce';
+import { EMPTY_OBS_STATUS } from '../dashboardStatus';
 import {
+  getCategoryModules,
+  getMediaAssets,
   getObsStatus,
+  pinChatMessage,
   playClipButton,
   playSoundButton,
+  sendChatMessage,
+  sendViewerShoutout,
+  stopAllMedia,
   switchObsScene,
   triggerObsTransition,
 } from '../services/dashboard';
 import { errorMessage } from '../errors';
 import { obsNotice } from '../obsNotice';
-import { obsConnectionDot, obsConnectionLabel } from '../connectionWords';
-import { EmptyState } from '../ui/emptyState';
+import { obsConnectionLabel } from '../connectionWords';
 import { ListUnavailable, SettingsAnnouncer } from './settings/shared';
-import { listFace } from './settings/listState';
 import { Icon } from '../ui/icons';
+import { useStatBarModel } from '../ui/statBarModel';
+import { adCountdownValue, categoryReading, UNKNOWN_VALUE } from '../ui/statBarText';
+import { QuickActionsGrid } from '../ui/panels/QuickActionsGrid';
+import { AttentionDismissAll, AttentionPanel } from '../ui/panels/AttentionPanel';
+import { useAttention, useAttentionSettings } from '../attention';
+import type { AttentionActionDeps } from '../attentionRows';
+import { useAutomodQueue, type AutomodQueueController } from '../automod';
+import {
+  buildPads,
+  formatPadLength,
+  padLengthMs,
+  padPlayFace,
+  stopAfterForSrc,
+  useFileDurations,
+  usePadPlayback,
+  visiblePads,
+  type Pad,
+} from '../soundPads';
+
+/**
+ * The tablet (2026-12 redesign, docs/design/2026-12-redesign/tablet.html).
+ *
+ * Landscape (1368×912) never scrolls as a page: a 60px top bar, then the controls on the
+ * left (scenes, quick actions, every sound and clip pad, a dock with the checklist and
+ * the pinned card) and, on the right, "Needs you" over chat, each scrolling on its own.
+ * Portrait (912×1368) stacks the same pieces: controls on top, Needs you and chat below.
+ * Every control is at least 44px tall; AutoMod's Allow and Deny are 48px, apart.
+ */
 
 // Dropping focus after a tap keeps a tablet's on-screen button from staying
 // visually "stuck" highlighted. Keyboard activation (Enter/Space) also fires
@@ -39,21 +72,22 @@ function blurIfPointer(event: React.MouseEvent<HTMLButtonElement>): void {
   if (pointerType || event.detail > 0) event.currentTarget.blur();
 }
 
-const emptyObsStatus: ObsStatus = {
-  connected: false,
-  scenes: [],
-  scenePrefix: '',
-  currentProgramScene: null,
-  currentPreviewScene: null,
-  studioMode: false,
-  lastError: null,
-  updatedAt: new Date(0).toISOString(),
-};
+function useMediaQuery(query: string): boolean {
+  const [matches, setMatches] = React.useState(() => typeof window !== 'undefined' && window.matchMedia(query).matches);
+  React.useEffect(() => {
+    const list = window.matchMedia(query);
+    const update = () => setMatches(list.matches);
+    update();
+    list.addEventListener('change', update);
+    return () => list.removeEventListener('change', update);
+  }, [query]);
+  return matches;
+}
 
 function useObsStatus() {
-  const [obsStatus, setObsStatus] = React.useState<ObsStatus>(emptyObsStatus);
+  const [obsStatus, setObsStatus] = React.useState<ObsStatus>(EMPTY_OBS_STATUS);
   const [error, setError] = React.useState<string | null>(null);
-  // Until the first status lands, `emptyObsStatus` says "disconnected" — which is a
+  // Until the first status lands, `EMPTY_OBS_STATUS` says "disconnected" — which is a
   // placeholder, not a fact, and must not be reported as OBS being down.
   const [loaded, setLoaded] = React.useState(false);
 
@@ -81,127 +115,311 @@ function useObsStatus() {
   return { obsStatus, setObsStatus, loaded, error };
 }
 
-const HOLDING_PRESETS = [5, 10, 15] as const;
-const HOLDING_SCENES: { scene: HoldingScene; label: string }[] = [
-  { scene: 'starting', label: 'Starting soon' },
-  { scene: 'brb', label: 'Be right back' },
-];
+/* ---------------- Top bar ---------------- */
 
-function HoldingReadout({ endsAt, status }: { endsAt: string | null; status: LiveValueStatus }) {
+/** "ad in 16m", "ad running · 2:41 left", "pre-roll off · 3m left"; null when nothing is known. */
+function adLine(countdown: ReturnType<typeof useStatBarModel>['adCountdown']): string | null {
+  if (!countdown) return null;
+  const value = adCountdownValue(countdown);
+  if (countdown.mode === 'active') return `ad running · ${value}`;
+  if (countdown.mode === 'preroll') return `pre-roll off · ${value}`;
+  return `ad ${value}`;
+}
+
+function TabletTopBar({
+  status,
+  statusKnown,
+  scene,
+  category,
+  media,
+}: {
+  status: DashboardStatus;
+  statusKnown: boolean;
+  scene: string | null;
+  category: string | null;
+  media: ReturnType<typeof useMediaMute>;
+}) {
+  const model = useStatBarModel({
+    clock24: false,
+    onRunPreroll: () => {},
+    prerollBusy: false,
+    twitchMissingScopes: status.twitchMissingScopes,
+    streamActive: status.streamActive,
+    uptimeSeconds: status.uptimeSeconds,
+    uptimeSource: status.uptimeSource,
+    viewerCount: status.viewerCount,
+    bitrateKbps: status.bitrateKbps,
+    congestion: status.congestion,
+    totalFrames: status.totalFrames,
+    droppedFrames: status.droppedFrames,
+    laggedFrames: status.laggedFrames,
+    adBreakEndsAt: status.adBreakEndsAt,
+    adScheduleStatus: status.adScheduleStatus,
+    adScheduleError: status.adScheduleError,
+    nextAdAt: status.nextAdAt,
+    adBreakDurationSeconds: status.adBreakDurationSeconds,
+    prerollFreeTimeSeconds: status.prerollFreeTimeSeconds,
+    snoozeCount: status.snoozeCount,
+    obsConnected: status.obsConnected,
+  });
+  const live = statusKnown ? status.streamActive : null;
+  const ad = adLine(model.adCountdown);
+  const muteKnown = media.status === 'loaded';
+  const muted = muteKnown && media.muted;
+
+  return (
+    <header className="tb-top">
+      <span className={'tb-live' + (live === true ? ' is-live' : '')}>
+        <span className={'live-dot' + (live === true ? '' : ' offline')} aria-hidden="true" />
+        {live === true ? <>{model.uptime} <small>live</small></> : live === false ? <small>offline</small> : <small>—</small>}
+      </span>
+      {scene || category ? (
+        <span className="tb-stat tb-stat--scene">
+          {scene ? <b>{scene}</b> : null}
+          {scene && category ? ' · ' : null}
+          {category ?? null}
+        </span>
+      ) : null}
+      {status.viewerCount !== null ? <span className="tb-stat"><b>{status.viewerCount}</b> viewers</span> : null}
+      {ad ? <span className={'tb-stat' + (model.adCountdown?.mode === 'active' ? ' is-warning' : '')}>{ad}</span> : null}
+      <span className="tb-top-spacer" />
+      <button
+        type="button"
+        role="switch"
+        className={'tb-mute' + (muted ? ' is-on' : '')}
+        aria-checked={muteKnown ? media.muted : undefined}
+        disabled={media.busy || !muteKnown}
+        onClick={event => { blurIfPointer(event); media.toggle(!media.muted); }}
+        title="Silences media commands (Actions marked Quick Disable). Redemptions on unflagged actions still play."
+      >
+        <span className="tb-switch" aria-hidden="true" />
+        <span>{!muteKnown ? 'Mute state unknown' : MEDIA_MUTE_LABEL}</span>
+      </button>
+      <a className="tb-iconlink" href="/">dashboard ↗</a>
+    </header>
+  );
+}
+
+/* ---------------- Scenes ---------------- */
+
+/**
+ * The small line under a scene button: its countdown (while it is on screen, or still
+ * ahead), or "live" for the one on stream. A countdown left over from an earlier break
+ * that has run out is not news on a button nobody is looking at.
+ */
+function SceneSub({ endsAt, isCurrent, fallback }: { endsAt: string | null; isCurrent: boolean; fallback: string | null }) {
   const reading = useCountdown(endsAt);
-  // Never "no countdown" off a failed load: the scene may be counting down on stream.
-  return <span className="holding-readout">{holdingReadoutText(status, reading ? reading.label : null, 'no countdown')}</span>;
+  const text = reading && (isCurrent || reading.msRemaining > 0) ? reading.label : fallback;
+  return text ? <small>{text}</small> : null;
 }
 
-/**
- * Set or clear the Starting soon and Be right back countdowns from the tablet. Fine
- * adjustment and the Ending scene's "next stream" line stay on the dashboard.
- */
-function TabletHoldingScenes({ onError }: { onError: (message: string) => void }) {
-  const { state, status, busy, start, clear } = useHoldingSceneControls(onError);
+function TabletScenes({
+  obsStatus,
+  obsLoaded,
+  streamActive,
+  pendingAction,
+  notice,
+  onSwitch,
+  onTransition,
+}: {
+  obsStatus: ObsStatus;
+  obsLoaded: boolean;
+  streamActive: boolean | null;
+  pendingAction: string | null;
+  notice: ReturnType<typeof obsNotice>;
+  onSwitch: (scene: string) => void;
+  onTransition: () => void;
+}) {
+  const [holding] = useHoldingScenes();
+  const scenes = switchableScenes(obsStatus.scenes, obsStatus.scenePrefix);
+  const current = obsStatus.currentProgramScene;
+  const controlsDisabled = !obsStatus.connected || Boolean(pendingAction);
+  // The gold button marks the live scene, so the program is only named when it has no
+  // button (a non-switchable scene).
+  const programOffList = obsStatus.connected && current !== null && !scenes.includes(current);
+  const aside = !obsLoaded ? null
+    : !obsStatus.connected ? obsConnectionLabel(false)
+      : obsStatus.studioMode ? `studio · preview ${obsStatus.currentPreviewScene ? sceneLabel(obsStatus.currentPreviewScene, obsStatus.scenePrefix) : 'none'}`
+        : programOffList ? `program · ${current}`
+          : obsConnectionLabel(true);
+
   return (
-    <section className="tablet-panel holding-panel">
-      <div className="tablet-panel-header">
-        <div>
-          <p className="eyebrow">Scenes</p>
-          <h2>Countdowns</h2>
-        </div>
+    <section className="tb-section" aria-label="Scenes">
+      <div className="tb-eyebrow">
+        <span>scene</span>
+        {aside ? <span className="tb-chip">{aside}</span> : null}
       </div>
-      {HOLDING_SCENES.map(({ scene, label }) => {
-        const endsAt = endsAtFor(state, scene);
-        return (
-          <div className="media-group" key={scene}>
-            <p className="media-group-label">{label} <HoldingReadout endsAt={endsAt} status={status} /></p>
-            <div className="tablet-button-grid">
-              {HOLDING_PRESETS.map(minutes => (
-                <button
-                  key={minutes}
-                  disabled={busy}
-                  onClick={event => { blurIfPointer(event); void start(scene, minutes); }}
-                >
-                  {minutes} min
-                </button>
-              ))}
+      {notice ? (
+        <p className={'tb-note' + (notice.tone === 'offline' ? ' tb-note--warning' : ' tb-note--problem')} role="status" title={notice.detail ?? undefined}>
+          {notice.message}
+        </p>
+      ) : null}
+      {scenes.length > 0 ? (
+        <div className="tb-scenes" role="group" aria-label="Switch OBS scene">
+          {scenes.map(scene => {
+            const isCurrent = scene === current;
+            const act = holdingAct(scene, obsStatus.scenePrefix);
+            const endsAt = act === 'starting' ? holding.startingEndsAt : act === 'brb' ? holding.brbEndsAt : null;
+            const fallback = pendingAction === `scene:${scene}` ? 'switching…'
+              : isCurrent ? (streamActive === true ? 'live' : 'current') : null;
+            return (
               <button
-                disabled={busy || !clearOffered(status, endsAt !== null)}
-                onClick={event => { blurIfPointer(event); void clear(scene); }}
+                key={scene}
+                type="button"
+                className={'tb-scene' + (isCurrent ? ' is-current' : '') + (act ? ` tb-scene--${act}` : '')}
+                aria-pressed={isCurrent}
+                disabled={controlsDisabled || isCurrent}
+                onClick={event => { blurIfPointer(event); onSwitch(scene); }}
               >
-                Clear
+                <span>{sceneLabel(scene, obsStatus.scenePrefix)}</span>
+                <SceneSub endsAt={endsAt} isCurrent={isCurrent} fallback={fallback} />
               </button>
-            </div>
-          </div>
-        );
-      })}
-    </section>
-  );
-}
-
-/**
- * What the pinned card shows and a clear button. Pinning a question is a button on a
- * chat row (the chat panel is on this surface too); topic entry stays on the dashboard.
- */
-function TabletPinnedCard({ onError }: { onError: (message: string) => void }) {
-  const { card, status, busy, clear } = usePinnedCardControls(onError);
-  return (
-    <section className="tablet-panel pinned-panel">
-      <div className="tablet-panel-header">
-        <div>
-          <p className="eyebrow">On stream</p>
-          <h2>Pinned card</h2>
+            );
+          })}
+          {obsStatus.studioMode ? (
+            <button type="button" className="tb-scene tb-scene--transition" disabled={controlsDisabled} onClick={onTransition}>
+              <span>Transition</span>
+              <small>{pendingAction === 'transition' ? 'running…' : 'preview → live'}</small>
+            </button>
+          ) : null}
         </div>
+      ) : obsStatus.connected ? (
+        <p className="tb-note">OBS reports no scenes to switch between.</p>
+      ) : null}
+    </section>
+  );
+}
+
+/* ---------------- Pads ---------------- */
+
+const SOUND_ACCENTS = ['var(--gold-500)', 'var(--danger-base)', 'var(--note-base)', 'var(--info-base)', 'var(--success-base)', 'var(--silver-400)'];
+/** Portrait shows this many tiles of pads (the last one "more") before the stop-all tile. */
+const PORTRAIT_PAD_SLOTS = 11;
+
+function TabletPads({ portrait, dimmed, onError }: { portrait: boolean; dimmed: boolean; onError: (message: string) => void }) {
+  const sounds = useSoundButtons();
+  const clips = useClipButtons();
+  // Only for the stop-after lengths: without it the pads still play, they just show
+  // fewer lengths, so a failed read stays quiet.
+  const assets = useLoadOnce(getMediaAssets, 'Could not load the media library');
+  const pads = React.useMemo(() => buildPads(sounds.items, clips.items), [sounds.items, clips.items]);
+  const durations = useFileDurations(React.useMemo(() => pads.map(pad => pad.src), [pads]));
+  const playback = usePadPlayback(durations);
+  const [expanded, setExpanded] = React.useState(false);
+  const [stopping, setStopping] = React.useState(false);
+
+  const lengthOf = (pad: Pad) => padLengthMs({ fileMs: durations.get(pad.src), stopAfterMs: stopAfterForSrc(assets.items, pad.src) });
+
+  const play = (pad: Pad) => {
+    const request = pad.kind === 'sound' ? playSoundButton(pad.id) : playClipButton(pad.id);
+    void request.then(playback.note).catch((caught: unknown) => onError(errorMessage(caught, `Could not play ${pad.label}`)));
+  };
+
+  const stopAll = () => {
+    setStopping(true);
+    playback.clear();
+    void stopAllMedia()
+      .catch((caught: unknown) => onError(errorMessage(caught, 'Could not stop the media')))
+      .finally(() => setStopping(false));
+  };
+
+  const loading = (sounds.loading && sounds.items.length === 0 && !sounds.error) || (clips.loading && clips.items.length === 0 && !clips.error);
+  const { shown, hidden } = visiblePads(pads, expanded || !portrait, PORTRAIT_PAD_SLOTS);
+  const soundCount = sounds.items.length;
+  const clipCount = clips.items.length;
+
+  return (
+    <section className={'tb-section tb-pads-section' + (dimmed ? ' is-dimmed' : '')} aria-label="Sounds and clips">
+      <div className="tb-eyebrow">
+        <span>sounds · {sounds.error ? '?' : soundCount}{dimmed ? ' · media commands muted' : ''}</span>
+        <span>clips · {clips.error ? '?' : clipCount}</span>
       </div>
-      <p className="media-group-label">{pinnedCardReadout(status, card).text}</p>
-      <div className="tablet-button-grid">
-        <button
-          disabled={busy || !clearOffered(status, card !== null)}
-          onClick={event => { blurIfPointer(event); void clear(); }}
-        >
-          Clear
-        </button>
+      {sounds.error ? <ListUnavailable size="note" title="Sounds unavailable" onRetry={sounds.retry} retrying={sounds.loading} /> : null}
+      {clips.error ? <ListUnavailable size="note" title="Clips unavailable" onRetry={clips.retry} retrying={clips.loading} /> : null}
+      {loading ? <p className="tb-note">Loading sounds and clips…</p> : null}
+      {!loading && pads.length === 0 && !sounds.error && !clips.error ? (
+        <p className="tb-note">No sounds or clips yet. Add sound and clip buttons in Settings → Content.</p>
+      ) : null}
+      <div className="tb-pads" role="group" aria-label="Pads">
+        {shown.map((pad, index) => {
+          const length = lengthOf(pad);
+          const face = padPlayFace(playback.plays, pad.src, playback.now);
+          const accent = pad.kind === 'clip' ? 'var(--note-fg)' : SOUND_ACCENTS[Math.floor(index / 2) % SOUND_ACCENTS.length];
+          const tag = [pad.kind === 'clip' ? 'clip' : null, length !== null ? formatPadLength(length) : null].filter(Boolean).join(' ');
+          return (
+            <button
+              key={pad.key}
+              type="button"
+              className={`tb-pad tb-pad--${pad.kind}` + (face.playing ? ' is-playing' : '')}
+              style={{ '--pad-accent': accent } as React.CSSProperties}
+              aria-label={`Play ${pad.kind === 'clip' ? 'clip ' : ''}${pad.label}${length !== null ? `, ${formatPadLength(length)}` : ''}`}
+              onClick={event => { blurIfPointer(event); play(pad); }}
+            >
+              {tag ? <span className="tb-pad-len" aria-hidden="true">{tag}</span> : null}
+              <span className="tb-pad-name">{pad.label}</span>
+              {face.progress !== null ? (
+                <span className="tb-pad-prog" aria-hidden="true" style={{ width: `${Math.round(face.progress * 1000) / 10}%` }} />
+              ) : null}
+            </button>
+          );
+        })}
+        {hidden > 0 ? (
+          <button type="button" className="tb-pad tb-pad--more" aria-expanded={false} onClick={() => setExpanded(true)}>
+            <span className="tb-pad-name">more · {hidden}</span>
+          </button>
+        ) : portrait && expanded && pads.length > PORTRAIT_PAD_SLOTS ? (
+          <button type="button" className="tb-pad tb-pad--more" aria-expanded={true} onClick={() => setExpanded(false)}>
+            <span className="tb-pad-name">fewer</span>
+          </button>
+        ) : null}
+        {pads.length > 0 ? (
+          <button
+            type="button"
+            className="tb-pad tb-pad--stop"
+            disabled={stopping}
+            onClick={event => { blurIfPointer(event); stopAll(); }}
+            title="Stop every sound and clip playing on stream, and drop the clip queue"
+          >
+            <span className="tb-pad-name"><span aria-hidden="true">■ </span>stop all</span>
+          </button>
+        ) : null}
       </div>
     </section>
   );
 }
 
+/* ---------------- Dock: checklist and pinned card ---------------- */
+
 /**
- * The active game checklist, for ticking goals off mid-game with a finger: each item is
- * a full-width button, plus the "show on stream" switch and a list picker (a game with
- * a linked list picks its own; this is for the rest). Renaming, adding and reordering
- * stay in Settings → Checklists and the dashboard.
- *
- * Nothing is drawn as known before it is: an unread switch is not "off" and an unread
- * state is not "no list" (checklistShowFace, liveValueProblem).
+ * The active game checklist, for ticking goals off mid-game with a finger, with the
+ * "show on stream" switch and a list picker. Renaming, adding and reordering stay in
+ * Settings → Checklists and the dashboard. Nothing is drawn as known before it is: an
+ * unread switch is not "off" and an unread state is not "no list".
  */
-function TabletChecklist({ onError }: { onError: (message: string) => void }) {
+function TabletChecklistCard({ onError }: { onError: (message: string) => void }) {
   const { state, status, stale, retry, busy, setActive, setShow, setDone } = useChecklistControls(onError);
   const known = status === 'loaded';
   const active = activeChecklist(state);
   const progress = active ? checklistProgress(active) : null;
   const show = checklistShowFace(status, state.showOnStream);
   return (
-    <section className="tablet-panel checklist-tablet-panel">
-      <div className="tablet-panel-header">
-        <div>
-          <p className="eyebrow">Checklist{progress ? ` · ${progress.done}/${progress.total} done` : ''}</p>
-          <h2>{active ? active.title : 'Checklist'}</h2>
-        </div>
+    <section className="tb-card tb-checklist" aria-label="Checklist">
+      <div className="tb-eyebrow">
+        <span>checklist{active ? ` · ${active.title}` : ''}</span>
         <button
           type="button"
-          className={'checklist-show-button' + (show.pressed ? ' active' : '')}
+          className={'tb-chip-btn' + (show.pressed ? ' is-on' : '')}
           aria-pressed={show.pressed}
           disabled={busy || show.locked}
           onClick={event => { blurIfPointer(event); void setShow(!state.showOnStream); }}
           title="Whether /overlay/checklist draws the active list"
         >
-          {/* The words are the button's name and state; the glyph only repeats them. */}
-          <Icon name="broadcast" size={18} aria-hidden="true" focusable="false" />
-          <span>{show.label}</span>
+          {progress ? `${progress.done}/${progress.total} · ` : ''}{show.label}
         </button>
       </div>
-
-      {known && state.lists.length > 0 ? (
+      {known && state.lists.length > 0 && (!active || state.lists.length > 1) ? (
         <select
-          className="checklist-tablet-select"
+          className="tb-select"
           aria-label="Active checklist"
           value={state.activeChecklistId ?? ''}
           disabled={busy}
@@ -211,105 +429,145 @@ function TabletChecklist({ onError }: { onError: (message: string) => void }) {
           {state.lists.map(list => <option key={list.id} value={list.id}>{list.title}</option>)}
         </select>
       ) : null}
-
-      {known && state.lists.length === 0 ? (
-        <EmptyState size="note" title="No checklists yet">Make one in Settings → Checklists.</EmptyState>
-      ) : null}
-      {known && state.lists.length > 0 && !active ? (
-        <p className="media-group-label checklist-tablet-note">No list active. Pick one above.</p>
-      ) : null}
-      {known && active && active.items.length === 0 ? (
-        <p className="media-group-label checklist-tablet-note">Nothing on this list yet. Add items on the dashboard.</p>
-      ) : null}
-
+      {known && state.lists.length === 0 ? <p className="tb-note">No checklists yet. Make one in Settings → Checklists.</p> : null}
+      {known && active && active.items.length === 0 ? <p className="tb-note">Nothing on this list yet. Add items on the dashboard.</p> : null}
       {active && active.items.length > 0 ? (
-        <ul className="checklist-tablet-items" aria-label={`${active.title} items`}>
+        <ul className="tb-checks" aria-label={`${active.title} items`}>
           {active.items.map(item => (
             <li key={item.id}>
               <button
                 type="button"
-                className={'checklist-tablet-item' + (item.done ? ' is-done' : '')}
+                className={'tb-check' + (item.done ? ' is-done' : '')}
                 aria-pressed={item.done}
                 disabled={busy}
                 onClick={event => { blurIfPointer(event); void setDone(active.id, item.id, !item.done); }}
               >
-                <span className="checklist-tablet-box" aria-hidden="true">
-                  {item.done ? <Icon name="check" size={18} aria-hidden="true" focusable="false" /> : null}
+                <span className="tb-check-box" aria-hidden="true">
+                  {item.done ? <Icon name="check" size={16} aria-hidden="true" focusable="false" /> : null}
                 </span>
-                <span className="checklist-tablet-text">{item.text}</span>
+                <span className="tb-check-text">{item.text}</span>
               </button>
             </li>
           ))}
         </ul>
       ) : null}
-
       <ControlProblem
         unreadable={liveValueProblem({ status, stale }, 'the checklists')}
         error={null}
         onRetry={retry}
-        className="tablet-error tablet-error--action"
+        className="tb-note tb-note--problem"
       />
     </section>
   );
 }
 
 /**
- * One soundboard group. A failed load is "unavailable" with a Retry, and a load still
- * in flight says so: both used to fall through to "No sounds yet" (see listFace).
+ * What the pinned card shows and a clear button. Pinning a question is a button on a
+ * chat row or a Needs-you row; topic entry stays on the dashboard.
  */
-function MediaButtons({
-  load,
-  noun,
-  empty,
-  onPlay,
-}: {
-  load: { items: { id: string; label: string }[]; loading: boolean; error: string | null; retry: () => void };
-  noun: string;
-  empty: React.ReactNode;
-  onPlay: (id: string) => void;
-}) {
-  const face = listFace({ loading: load.loading, loadFailed: load.error !== null, count: load.items.length });
-  if (face === 'unavailable') {
-    return <ListUnavailable size="note" title={`${noun} unavailable`} onRetry={load.retry} retrying={load.loading} />;
-  }
-  if (face === 'loading') return <EmptyState size="note" title={`Loading ${noun.toLowerCase()}…`} />;
-  if (face === 'empty') return <>{empty}</>;
+function TabletPinnedCard({ onError }: { onError: (message: string) => void }) {
+  const { card, status, stale, retry, busy, clear } = usePinnedCardControls(onError);
+  const readout = pinnedCardReadout(status, card);
   return (
-    <>
-      {load.items.map(item => (
-        <button key={item.id} onClick={event => { blurIfPointer(event); onPlay(item.id); }}>
-          {item.label}
+    <section className="tb-card tb-pinned" aria-label="Pinned on screen">
+      <div className="tb-eyebrow"><span>pinned on screen</span></div>
+      <p className={'tb-pinned-text' + (readout.empty ? ' is-empty' : '')}>{readout.text}</p>
+      <div className="tb-row">
+        <button
+          type="button"
+          className="tb-btn"
+          disabled={busy || !clearOffered(status, card !== null)}
+          onClick={event => { blurIfPointer(event); void clear(); }}
+        >
+          clear
         </button>
-      ))}
-    </>
+      </div>
+      <ControlProblem
+        unreadable={liveValueProblem({ status, stale }, 'the pinned card')}
+        error={null}
+        onRetry={retry}
+        className="tb-note tb-note--problem"
+      />
+    </section>
   );
 }
 
+/* ---------------- Right column: Needs you ---------------- */
+
+function TabletNeedsYou({ live, automod }: { live: TabletLive; automod: AutomodQueueController }) {
+  const { settings } = useAttentionSettings();
+  const attention = useAttention({
+    events: live.events,
+    chat: live.feed.chat,
+    viewers: live.feed.viewers,
+    tag: settings.tag,
+    // The dashboard chimes for new rows; a second chime from the tablet beside it
+    // would only double it. AutoMod holds still sound (useAutomodQueue).
+    soundEnabled: false,
+    currentSessionId: live.status.streamSessionId,
+    channel: live.status.channel,
+    automodHolds: automod.pending,
+    seeded: live.seeded,
+  });
+  const { allow, deny } = automod;
+  const deps = React.useMemo<AttentionActionDeps>(() => ({
+    shoutout: async login => (await sendViewerShoutout(login)).message,
+    sendChat: text => sendChatMessage(text, 'user'),
+    pin: messageId => pinChatMessage(messageId),
+    allow,
+    deny,
+  }), [allow, deny]);
+
+  return (
+    <section className="tb-needs" aria-label="Needs you">
+      <div className="tb-rhead">
+        <h2 className="tb-rhead-title">Needs you</h2>
+        <span className="tb-count">{attention.unackedCount}</span>
+        <span className="tb-rhead-spacer" />
+        <AttentionDismissAll disabled={attention.dismissableCount === 0} onDismiss={attention.dismissAll} />
+      </div>
+      {automod.error ? (
+        <p className="tb-note tb-note--problem tb-needs-note">
+          <span>AutoMod queue unavailable: held messages may be missing here.</span>
+          <button type="button" className="tb-btn" onClick={automod.retry} disabled={automod.refreshing}>Retry</button>
+        </p>
+      ) : null}
+      {live.status.twitchMissingScopes.includes('moderator:manage:automod') ? (
+        <p className="tb-note tb-needs-note">AutoMod holds are off: reconnect Twitch in Settings to grant moderator:manage:automod.</p>
+      ) : null}
+      <div className="tb-needs-body">
+        <AttentionPanel
+          items={attention.items}
+          acked={attention.acked}
+          settings={settings}
+          onAck={attention.ack}
+          deps={deps}
+          health={live.feed.feedHealth}
+          onRetry={live.reload}
+        />
+      </div>
+    </section>
+  );
+}
+
+/* ---------------- Page ---------------- */
+
 export function TabletPage() {
+  const live = useTabletLive();
+  const automod = useAutomodQueue();
   const { obsStatus, setObsStatus, loaded: obsLoaded, error: statusError } = useObsStatus();
-  const sounds = useSoundButtons();
-  const clips = useClipButtons();
   const media = useMediaMute();
-  // Until the server has said, the button is neither lit nor dark as if it knew.
-  const muteKnown = media.status === 'loaded';
-  const muteProblem = media.error ?? (media.status === 'failed' ? 'Could not read whether commands are muted.' : null);
+  const modules = useLiveValueState<CategoryModulesResponse | null>(getCategoryModules, 'category-modules:updated', null);
+  const portrait = useMediaQuery('(orientation: portrait)');
   const [pendingAction, setPendingAction] = React.useState<string | null>(null);
   const [commandError, setCommandError] = React.useState<string | null>(null);
+  const [problem, setProblem] = React.useState<string | null>(null);
 
-  const scenes = switchableScenes(obsStatus.scenes, obsStatus.scenePrefix);
-  const currentProgram = obsStatus.currentProgramScene;
-  // The gold scene button already marks the live scene, so the Program readout is
-  // only worth showing when the current program has no button (a non-switchable
-  // scene, or nothing selected yet).
-  const programOffList = currentProgram === null || !scenes.includes(currentProgram);
-  const obsUnavailable = !obsStatus.connected;
-  const hasScenes = scenes.length > 0;
-  const controlsDisabled = obsUnavailable || Boolean(pendingAction);
-  // Null until a status has arrived: `emptyObsStatus` says disconnected, which is a
-  // placeholder, not something OBS or Narya reported.
-  const obsConnected = obsLoaded ? obsStatus.connected : null;
-  const connectionClass = 'tablet-status-dot ' + obsConnectionDot(obsConnected);
   const notice = obsNotice({ obsStatus, loaded: obsLoaded, statusError, commandError });
+  const muteProblem = media.error ?? (media.status === 'failed' ? 'Could not read whether media commands are muted.' : null);
+  const activeModuleName = modules.value?.modules.find(module => module.id === modules.value?.activeModuleId)?.name ?? null;
+  const category = categoryReading(modules.value, modules.status);
+  const currentScene = obsStatus.connected ? obsStatus.currentProgramScene : null;
 
   async function runObsCommand(action: string, command: () => Promise<{ obsStatus?: ObsStatus }>) {
     setPendingAction(action);
@@ -324,200 +582,57 @@ export function TabletPage() {
     }
   }
 
-  function playSound(id: string) {
-    void playSoundButton(id).catch((caught: unknown) => {
-      setCommandError(errorMessage(caught, `Failed to play sound ${id}`));
-    });
-  }
-
-  function playClip(id: string) {
-    void playClipButton(id).catch((caught: unknown) => {
-      setCommandError(errorMessage(caught, `Failed to play clip ${id}`));
-    });
-  }
+  const reportProblem = React.useCallback((message: string) => setProblem(message), []);
 
   return (
-    <main className="tablet-shell">
-      <header>
-        <div>
-          <p className="eyebrow">Tablet Panel</p>
-          <h1>Stream Controls</h1>
+    <main className={'tablet-shell tb-shell' + (portrait ? ' is-portrait' : '')}>
+      <TabletTopBar
+        status={live.status}
+        statusKnown={live.statusKnown}
+        scene={currentScene ? sceneLabel(currentScene, obsStatus.scenePrefix) : null}
+        category={category.value === UNKNOWN_VALUE ? null : category.value}
+        media={media}
+      />
+      <div className="tb-body">
+        <div className="tb-left">
+          <SettingsAnnouncer error={muteProblem ?? problem} />
+          {muteProblem ? (
+            <p className="tb-note tb-note--problem tb-banner" aria-hidden="true">
+              <span>{muteProblem}</span>
+              {!media.error ? <button type="button" className="tb-btn" onClick={media.retry}>Retry</button> : null}
+            </p>
+          ) : null}
+          {problem ? (
+            <p className="tb-note tb-note--problem tb-banner" aria-hidden="true">
+              <span>{problem}</span>
+              <button type="button" className="tb-btn" onClick={() => setProblem(null)}>dismiss</button>
+            </p>
+          ) : null}
+          <TabletScenes
+            obsStatus={obsStatus}
+            obsLoaded={obsLoaded}
+            streamActive={live.statusKnown ? live.status.streamActive : null}
+            pendingAction={pendingAction}
+            notice={notice}
+            onSwitch={scene => { void runObsCommand(`scene:${scene}`, () => switchObsScene(scene)); }}
+            onTransition={() => { void runObsCommand('transition', triggerObsTransition); }}
+          />
+          <section className="tb-section tb-qa" aria-label="Quick actions">
+            <div className="tb-eyebrow">
+              <span>quick actions</span>
+              {activeModuleName ? <span>module · {activeModuleName}</span> : null}
+            </div>
+            <QuickActionsGrid muted={media.status === 'loaded' ? media.muted : null} />
+          </section>
+          <TabletPads portrait={portrait} dimmed={false} onError={reportProblem} />
+          <div className="tb-dock">
+            <TabletChecklistCard onError={reportProblem} />
+            <TabletPinnedCard onError={reportProblem} />
+          </div>
         </div>
-        <a className="tablet-back-link" href="/">Dashboard</a>
-      </header>
-
-      <div className="tablet-control-grid">
-        <div className="tablet-column">
-          <section className="tablet-panel obsPanel">
-            <div className="tablet-panel-header">
-              <div>
-                <p className="eyebrow">OBS</p>
-                <h2>Scene Control</h2>
-              </div>
-              <div className="tablet-status-group">
-                <span className="tablet-status">
-                  <span className={connectionClass} />
-                  {obsConnectionLabel(obsConnected)}
-                </span>
-                {/* Studio mode is something OBS reports. While OBS is unreachable the
-                    server zeroes it, so "Studio off" would be a claim nobody made. */}
-                {obsStatus.connected ? (
-                  <span className="tablet-status">
-                    <span className={'tablet-status-dot ' + (obsStatus.studioMode ? 'connected' : 'idle')} />
-                    Studio {obsStatus.studioMode ? 'On' : 'Off'}
-                  </span>
-                ) : null}
-              </div>
-            </div>
-
-            {/* Same reasoning for the Program readout: "None" while offline is not
-                what is on stream, it is only what this page does not know. */}
-            {obsStatus.connected && (programOffList || obsStatus.studioMode) ? (
-              <div className="obs-scene-summary">
-                {programOffList ? (
-                  <div>
-                    <span>Program</span>
-                    <b>{currentProgram ?? 'None'}</b>
-                  </div>
-                ) : null}
-                {obsStatus.studioMode ? (
-                  <div>
-                    <span>Preview</span>
-                    <b>{obsStatus.currentPreviewScene ?? 'None'}</b>
-                  </div>
-                ) : null}
-              </div>
-            ) : null}
-
-            {notice ? (
-              <div
-                className={'tablet-error' + (notice.tone === 'offline' ? ' tablet-error--offline' : '')}
-                role="status"
-                title={notice.detail ?? undefined}
-              >
-                <p>{notice.message}</p>
-                {notice.detail ? <p className="tablet-error-detail">{notice.detail}</p> : null}
-              </div>
-            ) : null}
-
-            {/* While OBS is offline the notice above already says the buttons come
-                back on reconnect, so an empty grid says nothing more. A connected OBS
-                with no scenes is the only case left to explain. */}
-            {hasScenes ? (
-              <div className="tablet-button-grid sceneGrid">
-                {scenes.map(scene => {
-                  const isCurrent = scene === obsStatus.currentProgramScene;
-                  const className = isCurrent ? 'scene-button current' : 'scene-button';
-                  const isPending = pendingAction === `scene:${scene}`;
-                  return (
-                    <button
-                      className={className}
-                      disabled={controlsDisabled || isCurrent}
-                      key={scene}
-                      onClick={() => {
-                        void runObsCommand(`scene:${scene}`, () => switchObsScene(scene));
-                      }}
-                    >
-                      <span>{sceneLabel(scene, obsStatus.scenePrefix)}</span>
-                      {isPending ? <small>Switching</small> : null}
-                    </button>
-                  );
-                })}
-              </div>
-            ) : obsStatus.connected ? (
-              <EmptyState size="note" title="No scenes">OBS reports no scenes to switch between.</EmptyState>
-            ) : null}
-
-            {obsStatus.studioMode ? (
-              <button
-                className="transition-button"
-                disabled={controlsDisabled}
-                onClick={() => {
-                  void runObsCommand('transition', triggerObsTransition);
-                }}
-              >
-                <span>Transition</span>
-                <small>{pendingAction === 'transition' ? 'Running' : 'Take preview live'}</small>
-              </button>
-            ) : null}
-          </section>
-
-          <TabletQuickActions />
-
-          <TabletHoldingScenes onError={setCommandError} />
-
-          <TabletPinnedCard onError={setCommandError} />
-
-          <TabletChecklist onError={setCommandError} />
-
-          <section className="tablet-panel media-panel">
-            <div className="tablet-panel-header">
-              <div>
-                <p className="eyebrow">Soundboard</p>
-                <h2>Media</h2>
-              </div>
-              <button
-                type="button"
-                className={'tablet-mute-button' + (muteKnown && media.muted ? ' active' : '')}
-                aria-pressed={muteKnown ? media.muted : undefined}
-                disabled={media.busy || !muteKnown}
-                onClick={event => { blurIfPointer(event); media.toggle(!media.muted); }}
-                title="Silences media commands (Actions marked Quick Disable). Redemptions on unflagged actions still play."
-              >
-                {/* The words are the button's name; the glyph only repeats them. */}
-                <Icon name={muteKnown && media.muted ? 'speaker-off' : 'speaker'} size={18} aria-hidden="true" focusable="false" />
-                <span>{!muteKnown ? 'Mute state unknown' : media.muted ? 'Media commands muted' : MEDIA_MUTE_LABEL}</span>
-              </button>
-            </div>
-
-            <SettingsAnnouncer error={muteProblem} />
-            {muteProblem ? (
-              <div className="tablet-error tablet-error--action">
-                <p aria-hidden="true">{muteProblem}</p>
-                {!media.error ? (
-                  <button type="button" className="modbtn" onClick={media.retry}>Retry</button>
-                ) : null}
-              </div>
-            ) : null}
-
-            <div className="media-group">
-              <p className="media-group-label">Sounds</p>
-              <div className="tablet-button-grid">
-                <MediaButtons
-                  load={sounds}
-                  noun="Sounds"
-                  empty={<EmptyState size="note" title="No sounds yet">Add sound buttons in Settings → Content.</EmptyState>}
-                  onPlay={playSound}
-                />
-              </div>
-            </div>
-
-            <div className="media-group">
-              <p className="media-group-label">Clips</p>
-              <div className="tablet-button-grid">
-                <MediaButtons
-                  load={clips}
-                  noun="Clips"
-                  empty={<EmptyState size="note" title="No clips yet">Add clip buttons in Settings → Content.</EmptyState>}
-                  onPlay={playClip}
-                />
-              </div>
-            </div>
-          </section>
-        </div>
-
-        <div className="tablet-column">
-          <section className="tablet-panel automod-panel">
-            <div className="tablet-panel-header">
-              <div>
-                <p className="eyebrow">Moderation</p>
-                <h2>AutoMod Queue</h2>
-              </div>
-            </div>
-            <AutomodQuickActions />
-          </section>
-
-          <TabletChatPanel />
+        <div className="tb-right">
+          <TabletNeedsYou live={live} automod={automod} />
+          <TabletChatPanel live={live} />
         </div>
       </div>
     </main>

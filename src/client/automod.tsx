@@ -239,8 +239,3 @@ export function AutomodPanel({
     </div>
   );
 }
-
-export function AutomodQuickActions() {
-  const queue = useAutomodQueue();
-  return <AutomodPanel queue={queue} showHistory={false} />;
-}

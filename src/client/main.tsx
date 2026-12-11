@@ -3,6 +3,7 @@ import ReactDOM from 'react-dom/client';
 import './styles.css';
 import './styles/tokens.css';
 import './styles/panel.css';
+import './styles/tablet.css';
 import './styles/holdingStars.css';
 import { DashboardPage } from './pages/Dashboard';
 import { OverlayPage, OverlayChatPage, OverlayNowPlayingPage, OverlaySoundsPage, OverlayShoutoutsPage, OverlayClipsPage, OverlayStatusPage, OverlayTextPage, OverlayWindDownPage, OverlayTopBarPage, OverlayBottomBarPage, OverlayAdsPage, OverlayPinnedPage, OverlayStartingPage, OverlayBrbPage, OverlayEndingPage, OverlayBackgroundPage, OverlayChattingPage, OverlayChecklistPage, OverlayUnknownPage } from './pages/Overlay';
