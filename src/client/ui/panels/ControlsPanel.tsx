@@ -16,6 +16,14 @@ import type { LiveValueStatus } from '../../liveValue';
 import { QuickActionsGrid } from './QuickActionsGrid';
 import { SoundsRow } from './SoundsRow';
 import { ChecklistPanel, type ChecklistControls } from './ChecklistPanel';
+import {
+  holdingAct,
+  holdingDisclosureOpen,
+  holdingSummary,
+  initialHoldingDisclosure,
+  nextHoldingDisclosure,
+  type HoldingAct,
+} from '../../holdingDisclosure';
 
 /**
  * The dashboard's stream controls. Always mounted: only the scene buttons need OBS, and
@@ -144,13 +152,14 @@ export function ControlsPanel({
       <LiveSection label="checklist" className="lc-checklist">
         <ChecklistPanel controls={checklistControls} />
       </LiveSection>
-      <HoldingScenesControls />
-      <PinnedCardControls />
+      <HoldingDisclosure currentScene={status.obsConnected ? currentScene : null} scenePrefix={scenePrefix} />
       {/* The overlay-bounds switch used to live here. It moved to the nav bar's
           Display panel, which is reachable from every page. The mute toggle stays:
           it is persisted operator state, not a positioning aid. */}
-      <WindDownToggle />
-      <MediaMuteToggle media={media} />
+      <div className="lc-section lc-switches">
+        <WindDownToggle />
+        <MediaMuteToggle media={media} />
+      </div>
     </div>
   );
 }
@@ -236,6 +245,68 @@ const HOLDING_SCENES: { scene: HoldingScene; label: string }[] = [
   { scene: 'brb', label: 'brb' },
 ];
 
+type HoldingControls = ReturnType<typeof useHoldingSceneControls>;
+type PinnedControls = ReturnType<typeof usePinnedCardControls>;
+
+/**
+ * "Scenes & holding": the countdowns, the next-stream line and the pinned card behind
+ * one disclosure row whose summary reads "BRB 04:12 · next: Fri 7pm · no pin". It opens
+ * by itself while the program scene is Starting, BRB or Ending and is closed otherwise;
+ * a manual open or close holds until the scene changes (holdingDisclosure.ts).
+ *
+ * Closed means hidden, not unmounted: a typed next-stream line or topic keeps its
+ * unsaved-edit guard when the scene changes under it.
+ */
+function HoldingDisclosure({ currentScene, scenePrefix }: { currentScene: string | null; scenePrefix: string }) {
+  const { pushToast } = useToast();
+  const onHoldingError = React.useCallback(
+    (message: string) => pushToast({ kind: 'error', title: 'Holding scenes', message }),
+    [pushToast],
+  );
+  const onPinError = React.useCallback(
+    (message: string) => pushToast({ kind: 'error', title: 'Pinned card', message }),
+    [pushToast],
+  );
+  const holding = useHoldingSceneControls(onHoldingError);
+  const pinned = usePinnedCardControls(onPinError);
+  const [disclosure, dispatch] = React.useReducer(nextHoldingDisclosure, currentScene, initialHoldingDisclosure);
+  React.useEffect(() => { dispatch({ type: 'scene', scene: currentScene }); }, [currentScene]);
+  // Until the effect lands, a new scene is judged afresh rather than by the old manual choice.
+  const shown = disclosure.scene === currentScene ? disclosure : initialHoldingDisclosure(currentScene);
+  const open = holdingDisclosureOpen(shown, scenePrefix);
+  const act = holdingAct(currentScene, scenePrefix);
+  const starting = useCountdown(holding.state.startingEndsAt);
+  const brb = useCountdown(holding.state.brbEndsAt);
+  const summary = holdingSummary({
+    holdingStatus: holding.status,
+    starting: starting?.label ?? null,
+    brb: brb?.label ?? null,
+    nextStream: holding.state.nextStream,
+    pinStatus: pinned.status,
+    pinned: pinned.card !== null,
+  });
+
+  return (
+    <section className={'lc-section lc-holding' + (open ? ' is-open' : '')} aria-label="scenes and holding">
+      <button
+        type="button"
+        className="lc-disclosure"
+        aria-expanded={open}
+        aria-controls="lc-holding-body"
+        onClick={() => dispatch({ type: 'toggle', scenePrefix })}
+      >
+        <span className="lc-disclosure-name">scenes &amp; holding</span>
+        <span className="lc-disclosure-sum" title={summary}>{summary}</span>
+        <span className="lc-disclosure-chev" aria-hidden="true">{open ? '▾' : '▸'}</span>
+      </button>
+      <div id="lc-holding-body" className="lc-holding-body" hidden={!open}>
+        <HoldingScenesControls controls={holding} act={act} />
+        <PinnedCardControls controls={pinned} />
+      </div>
+    </section>
+  );
+}
+
 /**
  * One scene's clock readout: ticking, negative once overdue, a dash when none is set,
  * "unknown" when the clocks could not be read (never the dash: it may be ticking).
@@ -258,14 +329,9 @@ function HoldingReadout({ endsAt, status }: { endsAt: string | null; status: Liv
  * Countdowns for the Starting soon and Be right back scenes, plus the Ending scene's
  * "next stream" line. A countdown never stops on its own: past zero it runs negative
  * on stream, so the operator sees the same "-02:15" the viewers do and can nudge it.
+ * The row for the act on screen (`act`) is marked.
  */
-function HoldingScenesControls() {
-  const { pushToast } = useToast();
-  const onError = React.useCallback(
-    (message: string) => pushToast({ kind: 'error', title: 'Holding scenes', message }),
-    [pushToast],
-  );
-  const controls = useHoldingSceneControls(onError);
+function HoldingScenesControls({ controls, act }: { controls: HoldingControls; act: HoldingAct | null }) {
   const { state, busy, status, stale, retry } = controls;
   const known = status === 'loaded';
   const [nextDraft, setNextDraft] = React.useState<string | null>(null);
@@ -278,7 +344,7 @@ function HoldingScenesControls() {
         const endsAt = endsAtFor(state, scene);
         const isSet = endsAt !== null;
         return (
-          <div className="ctrl-holding-row" key={scene} role="group" aria-label={`${label} countdown`}>
+          <div className={'ctrl-holding-row' + (act === scene ? ' is-current' : '')} key={scene} role="group" aria-label={`${label} countdown`}>
             <span className="ctrl-label">{label}</span>
             <HoldingReadout endsAt={endsAt} status={status} />
             <div className="ctrl-holding-buttons">
@@ -324,7 +390,7 @@ function HoldingScenesControls() {
         );
       })}
       <form
-        className="ctrl-holding-row"
+        className={'ctrl-holding-row' + (act === 'ending' ? ' is-current' : '')}
         onSubmit={event => {
           event.preventDefault();
           void controls.saveNext(nextValue).then(saved => { if (saved) setNextDraft(null); });
@@ -368,13 +434,8 @@ const PINNED_TOPIC_MAX = 200;
  * clear. Pinning a viewer's question is a button on the chat row, not here — the
  * server reads the message itself, so there is nothing to type for that.
  */
-function PinnedCardControls() {
-  const { pushToast } = useToast();
-  const onError = React.useCallback(
-    (message: string) => pushToast({ kind: 'error', title: 'Pinned card', message }),
-    [pushToast],
-  );
-  const { card, status, stale, retry, busy, pinTopic, clear } = usePinnedCardControls(onError);
+function PinnedCardControls({ controls }: { controls: PinnedControls }) {
+  const { card, status, stale, retry, busy, pinTopic, clear } = controls;
   const [draft, setDraft] = React.useState('');
   useDirtyGuard(draft.trim() !== '', 'the pinned topic');
   const readout = pinnedCardReadout(status, card);

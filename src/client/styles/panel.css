@@ -1978,7 +1978,7 @@ button.settings-item-row.is-selected .settings-item-main b { color: var(--fg-acc
   display: flex;
   flex-direction: column;
   gap: 8px;
-  padding: 12px 14px;
+  padding: 10px 14px;
   border-bottom: 1px solid var(--border-1);
   min-width: 0;
 }
@@ -2065,6 +2065,51 @@ button.settings-item-row.is-selected .settings-item-main b { color: var(--fg-acc
 .lc-checklist .checklist-panel .checklist-note,
 .lc-checklist .checklist-panel .checklist-live { padding-left: 0; padding-right: 0; border-bottom: 0; }
 .lc-checklist .checklist-live-item { padding: 4px 2px; font-size: 13px; }
+
+/* "Scenes & holding": one row with a summary; opens itself on Starting/BRB/Ending. The
+   body reuses the old holding and pinned-card rows without their own padding. */
+.lc-holding { gap: 0; }
+.lc-disclosure {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 36px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--fg-2);
+  text-align: left;
+  cursor: pointer;
+}
+.lc-disclosure:focus-visible { outline: 2px solid var(--accent-fg); outline-offset: 2px; }
+.lc-disclosure-name {
+  flex: none;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--fg-3);
+}
+.lc-disclosure-sum {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  color: var(--fg-1);
+}
+.lc-disclosure-chev { flex: none; color: var(--fg-3); }
+.lc-holding.is-open .lc-disclosure { margin-bottom: 6px; }
+.lc-holding-body .ctrl-section { padding: 8px 0; }
+.lc-holding-body .ctrl-section:last-child { padding-bottom: 0; }
+.ctrl-holding-row.is-current .ctrl-label { color: var(--fg-accent); font-weight: 700; }
+
+/* The two switches at the foot of the column share one section. */
+.lc-switches { gap: 0; padding-top: 4px; padding-bottom: 4px; }
+.lc-switches .ctrl-section { padding: 6px 0; border-bottom: 0; }
 
 /* ================= CHATTERS LIST ================= */
 .chatter-list { display: flex; flex-direction: column; padding: 6px 0; }
