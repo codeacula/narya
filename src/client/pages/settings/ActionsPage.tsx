@@ -49,6 +49,7 @@ import {
 } from './automation';
 import { EmptyState } from '../../ui/emptyState';
 import { SettingsLink } from '../../ui/settingsLink';
+import { MEDIA_COMMAND_LABEL, MEDIA_MUTE_LABEL } from '../../mediaMute';
 import { useDirtyGuard, useDraft } from '../../ui/dirtyGuard';
 import { Icon } from '../../ui/icons';
 import type { TestValueOverrides } from '../../../shared/testRun';
@@ -1003,7 +1004,7 @@ export function ActionsSettingsPage() {
                   {selected && dirty ? <Chip tone="gold">unsaved</Chip> : null}
                   {brokenMedia ? <Chip tone="bad" title="A media step points at an asset that will not play.">media missing</Chip> : null}
                   {!action.enabled ? <Chip tone="off">disabled</Chip> : null}
-                  {action.quickDisable ? <Chip tone="note" title="Mute media commands silences this action (Quick Disable).">mute switch</Chip> : null}
+                  {action.quickDisable ? <Chip tone="note" title={`${MEDIA_MUTE_LABEL} skips this action while it is on.`}>{MEDIA_COMMAND_LABEL.toLowerCase()}</Chip> : null}
                   <Chip>{action.steps.length} step{action.steps.length === 1 ? '' : 's'}</Chip>
                 </>}
               />
@@ -1101,10 +1102,11 @@ export function ActionsSettingsPage() {
                     disabled={busy}
                     onChange={event => editDraft(current => ({ ...current, quickDisable: event.target.checked }))}
                   />
-                  <span>Quick Disable</span>
+                  <span>{MEDIA_COMMAND_LABEL}</span>
                 </label>
                 <small className="action-hint">
-                  Quick Disable lets the "Mute media commands" switch (Live controls and the tablet) silence this action.
+                  While “{MEDIA_MUTE_LABEL}” is on (Live controls and the tablet), every media command is skipped,
+                  this one included. Leave it off for an action that must always run.
                 </small>
               </div>
 

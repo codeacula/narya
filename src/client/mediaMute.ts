@@ -11,6 +11,14 @@ import { errorMessage } from './errors';
  */
 export const MEDIA_MUTE_LABEL = 'Mute media commands';
 
+/**
+ * What an Action flagged `quickDisable` is called in the UI: a media command, the thing
+ * "Mute media commands" mutes. It was "Quick Disable" in the editor and "mute switch" on
+ * its list chip, a third and fourth name for the same switch. The stored key keeps its
+ * name.
+ */
+export const MEDIA_COMMAND_LABEL = 'Media command';
+
 const UNMUTED: MediaMuteState = { muted: false };
 
 /**

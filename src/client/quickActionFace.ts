@@ -4,7 +4,7 @@ import type { Action, AutomationTrigger, Counter, TriggerRunResult } from '../sh
  * What a quick-action button says under its name, and whether it takes a press.
  *
  * Only what Narya really knows: the button's module arming, a run in flight, the
- * media mute (which skips Quick Disable Actions), the last run from this surface, and
+ * media mute (which skips media commands, the quickDisable Actions), the last run from this surface, and
  * the value of a counter the trigger's Actions adjust. There is no cooldown line on
  * purpose: a manual run bypasses cooldowns (triggerDispatcher `enforceGates`), so a
  * "cd 40s" would describe a limit the button does not have.

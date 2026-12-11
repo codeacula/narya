@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { MEDIA_MUTE_LABEL } from './mediaMute';
+import { MEDIA_COMMAND_LABEL, MEDIA_MUTE_LABEL } from './mediaMute';
 
 /**
  * The master media mute has one name on every surface. It was "Mute sound/video
@@ -25,9 +25,24 @@ function sourceFiles(dir: string, out: string[] = []): string[] {
 // where the old names came from.
 const OLD_NAMES = [/["'>]Mute sound\/video commands["'<]/i, /['">]Mute commands['"<]/, /['">]Commands muted['"<]/];
 
+/**
+ * The Action flag the mute acts on had two names of its own: "Quick Disable" (the
+ * editor's checkbox, the tablet's tooltip, the Live controls warning) and "mute switch"
+ * (the list chip). Lines that are comments are skipped.
+ */
+const OLD_FLAG_NAMES = [/Quick[- ]Disable/i, /\bmute switch\b/i];
+
+function copyLines(text: string): string[] {
+  return text.split('\n').filter(line => !/^\s*(\/\/|\*|\/\*|\{\/\*)/.test(line));
+}
+
 describe('the media mute is named one way', () => {
   test('the label is "Mute media commands"', () => {
     expect(MEDIA_MUTE_LABEL).toBe('Mute media commands');
+  });
+
+  test('an Action it mutes is a "Media command"', () => {
+    expect(MEDIA_COMMAND_LABEL).toBe('Media command');
   });
 
   test('no client source still uses an old name for it', () => {
@@ -37,14 +52,21 @@ describe('the media mute is named one way', () => {
       for (const pattern of OLD_NAMES) {
         if (pattern.test(text)) offenders.push(`${file.slice(CLIENT.length + 1)}: ${pattern}`);
       }
+      for (const line of copyLines(text)) {
+        for (const pattern of OLD_FLAG_NAMES) {
+          if (pattern.test(line)) offenders.push(`${file.slice(CLIENT.length + 1)}: ${line.trim().slice(0, 80)}`);
+        }
+      }
     }
     expect(offenders).toEqual([]);
   });
 
-  test('the Live controls switch, the tablet button and the Action editor hint use it', () => {
-    for (const file of ['ui/panels/ControlsPanel.tsx', 'pages/Tablet.tsx']) {
+  test('the Live controls switch, the tablet button and the Action editor use the shared names', () => {
+    for (const file of ['ui/panels/ControlsPanel.tsx', 'pages/Tablet.tsx', 'pages/settings/ActionsPage.tsx']) {
       expect(readFileSync(join(CLIENT, file), 'utf8')).toContain('MEDIA_MUTE_LABEL');
     }
-    expect(readFileSync(join(CLIENT, 'pages/settings/ActionsPage.tsx'), 'utf8')).toContain('"Mute media commands"');
+    for (const file of ['pages/Tablet.tsx', 'pages/settings/ActionsPage.tsx']) {
+      expect(readFileSync(join(CLIENT, file), 'utf8')).toContain('MEDIA_COMMAND_LABEL');
+    }
   });
 });

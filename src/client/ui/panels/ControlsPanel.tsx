@@ -195,7 +195,8 @@ export function ControlsPanel({
 
 /**
  * The master "Mute media commands" switch (MEDIA_MUTE_LABEL). While engaged, the server skips
- * every Action flagged Quick Disable — spammed sound/video commands go quiet at
+ * every media command (an Action flagged quickDisable, MEDIA_COMMAND_LABEL) — spammed
+ * sound/video commands go quiet at
  * once, while unflagged redemptions keep working. Persisted, so a restart keeps it
  * lit until the operator turns it off.
  */
@@ -218,11 +219,11 @@ function MediaMuteToggle({ media }: { media: ReturnType<typeof useMediaMute> }) 
       </label>
       {known && muted && (
         <p className="ctrl-inline-warning" role="status">
-          Quick-Disable actions are silenced. Redemptions on unflagged actions still play.
+          Media commands are skipped. Redemptions on other actions still play.
         </p>
       )}
       <ControlProblem
-        unreadable={liveValueProblem({ status, stale }, 'whether commands are muted')}
+        unreadable={liveValueProblem({ status, stale }, 'whether media commands are muted')}
         error={error}
         onRetry={retry}
       />

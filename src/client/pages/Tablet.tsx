@@ -8,7 +8,7 @@ import { usePinnedCardControls } from '../pinnedCard';
 import { activeChecklist, checklistProgress, checklistShowFace, useChecklistControls } from '../checklists';
 import { clearOffered, liveValueProblem, pinnedCardReadout } from '../controlFaces';
 import { ControlProblem } from '../ui/controlProblem';
-import { MEDIA_MUTE_LABEL, useMediaMute } from '../mediaMute';
+import { MEDIA_COMMAND_LABEL, MEDIA_MUTE_LABEL, useMediaMute } from '../mediaMute';
 import { SettingsLink } from '../ui/settingsLink';
 import { useSocket } from '../realtime';
 import { useSoundButtons } from '../sounds';
@@ -216,7 +216,7 @@ function TabletTopBar({
         aria-checked={muteKnown ? media.muted : undefined}
         disabled={media.busy || !muteKnown}
         onClick={event => { blurIfPointer(event); media.toggle(!media.muted); }}
-        title="Silences media commands (Actions marked Quick Disable). Redemptions on unflagged actions still play."
+        title={`Skips every action marked “${MEDIA_COMMAND_LABEL}”. Redemptions on other actions still play.`}
       >
         <span className="tb-switch" aria-hidden="true" />
         <span>{!muteKnown ? 'Mute state unknown' : MEDIA_MUTE_LABEL}</span>
