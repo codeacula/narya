@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, test } from 'bun:test';
-import type { ChatEntry, StreamEvent, Viewer } from '../shared/api';
+import type { AutomodHold, ChatEntry, StreamEvent, Viewer } from '../shared/api';
 
 // bun's test runtime has no DOM, and these helpers only need get/set/clear.
 const store = new Map<string, string>();
@@ -12,11 +12,14 @@ const store = new Map<string, string>();
 
 import {
   DEFAULT_ATTENTION_TAG,
+  isAttentionAcked,
   loadAckedIds,
   loadAttentionSettings,
   projectAttentionItems,
   saveAckedIds,
   saveAttentionSettings,
+  shouldChime,
+  type AttentionItem,
 } from './attention';
 
 function viewer(login: string, tags: string[]): Viewer {
@@ -133,6 +136,110 @@ describe('projectAttentionItems', () => {
     const events = Array.from({ length: 50 }, (_, i) =>
       event('sub', `a${i}`, `2026-07-09T10:${String(i).padStart(2, '0')}:00Z`));
     expect(projectAttentionItems({ events, chat: [], viewers, tag: 'notify', currentSessionId: 'live' })).toHaveLength(30);
+  });
+
+  test('an event row carries the login and count to act on', () => {
+    const raid: StreamEvent = { ...event('raid', 'ネビュラ', '2026-07-09T10:00:00Z'), login: 'nebulanest', amount: 34 };
+    const [item] = projectAttentionItems({ events: [raid], chat: [], viewers, tag: 'notify', currentSessionId: 'live' });
+    expect(item).toMatchObject({ source: 'event', kind: 'raid', actor: 'ネビュラ', login: 'nebulanest', amount: 34, targetId: null });
+  });
+
+  test('an older event without login or count gives null, not undefined', () => {
+    const [item] = projectAttentionItems({ events: [event('sub', 'a', '2026-07-09T10:00:00Z')], chat: [], viewers, tag: 'notify', currentSessionId: 'live' });
+    expect(item).toMatchObject({ login: null, amount: null });
+  });
+});
+
+describe('projectAttentionItems: mentions, first messages, AutoMod', () => {
+  const viewers = { tagged: viewer('tagged', ['notify']), ore_n_more: { ...viewer('ore_n_more', []), display: 'Ore_N_More' } };
+  const base = { events: [], viewers, tag: 'notify', currentSessionId: 'live', channel: 'Codeacula' };
+
+  function hold(id: string, at: string): AutomodHold {
+    return {
+      id, channel: 'codeacula', username: 'halcyon_kid', displayName: 'Halcyon_Kid', message: 'link to my discord',
+      category: 'spam', level: 2, heldAt: at, resolvedAt: null, resolution: null, resolvedBy: null,
+    };
+  }
+
+  test('a message that @mentions the channel is a mention row, pinnable by its id', () => {
+    const chat = [chatEntry('m1', 'ore_n_more', '@codeacula do you use LTN?', '2026-07-09T10:00:00Z')];
+    const items = projectAttentionItems({ ...base, chat });
+    expect(items).toEqual([{
+      id: 'm1', source: 'chat', kind: 'mention', actor: 'Ore_N_More', login: 'ore_n_more',
+      detail: '@codeacula do you use LTN?', at: '2026-07-09T10:00:00Z', amount: null, targetId: 'm1',
+    }]);
+  });
+
+  test('a first-ever message is a first row, ahead of mention and tag', () => {
+    const chat: ChatEntry[] = [
+      { ...chatEntry('m1', 'tagged', 'hi codeacula, first time here', '2026-07-09T10:00:00Z'), highlight: 'first-ever' },
+      { ...chatEntry('m2', 'nightjar_io', 'back from lurking', '2026-07-09T10:01:00Z'), highlight: 'first-ever' },
+    ];
+    const items = projectAttentionItems({ ...base, chat });
+    expect(items.map(i => [i.id, i.kind])).toEqual([['m2', 'first'], ['m1', 'first']]);
+  });
+
+  test('a first-this-session message is not a first-ever row', () => {
+    const chat: ChatEntry[] = [{ ...chatEntry('m1', 'regular', 'back again', '2026-07-09T10:00:00Z'), highlight: 'first-session' }];
+    expect(projectAttentionItems({ ...base, chat })).toEqual([]);
+  });
+
+  test('a tagged viewer who mentions you reads as a mention; otherwise as tagged chat', () => {
+    const chat = [
+      chatEntry('m1', 'tagged', 'codeacula look', '2026-07-09T10:00:00Z'),
+      chatEntry('m2', 'tagged', 'nice', '2026-07-09T10:01:00Z'),
+    ];
+    expect(projectAttentionItems({ ...base, chat }).map(i => [i.id, i.kind])).toEqual([['m2', 'chat'], ['m1', 'mention']]);
+  });
+
+  test('your own messages never route here, even tagged or first', () => {
+    const chat: ChatEntry[] = [
+      { ...chatEntry('m1', 'codeacula', 'codeacula here', '2026-07-09T10:00:00Z'), highlight: 'first-ever' },
+    ];
+    expect(projectAttentionItems({ ...base, chat })).toEqual([]);
+  });
+
+  test('mentions follow the session rule and skip removed messages and whispers', () => {
+    const chat: ChatEntry[] = [
+      chatEntry('m1', 'ore_n_more', '@codeacula old', '2026-07-08T10:00:00Z', 'old-session'),
+      { ...chatEntry('m2', 'ore_n_more', '@codeacula removed', '2026-07-09T10:00:00Z'), deletedAt: '2026-07-09T10:00:01Z' },
+      { ...chatEntry('m3', 'ore_n_more', '@codeacula psst', '2026-07-09T10:00:00Z'), kind: 'whisper' },
+    ];
+    expect(projectAttentionItems({ ...base, chat })).toEqual([]);
+  });
+
+  test('a pending AutoMod hold is an automod row, whatever the session', () => {
+    const items = projectAttentionItems({ ...base, chat: [], currentSessionId: null, automodHolds: [hold('h1', '2026-07-09T10:00:00Z')] });
+    expect(items).toEqual([{
+      id: 'automod:h1', source: 'automod', kind: 'automod', actor: 'Halcyon_Kid', login: 'halcyon_kid',
+      detail: 'link to my discord', at: '2026-07-09T10:00:00Z', amount: null, targetId: 'h1',
+    }]);
+  });
+});
+
+describe('isAttentionAcked and shouldChime', () => {
+  const item = (id: string, kind: string, source: AttentionItem['source'] = 'chat'): AttentionItem => ({
+    id, source, kind, actor: id, login: id, detail: '', at: '', amount: null, targetId: null,
+  });
+
+  test('✓ cannot clear an AutoMod hold; only Allow or Deny can', () => {
+    const acked = new Set(['automod:h1', 'e1']);
+    expect(isAttentionAcked(item('automod:h1', 'automod', 'automod'), acked)).toBe(false);
+    expect(isAttentionAcked(item('e1', 'raid', 'event'), acked)).toBe(true);
+  });
+
+  test('a new unacked row chimes', () => {
+    expect(shouldChime([item('e1', 'raid', 'event')], new Set(), new Set())).toBe(true);
+    expect(shouldChime([item('f1', 'first')], new Set(), new Set())).toBe(true);
+  });
+
+  test('a mention or a hold does not chime: each already has its own sound', () => {
+    expect(shouldChime([item('m1', 'mention'), item('automod:h1', 'automod', 'automod')], new Set(), new Set())).toBe(false);
+  });
+
+  test('rows already seen or already acked do not chime', () => {
+    expect(shouldChime([item('e1', 'raid', 'event')], new Set(['e1']), new Set())).toBe(false);
+    expect(shouldChime([item('e1', 'raid', 'event')], new Set(), new Set(['e1']))).toBe(false);
   });
 });
 

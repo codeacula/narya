@@ -616,6 +616,8 @@ export function DashboardPage({ initialPage = 'dashboard' }: { initialPage?: Das
     tag: attentionSettings.tag,
     soundEnabled: attentionSettings.soundEnabled,
     currentSessionId: status.streamSessionId,
+    channel: status.channel,
+    automodHolds: automodQueue.pending,
     seeded,
   });
 
@@ -744,7 +746,7 @@ export function DashboardPage({ initialPage = 'dashboard' }: { initialPage?: Das
       onPop={handlePop}
       bodyClass="no-pad"
       headerActions={
-        <AttentionDismissAll disabled={attention.unackedCount === 0} onDismiss={attention.dismissAll} />
+        <AttentionDismissAll disabled={attention.dismissableCount === 0} onDismiss={attention.dismissAll} />
       }
     >
       {attentionBody}

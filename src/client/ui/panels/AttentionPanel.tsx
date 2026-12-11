@@ -5,7 +5,7 @@ import { loadPhase, type RefreshHealth } from '../../refreshHealth';
 import { StaleNotice } from '../staleNotice';
 import { formatAgo } from '../../../shared/time';
 import { kindEyebrow, kindTone } from '../../eventKinds';
-import { DEFAULT_ATTENTION_TAG, type AttentionItem, type AttentionSettings } from '../../attention';
+import { DEFAULT_ATTENTION_TAG, isAttentionAcked, type AttentionItem, type AttentionSettings } from '../../attention';
 import { EVT_ICON } from './eventPresentation';
 import { NOTHING_BELOW, overflowBelow, overflowLabel, sameOverflow, type OverflowBelow } from '../../attentionOverflow';
 
@@ -113,7 +113,7 @@ export function AttentionPanel({
   const listRef = React.useRef<HTMLDivElement>(null);
   // A fresh array only when a highlight actually changes, so the measuring effect
   // does not re-run on every parent render.
-  const unackedFlags = React.useMemo(() => items.map(item => !acked.has(item.id)), [items, acked]);
+  const unackedFlags = React.useMemo(() => items.map(item => !isAttentionAcked(item, acked)), [items, acked]);
   const [below, onListScroll] = useOverflowBelow(listRef, unackedFlags);
 
   const showBelow = React.useCallback(() => {
@@ -207,7 +207,7 @@ export function AttentionPanel({
         <div className="att-list-wrap">
           <div className="att-list" ref={listRef} onScroll={onListScroll}>
             {items.map(item => {
-              const unacked = !acked.has(item.id);
+              const unacked = !isAttentionAcked(item, acked);
               const tone = kindTone(item.kind);
               return (
                 <button

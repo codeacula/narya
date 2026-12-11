@@ -1,17 +1,37 @@
 import React from 'react';
-import type { ChatEntry, StreamEvent, Viewer } from '../shared/api';
+import type { AutomodHold, ChatEntry, StreamEvent, Viewer } from '../shared/api';
+import { isMentionOf } from './chatText';
 import { ATTENTION_EVENT_KINDS } from './eventKinds';
 import { playAttentionChime } from './sounds';
 import { loadStoredJson, saveStoredJson } from './storage';
 
+/**
+ * One row of the "Needs you" queue (the attention feed; the code keeps its name).
+ *
+ * - `event`: a thank-worthy stream event (`kind` is the event kind).
+ * - `chat`: a chat message worth answering. `kind` is `first` (the sender's first
+ *   message ever), `mention` (it @mentions the channel), or `chat` (the sender carries
+ *   the attention tag), in that order of precedence: one row per message.
+ * - `automod`: a message AutoMod is holding for review (`kind` is `automod`).
+ */
 export type AttentionItem = {
   id: string;
-  source: 'event' | 'chat';
+  source: 'event' | 'chat' | 'automod';
   kind: string;
+  /** Display name. */
   actor: string;
+  /** Twitch login to act on (shout-out, chat line), when known. */
+  login: string | null;
   detail: string;
   at: string;
+  /** Raid viewers, gifted subs or bits, when the event carried a count. */
+  amount: number | null;
+  /** The chat message to pin (chat rows) or the AutoMod hold to resolve (automod rows). */
+  targetId: string | null;
 };
+
+/** Kinds that already make their own sound: the mention ping and the AutoMod alert. */
+const OWN_SOUND_KINDS: ReadonlySet<string> = new Set(['mention', 'automod']);
 
 export { ATTENTION_EVENT_KINDS };
 
@@ -44,8 +64,8 @@ function normalizeTag(tag: string): string {
 }
 
 /**
- * Merge the thank-worthy stream events with chat from tagged viewers, newest first.
- * Pure so it can be tested without a renderer.
+ * Merge the thank-worthy stream events, the chat worth answering, and the AutoMod
+ * holds into one queue, newest first. Pure so it can be tested without a renderer.
  */
 export function projectAttentionItems(input: {
   events: StreamEvent[];
@@ -54,9 +74,14 @@ export function projectAttentionItems(input: {
   tag: string;
   /** Only events from this stream session are worth thanking. Null when off-stream. */
   currentSessionId: string | null;
+  /** The channel login, for @mentions. Its own messages never route here. */
+  channel?: string;
+  /** AutoMod's pending holds. Each needs a decision whatever the session. */
+  automodHolds?: AutomodHold[];
 }): AttentionItem[] {
   const { events, chat, viewers, currentSessionId } = input;
   const tag = normalizeTag(input.tag);
+  const channel = (input.channel ?? '').trim().toLowerCase();
 
   const items: AttentionItem[] = [];
 
@@ -70,35 +95,85 @@ export function projectAttentionItems(input: {
       source: 'event',
       kind: event.kind,
       actor: event.actor,
+      login: event.login ?? null,
       detail: event.kind === 'follow' ? 'followed' : event.detail,
       at: event.receivedAt ?? '',
+      amount: event.amount ?? null,
+      targetId: null,
     });
   }
 
-  if (tag !== '') {
-    for (const entry of chat) {
-      if (entry.kind === 'whisper') continue;
-      // Removed by a moderator: nothing to thank or answer.
-      if (entry.deletedAt) continue;
-      // The chat backlog spans previous streams, so a tagged viewer's day-old
-      // message would otherwise pulse as something waiting on you right now.
-      // Off-stream (`currentSessionId` null) only off-stream chat matches.
-      if ((entry.sessionId ?? null) !== currentSessionId) continue;
-      const viewer = viewers[entry.user.toLowerCase()];
-      if (!viewer?.tags.some(t => normalizeTag(t) === tag)) continue;
-      items.push({
-        id: entry.id,
-        source: 'chat',
-        kind: 'chat',
-        actor: viewer.display || entry.user,
-        detail: entry.text,
-        at: entry.at ?? '',
-      });
-    }
+  for (const entry of chat) {
+    if (entry.kind === 'whisper') continue;
+    // Removed by a moderator: nothing to thank or answer.
+    if (entry.deletedAt) continue;
+    // The chat backlog spans previous streams, so a day-old message would otherwise
+    // pulse as something waiting on you right now. Off-stream (`currentSessionId`
+    // null) only off-stream chat matches.
+    if ((entry.sessionId ?? null) !== currentSessionId) continue;
+    const login = entry.user.toLowerCase();
+    // Your own messages say your name constantly and never need you.
+    if (channel !== '' && login === channel) continue;
+    const viewer = viewers[login];
+    const kind = entry.highlight === 'first-ever'
+      ? 'first'
+      : isMentionOf(entry.text, channel)
+        ? 'mention'
+        : tag !== '' && viewer?.tags.some(t => normalizeTag(t) === tag)
+          ? 'chat'
+          : null;
+    if (kind === null) continue;
+    items.push({
+      id: entry.id,
+      source: 'chat',
+      kind,
+      actor: viewer?.display || entry.user,
+      login,
+      detail: entry.text,
+      at: entry.at ?? '',
+      amount: null,
+      targetId: entry.id,
+    });
+  }
+
+  for (const hold of input.automodHolds ?? []) {
+    items.push({
+      // Prefixed: a hold id comes from Twitch and shares nothing with event or chat ids.
+      id: `automod:${hold.id}`,
+      source: 'automod',
+      kind: 'automod',
+      actor: hold.displayName || hold.username,
+      login: hold.username || null,
+      detail: hold.message,
+      at: hold.heldAt,
+      amount: null,
+      targetId: hold.id,
+    });
   }
 
   items.sort((a, b) => b.at.localeCompare(a.at));
   return items.slice(0, MAX_ITEMS);
+}
+
+/**
+ * Whether a row has been dealt with. An AutoMod hold is dealt with by Allow or Deny,
+ * which removes it from the queue; ✓ or Dismiss all cannot clear one.
+ */
+export function isAttentionAcked(item: AttentionItem, acked: ReadonlySet<string>): boolean {
+  return item.source !== 'automod' && acked.has(item.id);
+}
+
+/**
+ * Chime when a row arrived that is new since the last look and still unacked, unless
+ * its kind already makes its own sound (the mention ping, the AutoMod alert): one
+ * arrival, one sound.
+ */
+export function shouldChime(
+  items: readonly AttentionItem[],
+  seen: ReadonlySet<string>,
+  acked: ReadonlySet<string>,
+): boolean {
+  return items.some(item => !seen.has(item.id) && !OWN_SOUND_KINDS.has(item.kind) && !isAttentionAcked(item, acked));
 }
 
 export function loadAckedIds(): Set<string> {
@@ -154,15 +229,17 @@ export function useAttention(input: {
   tag: string;
   soundEnabled: boolean;
   currentSessionId: string | null;
+  channel: string;
+  automodHolds: AutomodHold[];
   /** False until the REST backlog has landed, so loading it doesn't chime. */
   seeded: boolean;
 }) {
-  const { events, chat, viewers, tag, soundEnabled, currentSessionId, seeded } = input;
+  const { events, chat, viewers, tag, soundEnabled, currentSessionId, channel, automodHolds, seeded } = input;
   const [acked, setAcked] = React.useState<Set<string>>(() => loadAckedIds());
 
   const items = React.useMemo(
-    () => projectAttentionItems({ events, chat, viewers, tag, currentSessionId }),
-    [events, chat, viewers, tag, currentSessionId],
+    () => projectAttentionItems({ events, chat, viewers, tag, currentSessionId, channel, automodHolds }),
+    [events, chat, viewers, tag, currentSessionId, channel, automodHolds],
   );
 
   const seenIds = React.useRef<Set<string> | null>(null);
@@ -177,9 +254,9 @@ export function useAttention(input: {
       seenIds.current = currentIds;
       return;
     }
-    const hasNewUnacked = items.some(item => !seenIds.current?.has(item.id) && !acked.has(item.id));
+    const chime = shouldChime(items, seenIds.current, acked);
     seenIds.current = currentIds;
-    if (hasNewUnacked && soundEnabled) playAttentionChime();
+    if (chime && soundEnabled) playAttentionChime();
   }, [items, acked, soundEnabled, seeded]);
 
   const ack = React.useCallback((id: string) => {
@@ -192,15 +269,20 @@ export function useAttention(input: {
   const dismissAll = React.useCallback(() => {
     setAcked(current => {
       const next = new Set(current);
-      for (const item of items) next.add(item.id);
+      for (const item of items) if (item.source !== 'automod') next.add(item.id);
       return saveAckedIds(next);
     });
   }, [items]);
 
   const unackedCount = React.useMemo(
-    () => items.reduce((count, item) => count + (acked.has(item.id) ? 0 : 1), 0),
+    () => items.reduce((count, item) => count + (isAttentionAcked(item, acked) ? 0 : 1), 0),
+    [items, acked],
+  );
+  // What Dismiss all can clear: everything unacked except AutoMod holds.
+  const dismissableCount = React.useMemo(
+    () => items.reduce((count, item) => count + (item.source === 'automod' || acked.has(item.id) ? 0 : 1), 0),
     [items, acked],
   );
 
-  return { items, acked, unackedCount, ack, dismissAll };
+  return { items, acked, unackedCount, dismissableCount, ack, dismissAll };
 }
