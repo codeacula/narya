@@ -1,0 +1,41 @@
+import { beforeEach, describe, expect, test } from 'bun:test';
+import { DEFAULT_RIGHT_TAB, RIGHT_TAB_KEY, RIGHT_TABS, loadRightTab, saveRightTab } from './rightTab';
+
+// bun's test runtime has no DOM, and these helpers only need get/set/clear. Installed
+// per test, since other test files install their own stand-in on the same global.
+const store = new Map<string, string>();
+const fakeStorage = {
+  getItem: (key: string) => store.get(key) ?? null,
+  setItem: (key: string, value: string) => { store.set(key, value); },
+  removeItem: (key: string) => { store.delete(key); },
+  clear: () => { store.clear(); },
+};
+
+describe('dashboard right-panel tab persistence', () => {
+  beforeEach(() => {
+    (globalThis as { localStorage?: unknown }).localStorage = fakeStorage;
+    store.clear();
+  });
+
+  test('defaults to Viewers with nothing stored', () => {
+    expect(loadRightTab()).toBe('chatters');
+    expect(DEFAULT_RIGHT_TAB).toBe('chatters');
+  });
+
+  test('every tab survives a save and reload', () => {
+    for (const tab of RIGHT_TABS) {
+      saveRightTab(tab);
+      expect(loadRightTab()).toBe(tab);
+    }
+    expect(JSON.parse(store.get(RIGHT_TAB_KEY) ?? 'null')).toBe('automod');
+  });
+
+  test('a stored value that is not a tab falls back to Viewers', () => {
+    store.set(RIGHT_TAB_KEY, JSON.stringify('quickactions'));
+    expect(loadRightTab()).toBe('chatters');
+    store.set(RIGHT_TAB_KEY, 'not json');
+    expect(loadRightTab()).toBe('chatters');
+    store.set(RIGHT_TAB_KEY, JSON.stringify(3));
+    expect(loadRightTab()).toBe('chatters');
+  });
+});

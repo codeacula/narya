@@ -52,6 +52,7 @@ import { errorMessage } from '../errors';
 import { useToast } from '../ui/notifications';
 import { liveDataRows, statusIsStale } from '../ui/statBarText';
 import { createLatestOnly } from '../latestOnly';
+import { isRightTab, usePersistentRightTab, type RightTab } from '../rightTab';
 
 /* ---------------- constants ---------------- */
 
@@ -60,8 +61,6 @@ const POP_DEFAULTS: Record<string, { w: number; h: number }> = {
   attention: { w: 380, h: 360 },
   chatters:  { w: 360, h: 500 },
 };
-
-type RightTab = 'chatters' | 'activity' | 'shoutouts' | 'checklist' | 'automod';
 
 // The tab strip names the panel on screen; this titles the popped-out window.
 const RIGHT_TAB_TITLE: Record<RightTab, string> = {
@@ -168,7 +167,7 @@ export function DashboardPage({ initialPage = 'dashboard' }: { initialPage?: Das
   // The last scene switch failed. Shown on the scene buttons, cleared by the next press.
   const [sceneError, setSceneError] = useState<string | null>(null);
   const automodQueue = useAutomodQueue();
-  const [rightTab, setRightTab] = useState<RightTab>('chatters');
+  const [rightTab, setRightTab] = usePersistentRightTab();
   const checklistControls = useChecklistControls(React.useCallback(
     (message: string) => pushToast({ kind: 'error', title: 'Checklist', message }),
     [pushToast],
@@ -781,7 +780,7 @@ export function DashboardPage({ initialPage = 'dashboard' }: { initialPage?: Das
             { id: 'automod', label: 'AutoMod', badge: automodQueue.pending.length },
           ]}
           activeTab={rightTab}
-          onTabChange={id => setRightTab(id as RightTab)}
+          onTabChange={id => { if (isRightTab(id)) setRightTab(id); }}
         >
           {renderRightTab(rightTab)}
         </Panel>
