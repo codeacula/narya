@@ -4,6 +4,7 @@ import { kindChip, kindTone } from '../../eventKinds';
 import { EmptyState } from '../emptyState';
 import { loadPhase, type RefreshHealth } from '../../refreshHealth';
 import { StaleNotice } from '../staleNotice';
+import { actionLogin, ShoutoutButton } from '../outwardAction';
 
 export function ShoutoutsPanel({
   shoutouts,
@@ -68,26 +69,31 @@ export function ShoutoutsPanel({
         </button>
       </div>
       <div className="shout-list">
-        {shoutouts.map(s => (
-          <button
-            key={s.login ?? s.actor.toLowerCase()}
-            type="button"
-            className="shout-row"
-            // `actor` is a display name, which for a localized name doesn't
-            // lowercase to the login — use the login Twitch gave us.
-            onClick={() => onOpenViewer(s.login ?? s.actor.toLowerCase())}
-            title={`Open ${s.actor}`}
-          >
-            <span className="shout-actor">{s.actor}</span>
-            <span className="shout-kinds">
-              {s.kinds.map(kind => (
-                <span key={kind} className={'shout-chip tone-' + kindTone(kind)}>
-                  {kindChip(kind)}
+        {shoutouts.map(s => {
+          // `actor` is a display name, which for a localized name doesn't lowercase
+          // to the login — use the login Twitch gave us.
+          const login = actionLogin(s.actor, s.login);
+          return (
+            <div key={s.login ?? s.actor.toLowerCase()} className="shout-row">
+              <button
+                type="button"
+                className="shout-open"
+                onClick={() => onOpenViewer(s.login ?? s.actor.toLowerCase())}
+                title={`Open ${s.actor}`}
+              >
+                <span className="shout-actor">{s.actor}</span>
+                <span className="shout-kinds">
+                  {s.kinds.map(kind => (
+                    <span key={kind} className={'shout-chip tone-' + kindTone(kind)}>
+                      {kindChip(kind)}
+                    </span>
+                  ))}
                 </span>
-              ))}
-            </span>
-          </button>
-        ))}
+              </button>
+              {login ? <ShoutoutButton login={login} /> : null}
+            </div>
+          );
+        })}
       </div>
     </div>
   );

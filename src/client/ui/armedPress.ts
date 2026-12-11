@@ -13,8 +13,11 @@ import React from 'react';
  *   for `HOLD_TO_CONFIRM_MS`; releasing early cancels. Used by End Stream. No sequence
  *   of clicks, however fast or slow, can fire it, and Space/Enter held on the focused
  *   button works the same as a held pointer.
+ * - **Once press**: the first press fires, and a repeat inside `ARM_CONFIRM_DELAY_MS`
+ *   (or a double-click's second click) is ignored. Used by Shout out and the Needs-you
+ *   queue's chat lines: outward, but not worth a second press.
  *
- * The logic lives in two small controllers with an injectable clock so it can be tested
+ * The logic lives in small controllers with an injectable clock so it can be tested
  * without a DOM; the hooks only bind them to React state and DOM events.
  */
 
@@ -94,6 +97,38 @@ export function createArmedPress({
     disarm,
     isArmed: () => armedAt !== null,
     dispose: clearLapse,
+  };
+}
+
+export type OncePressOutcome = 'fired' | 'ignored';
+
+/**
+ * Press once to fire, for outward actions that are worth one press but not two: a
+ * shout-out, a thank-you line in chat. The first press fires at once; a press less
+ * than `repeatMs` after the last one that fired, or the second click of a
+ * double-click (`detail > 1`), is ignored — so a double-click sends one shout-out,
+ * not two. Uses the armed press's `ARM_CONFIRM_DELAY_MS` window, so "one gesture"
+ * means the same thing on every guarded control.
+ */
+export function createOncePress({
+  onFire,
+  repeatMs = ARM_CONFIRM_DELAY_MS,
+  scheduler = realScheduler,
+}: {
+  onFire: () => void;
+  repeatMs?: number;
+  scheduler?: Pick<Scheduler, 'now'>;
+}): { press: (detail?: number) => OncePressOutcome } {
+  let firedAt: number | null = null;
+  return {
+    press(detail = 1) {
+      const now = scheduler.now();
+      if (detail > 1) return 'ignored';
+      if (firedAt !== null && now - firedAt < repeatMs) return 'ignored';
+      firedAt = now;
+      onFire();
+      return 'fired';
+    },
   };
 }
 
