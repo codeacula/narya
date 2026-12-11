@@ -137,6 +137,8 @@ src/
     chat.tsx            # useChat hook + ChatPanel component
     chatFeed.ts         # useChatFeed hook: chat tail, viewer/chatter presence, older-page loading
     chatText.ts         # isMentionOf + URL link tokenizing for chat text
+    checklists.ts       # useChecklistControls (operator state + writes), progress/show-face helpers
+    checklistOverlay.tsx # checklistOverlayView (open-first, "+N more") + ChecklistCard for /overlay/checklist
     clips.tsx           # useMediaQueue hook + ClipStage (redeem clip/sound playback)
     errors.ts           # errorMessage(caught, fallback) — shared catch-to-string helper
     eventKinds.ts       # event-kind verb/chip/tone presentation + attention kind set
@@ -198,7 +200,7 @@ src/
       StreamInfoModal.tsx   # go-live stream info editor
       Overlay.tsx           # browser-source overlays (transparent): combined frame plus
                             # per-widget routes
-                            # /overlay/{chat,nowplaying,sounds,shoutouts,clips,status,text}
+                            # /overlay/{chat,nowplaying,sounds,shoutouts,clips,status,text,checklist}
       Tablet.tsx            # surface stream-deck controls
       settings/
         SettingsShell.tsx     # settings shell: section rail + body selection by id
@@ -352,6 +354,8 @@ Because steps run concurrently and cannot pass values to one another, a quote st
 **An overlay URL is in someone's OBS scene collection — you cannot just delete it.** Overlay paths are resolved by `overlayFromPath` in `routing.ts`, and *everything* under `/overlay` resolves there: an unrecognized path returns `'unknown'` and renders an inert transparent notice. It must never fall through to the dashboard, which is exactly what the retired `/overlay/alerts` did — an OBS browser source rendered the operator's chat, controls, and viewer data into a live scene. `/overlay/alerts` is therefore **aliased to the text overlay**, not deleted, so the existing source keeps showing alert banners. It maps to text *only*: the alert's sound and clip are a `play_media` step and `/overlay/clips` is already a source in the same scene receiving `media:play`, so rendering media on both would **play every alert twice**. Retiring an overlay route means aliasing it and covering it in `routing.test.ts`.
 
 **Overlay bounds** (`overlayPlaceholders.ts`) — most overlays are invisible until an event fires, so they cannot be positioned in OBS. The dashboard's Controls panel toggles `overlay:placeholders`, and every source draws a labelled outline of its own bounds; real content still renders on top. `OverlayPlaceholder` is attached **once, in `main.tsx`'s overlay branch**, not per page, so a new overlay cannot ship without one. The flag is **in memory and never persisted**: boxes drawn over a live stream are the bad state, so a restart must clear it rather than restore it, and `setOverlayPlaceholders` only accepts a literal `true`. The GET is on the overlay token's read allowlist so a source can seed itself; the PUT is operator-only (the token is GET-only), so a browser source cannot switch the boxes on for every other source.
+
+**Game checklists** (`checklists.ts`) — operator-written goal lists, edited in Settings → Checklists, ticked from the dashboard's Checklist tab and the tablet, and drawn on stream by `/overlay/checklist`. At most one list is active and one global "show on stream" switch decides whether the overlay draws it. The overlay gets **only** `ChecklistOverlayState` (`getChecklistOverlay`, built field by field: title, item text, done flags, the switch; no ids, no linked games, no other lists) over `GET /api/overlay/checklist` and `overlay:checklist`, both on the overlay allowlists. The operator's `checklists:updated` (the full state) is **not** on `OVERLAY_EVENTS`, and every write lives under `/api/checklists`, which the GET-only overlay token cannot reach. Linking a game makes its list active when the stream **changes** to that category (`noteChecklistCategory`, fed by `onCategorySignal`, so a failed lookup never reaches it); a repeat of the category already seen (`last_game_id`) changes nothing, which is what lets a manual pick stand until the next real switch, and switching to an unlinked game leaves no list active. Item order is array order everywhere; the overlay keeps it up to eight items and past that puts open items first, then "+N more" (`checklistOverlayView`).
 
 **Wind-down** (`windDown.ts`, `windDownLoop.ts`) — signals that the stream is wrapping up: a suffix on the Twitch title and a `/overlay/winddown` countdown. Fires automatically N minutes before `stream_sessions.planned_end_at`, or manually from the dashboard, or from a `set_wind_down` Action step.
 
