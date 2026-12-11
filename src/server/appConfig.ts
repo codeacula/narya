@@ -22,6 +22,7 @@ const DEFAULTS = {
   discordClientId: '',
   discordBotToken: '',
   tengwarBaseUrl: 'http://127.0.0.1:8008',
+  kokoroBaseUrl: 'http://127.0.0.1:8880',
   tengwarApiKey: '',
   musicPollIntervalMs: 2000,
   musicPlayerctlPlayer: 'strawberry',
@@ -40,6 +41,7 @@ export type AppConfigInternal = {
   discordClientId: string;
   discordBotToken: string;
   tengwarBaseUrl: string;
+  kokoroBaseUrl: string;
   tengwarApiKey: string;
   musicPollIntervalMs: number;
   musicPlayerctlPlayer: string;
@@ -58,6 +60,7 @@ type AppConfigRow = {
   discordClientId: string;
   discordBotToken: string;
   tengwarBaseUrl: string;
+  kokoroBaseUrl: string;
   tengwarApiKey: string;
   musicPollIntervalMs: number;
   musicPlayerctlPlayer: string;
@@ -78,6 +81,7 @@ const selectRow = db.prepare(`
     discord_bot_token as discordBotToken,
     tengwar_base_url as tengwarBaseUrl,
     tengwar_api_key as tengwarApiKey,
+    kokoro_base_url as kokoroBaseUrl,
     music_poll_interval_ms as musicPollIntervalMs,
     music_playerctl_player as musicPlayerctlPlayer,
     sound_button_volume as soundVolume,
@@ -107,6 +111,7 @@ const updateRow = db.prepare(`
     discord_bot_token = ?,
     tengwar_base_url = ?,
     tengwar_api_key = ?,
+    kokoro_base_url = ?,
     music_poll_interval_ms = ?,
     music_playerctl_player = ?,
     sound_button_volume = ?,
@@ -188,6 +193,7 @@ function loadRow(): AppConfigInternal {
     discordClientId: row.discordClientId,
     discordBotToken: row.discordBotToken,
     tengwarBaseUrl: (row.tengwarBaseUrl || DEFAULTS.tengwarBaseUrl).replace(/\/+$/, ''),
+    kokoroBaseUrl: (row.kokoroBaseUrl || DEFAULTS.kokoroBaseUrl).replace(/\/+$/, ''),
     tengwarApiKey: row.tengwarApiKey || '',
     musicPollIntervalMs: row.musicPollIntervalMs,
     musicPlayerctlPlayer: row.musicPlayerctlPlayer,
@@ -223,6 +229,7 @@ export const appConfig = {
   get discordBotToken() { return current().discordBotToken; },
   get tengwarBaseUrl() { return current().tengwarBaseUrl; },
   get tengwarApiKey() { return current().tengwarApiKey; },
+  get kokoroBaseUrl() { return current().kokoroBaseUrl; },
   get musicPollIntervalMs() { return current().musicPollIntervalMs; },
   get musicPlayerctlPlayer() { return current().musicPlayerctlPlayer; },
   get soundVolume() { return current().soundVolume; },
@@ -249,6 +256,7 @@ function toPublic(internal: AppConfigInternal, twitchChannelFromLogin: string): 
     discordBotTokenConfigured: Boolean(internal.discordBotToken),
     tengwarBaseUrl: internal.tengwarBaseUrl,
     tengwarApiKeyConfigured: Boolean(internal.tengwarApiKey),
+    kokoroBaseUrl: internal.kokoroBaseUrl,
     musicPollIntervalMs: internal.musicPollIntervalMs,
     musicPlayerctlPlayer: internal.musicPlayerctlPlayer,
     soundVolume: internal.soundVolume,
@@ -296,6 +304,30 @@ type NormalizedConfigUpdate = Omit<
   clearRedisUrl: boolean;
 };
 
+/**
+ * A speech engine's base URL: http(s), with the port, and nothing after it. Falls
+ * back to the engine's default when blank, and strips a trailing slash.
+ *
+ * Endpoints are appended verbatim (`${baseUrl}/health`), so a stored path, query or
+ * fragment silently corrupts every call — http://host:8008/api would probe
+ * http://host:8008/api/health. Rejected here rather than debugged later. Checked
+ * outside the try so this reports the actual problem instead of "not a valid URL".
+ */
+function speechBaseUrl(raw: string, fallback: string, engine: string): string {
+  const baseUrl = raw.replace(/\/+$/, '') || fallback;
+  let parsed: URL;
+  try {
+    parsed = new URL(baseUrl);
+    if (!['http:', 'https:'].includes(parsed.protocol)) throw new Error('invalid protocol');
+  } catch {
+    throw new HttpRouteError(400, `${engine} URL must be a valid http(s) URL including the port.`);
+  }
+  if ((parsed.pathname && parsed.pathname !== '/') || parsed.search || parsed.hash) {
+    throw new HttpRouteError(400, `${engine} URL must be a bare host and port, with no path, query or fragment.`);
+  }
+  return baseUrl;
+}
+
 function normalizeUpdate(body: unknown, prev: AppConfigInternal): NormalizedConfigUpdate {
   const value = (body ?? {}) as Partial<AppConfigUpdate>;
   const str = (input: unknown): string => (typeof input === 'string' ? input.trim() : '');
@@ -333,25 +365,13 @@ function normalizeUpdate(body: unknown, prev: AppConfigInternal): NormalizedConf
 
   // A typo here is otherwise invisible until a viewer redeems TTS and the fetch
   // fails with something unhelpful, so reject a non-http(s) URL at save time the way
-  // the LLM base URL does.
-  let tengwarBaseUrl = prev.tengwarBaseUrl;
-  if (value.tengwarBaseUrl !== undefined) {
-    tengwarBaseUrl = str(value.tengwarBaseUrl).replace(/\/+$/, '') || DEFAULTS.tengwarBaseUrl;
-    let parsed: URL;
-    try {
-      parsed = new URL(tengwarBaseUrl);
-      if (!['http:', 'https:'].includes(parsed.protocol)) throw new Error('invalid protocol');
-    } catch {
-      throw new HttpRouteError(400, 'Tengwar URL must be a valid http(s) URL including the port.');
-    }
-    // Endpoints are appended verbatim (`${baseUrl}/health`), so a stored path, query
-    // or fragment silently corrupts every call — http://host:8008/api would probe
-    // http://host:8008/api/health. Rejected here rather than debugged later. Checked
-    // outside the try so this reports the actual problem instead of "not a valid URL".
-    if ((parsed.pathname && parsed.pathname !== '/') || parsed.search || parsed.hash) {
-      throw new HttpRouteError(400, 'Tengwar URL must be a bare host and port, with no path, query or fragment.');
-    }
-  }
+  // the LLM base URL does. Both speech engines share the rule.
+  const tengwarBaseUrl = value.tengwarBaseUrl !== undefined
+    ? speechBaseUrl(str(value.tengwarBaseUrl), DEFAULTS.tengwarBaseUrl, 'Tengwar')
+    : prev.tengwarBaseUrl;
+  const kokoroBaseUrl = value.kokoroBaseUrl !== undefined
+    ? speechBaseUrl(str(value.kokoroBaseUrl), DEFAULTS.kokoroBaseUrl, 'Kokoro')
+    : prev.kokoroBaseUrl;
 
   return {
     twitchChannel,
@@ -366,6 +386,7 @@ function normalizeUpdate(body: unknown, prev: AppConfigInternal): NormalizedConf
     discordBotToken: typeof value.discordBotToken === 'string' ? value.discordBotToken.trim() : undefined,
     clearDiscordBotToken: value.clearDiscordBotToken === true,
     tengwarBaseUrl,
+    kokoroBaseUrl,
     tengwarApiKey: typeof value.tengwarApiKey === 'string' ? value.tengwarApiKey.trim() : undefined,
     clearTengwarApiKey: value.clearTengwarApiKey === true,
     musicPollIntervalMs,
@@ -418,6 +439,7 @@ export function saveAppConfig(
     discordClientId: update.discordClientId,
     discordBotToken: resolveSecret(update.clearDiscordBotToken, update.discordBotToken, prev.discordBotToken),
     tengwarBaseUrl: update.tengwarBaseUrl,
+    kokoroBaseUrl: update.kokoroBaseUrl,
     tengwarApiKey: resolveSecret(update.clearTengwarApiKey, update.tengwarApiKey, prev.tengwarApiKey),
     musicPollIntervalMs: update.musicPollIntervalMs,
     musicPlayerctlPlayer: update.musicPlayerctlPlayer,
@@ -437,6 +459,7 @@ export function saveAppConfig(
     next.discordBotToken,
     next.tengwarBaseUrl,
     next.tengwarApiKey,
+    next.kokoroBaseUrl,
     next.musicPollIntervalMs,
     next.musicPlayerctlPlayer,
     next.soundVolume,

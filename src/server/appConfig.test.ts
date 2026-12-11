@@ -125,6 +125,31 @@ describe('saveAppConfig', () => {
   });
 });
 
+describe('kokoroBaseUrl', () => {
+  beforeEach(() => { saveAppConfig({ kokoroBaseUrl: 'http://127.0.0.1:8880' }); });
+
+  // Code's Kokoro container runs on the same PC as narya.
+  test('a blank value saves as the local default', () => {
+    expect(saveAppConfig({ kokoroBaseUrl: '' }).config.kokoroBaseUrl).toBe('http://127.0.0.1:8880');
+  });
+
+  test('keeps the port and strips a trailing slash, and absent keeps it', () => {
+    expect(saveAppConfig({ kokoroBaseUrl: 'http://100.64.0.9:8880/' }).config.kokoroBaseUrl).toBe('http://100.64.0.9:8880');
+    expect(saveAppConfig({}).config.kokoroBaseUrl).toBe('http://100.64.0.9:8880');
+    expect(getAppConfig('').kokoroBaseUrl).toBe('http://100.64.0.9:8880');
+  });
+
+  test('is checked like the Tengwar URL, and names Kokoro', () => {
+    expect(() => saveAppConfig({ kokoroBaseUrl: 'ws://127.0.0.1:8880' })).toThrow('Kokoro URL must be a valid http(s) URL');
+    expect(() => saveAppConfig({ kokoroBaseUrl: 'http://127.0.0.1:8880/v1' })).toThrow('Kokoro URL must be a bare host and port');
+  });
+
+  test('saving it leaves the Tengwar URL alone', () => {
+    saveAppConfig({ tengwarBaseUrl: 'http://127.0.0.1:8008' });
+    expect(saveAppConfig({ kokoroBaseUrl: 'http://10.0.0.2:8880' }).config.tengwarBaseUrl).toBe('http://127.0.0.1:8008');
+  });
+});
+
 describe('redisUrl (secret)', () => {
   test('round-trips internally but is never returned to the client', () => {
     saveAppConfig({ redisUrl: 'redis://127.0.0.1:6379' });

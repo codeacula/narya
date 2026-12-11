@@ -77,6 +77,7 @@ import type {
   ViewerRewardUpsert,
   TtsSettings,
   TtsSettingsUpdate,
+  TtsStatus,
   TtsVoice,
   AppConfig,
   AppConfigUpdate,
@@ -575,13 +576,7 @@ export async function getTtsVoices(): Promise<TtsVoice[]> {
   return fetchJson<TtsVoice[]>('/api/tts/voices');
 }
 
-export type TtsStatus = {
-  ok: boolean;
-  baseUrl: string;
-  /** The module is off and the speech service was deliberately not contacted. */
-  disabled?: boolean;
-  error?: string;
-};
+export type { TtsStatus } from '../../shared/api';
 
 export async function getTtsStatus(): Promise<TtsStatus> {
   return fetchJson<TtsStatus>('/api/tts/status');

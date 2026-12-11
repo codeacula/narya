@@ -225,7 +225,10 @@ export function TtsSection() {
   const ttsForm = useSettingsForm<TtsSettings>({
     initial: {
       enabled: false,
+      engine: 'tengwar',
       voiceProfileId: 'usFemale',
+      kokoroVoice: 'af_heart',
+      speed: 1,
       volume: 0.8,
       updatedAt: null,
     },

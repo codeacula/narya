@@ -288,13 +288,20 @@ export function registerCoreRoutes(app: Express, state: RuntimeState) {
   app.put('/api/tts/settings', handle((request, response) => {
     const body = request.body as {
       enabled?: unknown;
+      engine?: unknown;
       voiceProfileId?: unknown;
+      kokoroVoice?: unknown;
+      speed?: unknown;
       volume?: unknown;
     };
     const enabled = typeof body.enabled === 'boolean' ? body.enabled : false;
     const voiceProfileId = typeof body.voiceProfileId === 'string' ? body.voiceProfileId.trim() : '';
     const volume = typeof body.volume === 'number' ? body.volume : 0.8;
-    response.json(updateTtsSettings({ enabled, voiceProfileId, volume }));
+    // Absent or unrecognised engine fields keep what is stored (updateTtsSettings).
+    const engine = body.engine === 'tengwar' || body.engine === 'kokoro' ? body.engine : undefined;
+    const kokoroVoice = typeof body.kokoroVoice === 'string' ? body.kokoroVoice : undefined;
+    const speed = typeof body.speed === 'number' ? body.speed : undefined;
+    response.json(updateTtsSettings({ enabled, voiceProfileId, volume, engine, kokoroVoice, speed }));
   }));
 
   app.get('/api/tts/status', async (_request, response) => {

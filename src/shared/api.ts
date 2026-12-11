@@ -625,34 +625,83 @@ export type IgnoredLogin = {
 export type TtsVoice = {
   id: string;
   name: string;
+  /**
+   * How Settings groups the picker. Kokoro voices carry their language and gender
+   * ("US · female", from the id prefix); Tengwar's carry 'tengwar'.
+   */
   category: string;
   languageId: string;
   createdAt: string | null;
+  /** Kokoro's model-card grade (A, B-, …) when the voice has one. */
+  grade?: string;
 };
 
-// Tengwar exposes a fixed set of speakers and no per-request tuning knobs, so the
+/** Which speech engine synthesizes. Tengwar is the default, so old installs keep it. */
+export type TtsEngine = 'tengwar' | 'kokoro';
+
+export const TTS_ENGINES: readonly TtsEngine[] = ['tengwar', 'kokoro'];
+
+/** The engines' names as option labels. Everywhere else the UI says "speech engine". */
+export const TTS_ENGINE_LABELS: Record<TtsEngine, string> = {
+  tengwar: 'Tengwar',
+  kokoro: 'Kokoro',
+};
+
+/** Kokoro's speed bounds as narya offers them (the API itself takes 0.25–4). */
+export const TTS_SPEED_MIN = 0.5;
+export const TTS_SPEED_MAX = 2;
+
+// Tengwar exposes a fixed set of speakers and no per-request tuning knobs, so its
 // only voice decision is which speaker id to send. The Chatterbox-era tuning fields
 // (tonePreset/exaggeration/cfgWeight/temperature/languageId) are gone rather than
 // ignored: a setting the engine cannot honour is worse than no setting at all.
-// `volume` stays because narya, not Tengwar, applies it at playback time.
+// `volume` stays because narya, not the engine, applies it at playback time.
+//
+// Each engine keeps its own voice, so switching engines and back loses nothing.
 export type TtsSettings = {
   enabled: boolean;
-  /** Sent to Tengwar as `speakerId`. */
+  engine: TtsEngine;
+  /** Tengwar's speaker, sent as `speakerId`. */
   voiceProfileId: string;
+  /** Kokoro's voice id (af_heart, bm_george, …), sent as `voice`. */
+  kokoroVoice: string;
+  /** Kokoro only: playback speed, TTS_SPEED_MIN–TTS_SPEED_MAX. */
+  speed: number;
   volume: number;
   updatedAt: string | null;
 };
 
+// The engine fields are optional so a client that predates them (an open tab across
+// a deploy) keeps the stored engine, Kokoro voice and speed instead of resetting them.
 export type TtsSettingsUpdate = {
   enabled: boolean;
   voiceProfileId: string;
   volume: number;
+  engine?: TtsEngine;
+  kokoroVoice?: string;
+  speed?: number;
 };
 
 export type TtsPlayback = {
   audioBase64: string;
   mimeType: string;
   volume: number;
+};
+
+/** GET /api/tts/status: the chosen engine's reachability. */
+export type TtsStatus = {
+  ok: boolean;
+  /** The engine this status is about: the one the settings have chosen. */
+  engine: TtsEngine;
+  baseUrl: string;
+  /** The module is off and the speech engine was deliberately not contacted. */
+  disabled?: boolean;
+  error?: string;
+  /**
+   * The saved Kokoro voice is not on the engine's voice list (renamed, or a different
+   * container), so speech uses `using` until the operator picks another one.
+   */
+  voiceFallback?: { stored: string; using: string };
 };
 
 // Runtime configuration persisted in the database and edited from the Settings UI.
@@ -679,6 +728,9 @@ export type AppConfig = {
   // http://127.0.0.1:8008 or a Tailscale address). Endpoints are appended to it.
   tengwarBaseUrl: string;
   tengwarApiKeyConfigured: boolean;
+  // Full base URL of the Kokoro-FastAPI container, port included (default
+  // http://127.0.0.1:8880). Kokoro takes no API key.
+  kokoroBaseUrl: string;
   musicPollIntervalMs: number;
   musicPlayerctlPlayer: string;
   // Default playback volume for tablet sound buttons.
@@ -704,6 +756,7 @@ export type AppConfigUpdate = {
   tengwarBaseUrl?: string;
   tengwarApiKey?: string;
   clearTengwarApiKey?: boolean;
+  kokoroBaseUrl?: string;
   musicPollIntervalMs?: number;
   musicPlayerctlPlayer?: string;
   soundVolume?: number;

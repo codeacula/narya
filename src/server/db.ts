@@ -514,8 +514,11 @@ db.exec(`
     last_used_at text not null
   );
 
-  -- enabled defaults to 0: a fresh install must not reach out to the Tengwar
-  -- speech service until the operator turns TTS on in Settings.
+  -- enabled defaults to 0: a fresh install must not reach out to a speech engine
+  -- until the operator turns TTS on in Settings. engine defaults to tengwar, so an
+  -- install that predates Kokoro keeps speaking the way it did. Each engine keeps
+  -- its own voice column, so switching back and forth loses neither choice.
+  -- Existing installs get engine/kokoro_voice from the runOnce in tts.ts.
   create table if not exists tts_settings (
     id integer primary key,
     enabled integer not null default 0,
@@ -523,7 +526,9 @@ db.exec(`
     speed real not null default 1.0,
     voice_profile_id text not null default 'usFemale',
     volume real not null default 0.8,
-    updated_at text not null default ''
+    updated_at text not null default '',
+    engine text not null default 'tengwar',
+    kokoro_voice text not null default 'af_heart'
   );
 
   create table if not exists tts_reward_enabled (
@@ -958,6 +963,7 @@ const allowedMigrationColumns = new Set([
   'voice_profile_id',
   'tengwar_base_url',
   'tengwar_api_key',
+  'kokoro_base_url',
   'discord_announce_error',
   'discord_announce_attempts',
   'discord_announce_terminal',
@@ -1005,6 +1011,9 @@ const allowedMigrationDefinitions: Record<string, string> = {
   // Splitting host and port would make a Tailscale address two fields to get right.
   tengwar_base_url: "text not null default 'http://127.0.0.1:8008'",
   tengwar_api_key: "text not null default ''",
+  // The Kokoro-FastAPI container, same convention as tengwar_base_url. Kokoro has no
+  // API key, so there is no kokoro_api_key column.
+  kokoro_base_url: "text not null default 'http://127.0.0.1:8880'",
   discord_announce_error: 'text',
   discord_announce_attempts: 'integer not null default 0',
   discord_announce_terminal: 'integer not null default 0',
@@ -1099,6 +1108,7 @@ addColumnIfMissing('tts_settings', 'voice_profile_id', "text not null default 'u
 // Chatterbox-era columns these replace.
 addColumnIfMissing('app_config', 'tengwar_base_url', "text not null default 'http://127.0.0.1:8008'");
 addColumnIfMissing('app_config', 'tengwar_api_key', "text not null default ''");
+addColumnIfMissing('app_config', 'kokoro_base_url', "text not null default 'http://127.0.0.1:8880'");
 addColumnIfMissing('media_assets', 'max_duration_ms', 'integer');
 // OBS reports which scenes exist; the operator only configures which of them are
 // switch targets. Replaces app_config.obs_scenes, a hand-maintained duplicate of

@@ -14,17 +14,18 @@ const { HttpRouteError } = await import('./http');
 const { speakText, updateTtsSettings } = await import('./tts');
 
 const realFetch = globalThis.fetch;
-let respond: () => Response;
+let respond: (url: string) => Response;
 
 beforeEach(() => {
   emitted.length = 0;
-  globalThis.fetch = (async () => respond()) as unknown as typeof fetch;
+  globalThis.fetch = (async (input: RequestInfo | URL) => respond(String(input))) as unknown as typeof fetch;
   saveAppConfig({ tengwarBaseUrl: 'http://tengwar.test:8008', clearTengwarApiKey: true });
-  updateTtsSettings({ enabled: true, voiceProfileId: 'usFemale', volume: 0.5 });
+  updateTtsSettings({ enabled: true, engine: 'tengwar', voiceProfileId: 'usFemale', volume: 0.5 });
 });
 
 afterEach(() => {
   globalThis.fetch = realFetch;
+  updateTtsSettings({ enabled: false, engine: 'tengwar', voiceProfileId: 'usFemale', volume: 0.8 });
 });
 
 function audio(contentType: string | null): Response {
@@ -67,5 +68,13 @@ describe('tts:speak carries the audio type the engine sent', () => {
     expect(error).toBeInstanceOf(HttpRouteError);
     expect((error as InstanceType<typeof HttpRouteError>).status).toBe(502);
     expect(emitted).toHaveLength(0);
+  });
+
+  test('Kokoro\'s audio type rides through the same way', async () => {
+    saveAppConfig({ kokoroBaseUrl: 'http://kokoro.test:8880' });
+    updateTtsSettings({ enabled: true, engine: 'kokoro', voiceProfileId: 'usFemale', kokoroVoice: 'af_heart', volume: 0.5 });
+    respond = url => url.endsWith('/v1/audio/voices') ? Response.json({ voices: [{ id: 'af_heart' }] }) : audio('audio/mpeg');
+    await speakText('hello');
+    expect((emitted[0]?.payload as { mimeType: string }).mimeType).toBe('audio/mpeg');
   });
 });

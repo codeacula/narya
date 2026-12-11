@@ -20,11 +20,11 @@ function stubFetch() {
 }
 
 function enable(voiceProfileId = 'usFemale') {
-  updateTtsSettings({ enabled: true, voiceProfileId, volume: 0.8 });
+  updateTtsSettings({ enabled: true, engine: 'tengwar', voiceProfileId, volume: 0.8 });
 }
 
 function disable() {
-  updateTtsSettings({ enabled: false, voiceProfileId: 'usFemale', volume: 0.8 });
+  updateTtsSettings({ enabled: false, engine: 'tengwar', voiceProfileId: 'usFemale', volume: 0.8 });
 }
 
 beforeEach(() => {
@@ -47,7 +47,7 @@ describe('TTS is not contacted while disabled', () => {
 
   test('the status probe reports disabled without reaching the network', async () => {
     const status = await getTtsEngineStatus();
-    expect(status).toEqual({ ok: false, disabled: true, baseUrl: 'http://tengwar.test:8008' });
+    expect(status).toEqual({ ok: false, disabled: true, engine: 'tengwar', baseUrl: 'http://tengwar.test:8008' });
     expect(calls).toHaveLength(0);
   });
 
