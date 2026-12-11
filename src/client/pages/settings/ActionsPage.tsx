@@ -31,7 +31,6 @@ import { ListUnavailable, SettingsAnnouncer, SettingsStatus } from './shared';
 import { asSentence, listFace, PICKER_LOADING, type PickerLoad } from './listState';
 import { errorMessage } from '../../errors';
 import {
-  MAX_ASSETS_PER_STEP,
   MAX_STEPS,
   STEP_TYPES,
   STEP_TYPE_LABELS,
@@ -67,6 +66,7 @@ import {
   WorkbenchRow,
 } from './Workbench';
 import { actionBarState, changedFieldCount, groupRows } from './workbenchLogic';
+import { MediaAssetPicker } from './MediaAssetPicker';
 
 const EMPTY_DRAFT: ActionUpsert = { name: '', description: '', enabled: true, quickDisable: false, steps: [] };
 
@@ -77,68 +77,6 @@ const TEMPLATE_HINT = 'Tokens: {actor} {login} {message} {input} {args} {arg1} {
 const QUOTE_TEMPLATE_HINT = `${TEMPLATE_HINT} — plus {quoteNumber} {quoteText} {quoteSlug} {quoteSubmitter} {quoteShownCount} {quoteDate}`;
 
 // --- Per-type payload editors -------------------------------------------------
-
-function AssetPicker({
-  assetIds,
-  assets,
-  disabled,
-  onChange,
-}: {
-  assetIds: string[];
-  assets: MediaAsset[];
-  disabled: boolean;
-  onChange: (next: string[]) => void;
-}) {
-  const toggle = (id: string) => {
-    if (assetIds.includes(id)) {
-      onChange(assetIds.filter(entry => entry !== id));
-      return;
-    }
-    if (assetIds.length >= MAX_ASSETS_PER_STEP) return;
-    onChange([...assetIds, id]);
-  };
-
-  // A referenced asset that no longer exists still has to be visible, or the
-  // operator cannot tell why the step is flagged — let alone remove the reference.
-  const orphans = assetIds.filter(id => !assets.some(asset => asset.id === id));
-
-  return (
-    <div className="action-asset-picker">
-      {assets.length === 0 && orphans.length === 0 ? (
-        <div className="command-empty">
-          No media assets configured. Add them in Settings → Content → Media library.
-        </div>
-      ) : (
-        <>
-          {assets.map(asset => {
-            const broken = !asset.enabled || !asset.available;
-            return (
-              <label className={'action-asset-option' + (broken ? ' action-asset-option--broken' : '')} key={asset.id}>
-                <input
-                  type="checkbox"
-                  checked={assetIds.includes(asset.id)}
-                  disabled={disabled}
-                  onChange={() => toggle(asset.id)}
-                />
-                <span className="action-asset-label">{asset.label}</span>
-                <span className="media-asset-tag">{asset.kind}</span>
-                {!asset.enabled && <span className="media-asset-tag media-asset-tag--off">disabled</span>}
-                {!asset.available && <span className="media-asset-tag media-asset-tag--broken">file missing</span>}
-              </label>
-            );
-          })}
-          {orphans.map(id => (
-            <label className="action-asset-option action-asset-option--broken" key={id}>
-              <input type="checkbox" checked disabled={disabled} onChange={() => toggle(id)} />
-              <span className="action-asset-label">{id}</span>
-              <span className="media-asset-tag media-asset-tag--broken">deleted asset</span>
-            </label>
-          ))}
-        </>
-      )}
-    </div>
-  );
-}
 
 /**
  * The return type is declared so the switch is exhaustiveness-checked. Without it a
@@ -216,7 +154,7 @@ function StepPayloadFields({
         <>
           <div className="field settings-wide-field">
             <span>Media assets</span>
-            <AssetPicker
+            <MediaAssetPicker
               assetIds={step.payload.assetIds}
               assets={assets}
               disabled={disabled}

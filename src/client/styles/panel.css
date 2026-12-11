@@ -4216,40 +4216,77 @@ button.settings-item-row.is-selected .settings-item-main b { color: var(--fg-acc
   outline: none;
 }
 
-/* ---- Media asset picker (configured assets only, never raw paths) ---- */
-.action-asset-picker {
-  display: grid;
-  gap: 4px;
-  max-height: 220px;
-  overflow-y: auto;
-  border: 1px solid var(--border-1);
-  border-radius: var(--radius-2);
+/* ---- Media asset picker (configured assets only, never raw paths) ----
+   Chips for what is chosen, in play order, then a search box whose matches drop down
+   under it. The list caps itself (ASSET_PICKER_LIMIT) rather than scrolling, so the
+   Actions editor has no scroller nested inside a step any more. */
+.asset-picker { display: grid; gap: 8px; }
+.asset-chips { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
+.asset-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  padding: 3px 4px 3px 8px;
+  border: 1px solid var(--border-2);
+  border-radius: var(--radius-pill);
   background: var(--bg-void);
-  padding: 8px;
+  color: var(--fg-1);
+  font-size: 12px;
 }
-.action-asset-option {
+.asset-chip--broken { border-color: var(--danger-border); }
+.asset-chip-order { color: var(--fg-3); font-family: var(--font-mono); font-size: 10px; }
+.asset-chip-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.asset-chip-kind { color: var(--fg-3); font-family: var(--font-mono); font-size: 10px; }
+.asset-chip-problem { color: var(--danger-fg); font-family: var(--font-mono); font-size: 10px; }
+.asset-chip-remove {
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: transparent;
+  color: var(--fg-3);
+  font-size: 14px;
+  line-height: 1;
+  cursor: pointer;
+}
+.asset-chip-remove:hover { background: rgba(255, 255, 255, 0.08); color: var(--fg-1); }
+.asset-chip-remove:focus-visible { outline: 1px solid var(--gold-500); }
+.asset-search { position: relative; }
+.asset-search-input { width: 100%; }
+.asset-options {
+  position: absolute;
+  z-index: 20;
+  top: calc(100% + 4px);
+  left: 0;
+  right: 0;
+  list-style: none;
+  margin: 0;
+  padding: 4px;
+  border: 1px solid var(--border-2);
+  border-radius: var(--radius-2);
+  background: var(--bg-2);
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.45);
+}
+.asset-option {
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 5px 6px;
-  border-radius: var(--radius-2);
+  padding: 6px 8px;
+  border-radius: var(--radius-1);
   color: var(--fg-1);
-  font-size: 12px;
+  font-size: 13px;
   cursor: pointer;
 }
-.action-asset-option:hover { background: rgba(255,255,255,0.03); }
-.action-asset-option--broken { color: var(--fg-3); }
-.action-asset-label {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
+.asset-option.is-active { background: rgba(var(--gold-rgb), 0.1); }
+.asset-option.is-broken .asset-option-label { color: var(--fg-3); }
+.asset-option-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.asset-option-none,
+.asset-option-more { padding: 6px 8px; color: var(--fg-3); font-size: 12px; }
 
 /* These checkboxes sit inside a .field, whose `input { width: 100% }` rule would
    otherwise stretch each box across the row and shove its label off the end. */
-.action-asset-option input[type="checkbox"],
 .trigger-role input[type="checkbox"],
 .module-group input[type="checkbox"] {
   width: auto;
