@@ -166,6 +166,7 @@ export function DashboardPage({ initialPage = 'dashboard' }: { initialPage?: Das
   // Only the latest load may fill the form: a slow one from a closed modal, or from
   // before a Retry, must not land over a newer one.
   const streamInfoLoadSeq = React.useRef(0);
+  const [streamInfoVersion, setStreamInfoVersion] = useState(0);
   const [prerollBusy, setPrerollBusy] = useState(false);
   const [goLiveBusy, setGoLiveBusy] = useState(false);
   const [endStreamBusy, setEndStreamBusy] = useState(false);
@@ -600,6 +601,8 @@ export function DashboardPage({ initialPage = 'dashboard' }: { initialPage?: Das
         setStreamInfoOpen(false);
         setStreamInfoMessage(null);
         setActionMessage('Stream info saved');
+        // The pre-show "Title & category" check re-reads what was just saved.
+        setStreamInfoVersion(version => version + 1);
         refreshDashboardStatus();
       })
       .catch(error => {
@@ -800,6 +803,11 @@ export function DashboardPage({ initialPage = 'dashboard' }: { initialPage?: Das
         sceneError={sceneError}
         activeModuleName={activeModuleName}
         checklistControls={checklistControls}
+        gameId={categoryModules.value?.activeGameId ?? null}
+        gameName={categoryModules.value?.activeGameName ?? null}
+        streamInfoVersion={streamInfoVersion}
+        onNavigate={route => { void changePage(route); }}
+        onOpenStreamInfo={handleOpenStreamInfo}
       />
     </Panel>
   );

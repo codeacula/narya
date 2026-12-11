@@ -16,6 +16,8 @@ import type { LiveValueStatus } from '../../liveValue';
 import { QuickActionsGrid } from './QuickActionsGrid';
 import { SoundsRow } from './SoundsRow';
 import { ChecklistPanel, type ChecklistControls } from './ChecklistPanel';
+import { PreShowChecks } from './PreShowChecks';
+import type { SettingsRoute } from '../../routing';
 import {
   holdingAct,
   holdingDisclosureOpen,
@@ -65,8 +67,9 @@ function LiveSection({
 /**
  * The dashboard's Live controls column (the right-hand column of the three-column
  * cockpit; the top of the controls stack in the narrower layouts). Top to bottom:
- * scenes, quick actions, sounds, the checklist, then the holding-scene and pinned-card
- * controls, and the switches (Mute media commands, wind-down) at the bottom.
+ * the pre-show "ready to go live" checks (offline only), scenes, quick actions,
+ * sounds, the checklist, the "Scenes & holding" disclosure, and the switches
+ * (wind-down, Mute media commands) at the bottom.
  */
 export function ControlsPanel({
   status,
@@ -80,6 +83,11 @@ export function ControlsPanel({
   sceneError,
   activeModuleName,
   checklistControls,
+  gameId,
+  gameName,
+  streamInfoVersion,
+  onNavigate,
+  onOpenStreamInfo,
 }: {
   status: DashboardStatus;
   /** False until the first status lands, so "OBS offline" is not said off a placeholder. */
@@ -95,8 +103,15 @@ export function ControlsPanel({
   sceneError: string | null;
   /** The category module now active, named beside the quick actions it arms. */
   activeModuleName: string | null;
-  /** The dashboard's one checklist state (useChecklistControls). */
+  /** The dashboard's one checklist state (useChecklistControls), shared with the pre-show checks. */
   checklistControls: ChecklistControls;
+  /** The live Twitch category, for the pre-show checklist check. */
+  gameId: string | null;
+  gameName: string | null;
+  /** Bumped after a stream-info save, so the pre-show title/category check re-reads. */
+  streamInfoVersion: number;
+  onNavigate: (route: SettingsRoute) => void;
+  onOpenStreamInfo: () => void;
 }) {
   const { pushToast } = useToast();
   const onSoundError = React.useCallback(
@@ -111,6 +126,20 @@ export function ControlsPanel({
   const obsOffline = statusKnown && !status.obsConnected;
   return (
     <div className="ctrl-panel lc-panel">
+      {/* Hidden while live; an unknown stream state (null) shows nothing either way. */}
+      {status.streamActive === false ? (
+        <PreShowChecks
+          statusKnown={statusKnown}
+          obsConnected={status.obsConnected}
+          twitchAuthenticated={status.twitchAuthenticated}
+          checklistControls={checklistControls}
+          gameId={gameId}
+          gameName={gameName}
+          streamInfoVersion={streamInfoVersion}
+          onNavigate={onNavigate}
+          onOpenStreamInfo={onOpenStreamInfo}
+        />
+      ) : null}
       <LiveSection label="scene" aside={status.obsConnected && studioMode ? 'studio mode on' : null} className="lc-scenes">
         {showScenes ? (
           <div className="lc-scene-grid" role="group" aria-label="Switch OBS scene">
