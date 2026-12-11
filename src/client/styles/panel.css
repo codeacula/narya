@@ -864,7 +864,9 @@ button.msg-user:focus-visible { outline: 1px solid var(--gold-400); outline-offs
 }
 .chat-sender {
   flex: none;
-  width: 82px;
+  /* Sized by its longest option, "as <channel>"; a Twitch login is at most 25 characters. */
+  width: auto;
+  max-width: 30ch;
   background: var(--bg-void);
   border: 1px solid var(--border-1);
   border-radius: var(--radius-2);

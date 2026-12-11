@@ -9,7 +9,7 @@ import {
 } from '../../services/dashboard';
 import type { ChatEntry, Viewer, ChatSender } from '../../../shared/api';
 import { renderContent, useEmotes, useScreenChatClearedAt } from '../../chat';
-import { isMentionOf } from '../../chatText';
+import { chatSenderLabel, isMentionOf } from '../../chatText';
 import { errorMessage } from '../../errors';
 import {
   DEFAULT_TIMEOUT_MINUTES,
@@ -542,8 +542,8 @@ export function ChatInput({ channel }: { channel: string }) {
         disabled={sending}
         onChange={event => setSender(event.target.value as ChatSender)}
       >
-        <option value="user">user</option>
-        <option value="bot">bot</option>
+        <option value="user">{chatSenderLabel('user', channel)}</option>
+        <option value="bot">{chatSenderLabel('bot', channel)}</option>
       </select>
       <input
         aria-label="Send Twitch chat message"

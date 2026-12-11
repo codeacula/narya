@@ -1,3 +1,5 @@
+import type { ChatSender } from '../shared/api';
+
 /**
  * Pure text helpers shared by every chat surface (overlay, dashboard, tablet,
  * spotlight). Kept out of chat.tsx so they can be tested without a renderer.
@@ -159,4 +161,15 @@ export function parseLinkToken(token: string): LinkToken | null {
   if (isLinkableHost(label)) return { href: `https://${label}`, label, leading, trailing };
 
   return null;
+}
+
+/**
+ * The chat composer's "send as" choice, in words: "as codeacula" (the channel's own
+ * account) or "as bot". The option values stay `user` / `bot`; only what the operator
+ * reads changes. Before the channel is known the first one is "as you".
+ */
+export function chatSenderLabel(sender: ChatSender, channel: string): string {
+  if (sender === 'bot') return 'as bot';
+  const login = channel.trim();
+  return login ? `as ${login}` : 'as you';
 }

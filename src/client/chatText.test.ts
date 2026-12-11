@@ -1,5 +1,14 @@
 import { describe, expect, test } from 'bun:test';
-import { isMentionOf, parseLinkToken } from './chatText';
+import { chatSenderLabel, isMentionOf, parseLinkToken } from './chatText';
+
+describe('chatSenderLabel', () => {
+  test('the channel account by its login, the bot as the bot', () => {
+    expect(chatSenderLabel('user', 'codeacula')).toBe('as codeacula');
+    expect(chatSenderLabel('user', '  codeacula ')).toBe('as codeacula');
+    expect(chatSenderLabel('bot', 'codeacula')).toBe('as bot');
+    expect(chatSenderLabel('user', '')).toBe('as you');
+  });
+});
 
 describe('isMentionOf', () => {
   test('matches the bare login and the @-prefixed form', () => {
