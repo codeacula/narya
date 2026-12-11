@@ -160,7 +160,7 @@ export const SETTINGS_SECTIONS: ReadonlyArray<SettingsSection> = [
     group: 'channel',
     label: 'Viewer rewards',
     title: 'Viewer rewards',
-    blurb: 'Create and organize Twitch Channel Points rewards. Toggle a category to switch its manageable rewards on or off together.',
+    blurb: 'Create and organize Twitch Channel Points rewards. Switch a reward group to turn its manageable rewards on or off together.',
     keywords: ['channel points', 'redeem', 'reward groups'],
   },
   {

@@ -200,15 +200,15 @@ async function getRewardsResponse(state: RuntimeState): Promise<ViewerRewardsRes
 
 function normalizeCategoryName(value: unknown): string {
   const name = typeof value === 'string' ? value.trim() : '';
-  if (!name) throw new HttpRouteError(400, 'Category name is required.');
-  if (name.length > 60) throw new HttpRouteError(400, 'Category name must be 60 characters or fewer.');
+  if (!name) throw new HttpRouteError(400, 'Reward group name is required.');
+  if (name.length > 60) throw new HttpRouteError(400, 'Reward group name must be 60 characters or fewer.');
   return name;
 }
 
 function normalizeCategoryId(value: unknown): string | null {
   if (value === null || value === undefined || value === '') return null;
-  if (typeof value !== 'string') throw new HttpRouteError(400, 'Invalid reward category.');
-  if (!getCategory.get(value)) throw new HttpRouteError(400, 'Reward category does not exist.');
+  if (typeof value !== 'string') throw new HttpRouteError(400, 'Invalid reward group.');
+  if (!getCategory.get(value)) throw new HttpRouteError(400, 'Reward group does not exist.');
   return value;
 }
 
@@ -424,7 +424,7 @@ function saveRewardCategory(rewardId: string, categoryId: string | null) {
 
 function normalizeCategoryGames(value: unknown): RewardStreamCategory[] {
   if (!Array.isArray(value)) throw new HttpRouteError(400, 'Stream categories must be a list.');
-  if (value.length > 20) throw new HttpRouteError(400, 'A group can map to at most 20 stream categories.');
+  if (value.length > 20) throw new HttpRouteError(400, 'A reward group can map to at most 20 stream categories.');
   const seen = new Set<string>();
   const games: RewardStreamCategory[] = [];
   for (const item of value) {
@@ -485,7 +485,7 @@ export function registerViewerRewardRoutes(app: express.Express, state: RuntimeS
       insertCategory.run(id, name, now, now);
     } catch (error) {
       if (isUniqueConstraintError(error)) {
-        throw new HttpRouteError(409, `A category named "${name}" already exists.`);
+        throw new HttpRouteError(409, `A reward group named "${name}" already exists.`);
       }
       throw error;
     }
@@ -494,7 +494,7 @@ export function registerViewerRewardRoutes(app: express.Express, state: RuntimeS
 
   app.patch('/api/twitch/reward-categories/:id', handle<{ id: string }>(async (request, response) => {
     const current = getCategory.get(request.params.id) as CategoryRow | null;
-    if (!current) throw new HttpRouteError(404, 'Reward category not found.');
+    if (!current) throw new HttpRouteError(404, 'Reward group not found.');
     const name = request.body?.name === undefined ? current.name : normalizeCategoryName(request.body.name);
     const enabled = typeof request.body?.enabled === 'boolean' ? request.body.enabled : current.enabled === 1;
     const defaultBackgroundColor = request.body?.defaultBackgroundColor === undefined
@@ -521,7 +521,7 @@ export function registerViewerRewardRoutes(app: express.Express, state: RuntimeS
       updateCategory.run(name, enabled ? 1 : 0, defaultBackgroundColor ?? null, new Date().toISOString(), current.id);
     } catch (error) {
       if (isUniqueConstraintError(error)) {
-        throw new HttpRouteError(409, `A category named "${name}" already exists.`);
+        throw new HttpRouteError(409, `A reward group named "${name}" already exists.`);
       }
       throw error;
     }
@@ -535,7 +535,7 @@ export function registerViewerRewardRoutes(app: express.Express, state: RuntimeS
   }));
 
   app.delete('/api/twitch/reward-categories/:id', handle<{ id: string }>((request, response) => {
-    if (!getCategory.get(request.params.id)) throw new HttpRouteError(404, 'Reward category not found.');
+    if (!getCategory.get(request.params.id)) throw new HttpRouteError(404, 'Reward group not found.');
     // Members and game mappings both cascade (see db.ts). Deleting members by
     // hand here used to leave the game mappings orphaned, because the cascade
     // the schema declared was never enabled.
@@ -545,8 +545,8 @@ export function registerViewerRewardRoutes(app: express.Express, state: RuntimeS
 
   app.post('/api/twitch/reward-categories/:id/apply-color', handle<{ id: string }>(async (request, response) => {
     const category = getCategory.get(request.params.id) as CategoryRow | null;
-    if (!category) throw new HttpRouteError(404, 'Reward category not found.');
-    if (!category.default_background_color) throw new HttpRouteError(400, 'This category has no default color set.');
+    if (!category) throw new HttpRouteError(404, 'Reward group not found.');
+    if (!category.default_background_color) throw new HttpRouteError(400, 'This reward group has no default color set.');
     const credentials = await getTwitchActionCredentials(state, REWARD_SCOPE);
     const rewards = await fetchRewards(credentials);
     const categoryRewardIds = new Set(

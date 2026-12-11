@@ -29,6 +29,14 @@ import { EmptyState } from '../ui/emptyState';
 import { SettingsLink } from '../ui/settingsLink';
 import { TRIGGER_KIND_LABELS } from './settings/automation';
 
+/**
+ * "Category" is the Twitch stream category everywhere in Narya. The groups this page
+ * sorts rewards into are reward groups, as Modules and Stream categories already call
+ * them; this page used to say "category" for both. Copy only: the stored and API names
+ * (`categoryId`, `/reward-categories`) keep theirs.
+ */
+const NO_GROUP = 'No group';
+
 const EMPTY_REWARD: ViewerRewardUpsert = {
   title: '',
   prompt: '',
@@ -194,13 +202,13 @@ function RewardEditor({
             />
           </label>
           <label className="field">
-            <span>Category</span>
+            <span>Reward group</span>
             <select
               disabled={busy}
               value={form.categoryId ?? ''}
               onChange={event => onChange(current => ({ ...current, categoryId: event.target.value || null }))}
             >
-              <option value="">Uncategorized</option>
+              <option value="">{NO_GROUP}</option>
               {categories.map(category => <option key={category.id} value={category.id}>{category.name}</option>)}
             </select>
           </label>
@@ -379,13 +387,13 @@ function RewardRow({
         </div>
       </div>
       <label className="reward-category-select">
-        <span className="sr-only">Category for {reward.title}</span>
+        <span className="sr-only">Reward group for {reward.title}</span>
         <select
           value={reward.categoryId ?? ''}
           disabled={busy}
           onChange={event => onCategoryChange(event.target.value || null)}
         >
-          <option value="">Uncategorized</option>
+          <option value="">{NO_GROUP}</option>
           {categories.map(category => <option key={category.id} value={category.id}>{category.name}</option>)}
         </select>
       </label>
@@ -682,7 +690,7 @@ export function ViewerRewardsPage() {
     showEditor && rewardFormDirty,
     editingId ? `the reward "${rewardBaseline.title || 'Untitled reward'}"` : 'the new reward',
   );
-  useDirtyGuard(categoryName.trim() !== '', 'the new reward category');
+  useDirtyGuard(categoryName.trim() !== '', 'the new reward group');
 
   const startCreate = (categoryId: string | null = null) => discardThen(() => {
     const category = categoryId ? data.categories.find(c => c.id === categoryId) : null;
@@ -754,9 +762,9 @@ export function ViewerRewardsPage() {
     setMessage(null);
     try {
       applyRewards(await updateViewerReward(reward.id, { categoryId }));
-      setMessage('Reward category updated.');
+      setMessage('Reward\'s group changed.');
     } catch (updateError) {
-      setError(errorMessage(updateError, 'Could not update reward category.'));
+      setError(errorMessage(updateError, 'Could not change the reward\'s group.'));
     } finally {
       setBusyId(null);
     }
@@ -812,7 +820,7 @@ export function ViewerRewardsPage() {
     await handleCategoryGames(
       category,
       [...category.games, { id: game.id, name: game.name }],
-      "Saved the category, but couldn't assign it to this group.",
+      "Saved the stream category, but couldn't link it to this reward group.",
     );
   };
 
@@ -821,7 +829,7 @@ export function ViewerRewardsPage() {
     try {
       setSavedCategories(await setSavedStreamCategoryHidden(id, hidden));
     } catch (hideError) {
-      setError(errorMessage(hideError, 'Could not update the saved category.'));
+      setError(errorMessage(hideError, 'Could not update the saved stream category.'));
     }
   };
 
@@ -834,9 +842,9 @@ export function ViewerRewardsPage() {
       const category = await createViewerRewardCategory(categoryName);
       setData(current => ({ ...current, categories: [...current.categories, category].sort((a, b) => a.name.localeCompare(b.name)) }));
       setCategoryName('');
-      setMessage('Category created.');
+      setMessage('Reward group created.');
     } catch (createError) {
-      setError(errorMessage(createError, 'Could not create category.'));
+      setError(errorMessage(createError, 'Could not create the reward group.'));
     } finally {
       setBusyId(null);
     }
@@ -854,7 +862,7 @@ export function ViewerRewardsPage() {
         : '';
       setMessage(`${category.name} turned ${category.enabled ? 'off' : 'on'}; ${next.updatedCount} reward${next.updatedCount === 1 ? '' : 's'} updated.${skipped}`);
     } catch (toggleError) {
-      setError(errorMessage(toggleError, 'Could not toggle category.'));
+      setError(errorMessage(toggleError, 'Could not switch the reward group.'));
       void refresh();
     } finally {
       setBusyId(null);
@@ -863,9 +871,9 @@ export function ViewerRewardsPage() {
 
   const handleCategoryDelete = async (category: ViewerRewardCategory) => {
     const ok = await confirm({
-      title: `Delete the "${category.name}" category?`,
-      body: 'Its rewards stay on Twitch and become uncategorized.',
-      confirmLabel: 'Delete category',
+      title: `Delete the "${category.name}" reward group?`,
+      body: `Its rewards stay on Twitch and move to ${NO_GROUP}.`,
+      confirmLabel: 'Delete group',
       tone: 'danger',
     });
     if (!ok) return;
@@ -878,9 +886,9 @@ export function ViewerRewardsPage() {
         categories: current.categories.filter(item => item.id !== category.id),
         rewards: current.rewards.map(reward => reward.categoryId === category.id ? { ...reward, categoryId: null } : reward),
       }));
-      setMessage('Category deleted; its rewards are now uncategorized.');
+      setMessage(`Reward group deleted; its rewards are in ${NO_GROUP} now.`);
     } catch (deleteError) {
-      setError(errorMessage(deleteError, 'Could not delete category.'));
+      setError(errorMessage(deleteError, 'Could not delete the reward group.'));
     } finally {
       setBusyId(null);
     }
@@ -894,7 +902,7 @@ export function ViewerRewardsPage() {
       const next = await updateViewerRewardCategory(category.id, { defaultBackgroundColor: color });
       applyRewards(next);
     } catch (updateError) {
-      setError(errorMessage(updateError, 'Could not update category color.'));
+      setError(errorMessage(updateError, 'Could not update the group color.'));
     } finally {
       setBusyId(null);
     }
@@ -908,7 +916,7 @@ export function ViewerRewardsPage() {
       applyRewards(await applyViewerRewardCategoryColor(category.id));
       setMessage(`Color applied to all manageable rewards in "${category.name}".`);
     } catch (applyError) {
-      setError(errorMessage(applyError, 'Could not apply category color.'));
+      setError(errorMessage(applyError, 'Could not apply the group color.'));
     } finally {
       setBusyId(null);
     }
@@ -924,7 +932,7 @@ export function ViewerRewardsPage() {
       <section className="reward-group" key={categoryId ?? 'uncategorized'}>
         <div className="reward-group-head">
           <div>
-            <h3>{category?.name ?? 'Uncategorized'}</h3>
+            <h3>{category?.name ?? NO_GROUP}</h3>
             <span>{rewards.length} reward{rewards.length === 1 ? '' : 's'}</span>
           </div>
           <div className="reward-group-actions">
@@ -939,7 +947,7 @@ export function ViewerRewardsPage() {
                   />
                   <span>{category.enabled ? 'Enabled' : 'Disabled'}</span>
                 </label>
-                <label className="reward-category-color" title="Default color for this category">
+                <label className="reward-category-color" title="Default color for this reward group">
                   <span className="sr-only">Default color</span>
                   <input
                     type="color"
@@ -969,7 +977,7 @@ export function ViewerRewardsPage() {
         ) : null}
         <div className="reward-list">
           {rewards.length === 0 ? (
-            <EmptyState size="compact" title="No rewards in this category" />
+            <EmptyState size="compact" title="No rewards in this group" />
           ) : rewards.map(reward => (
             <RewardRow
               key={reward.id}
@@ -1000,10 +1008,10 @@ export function ViewerRewardsPage() {
         <StaleNotice health={rewardsHealth} onRetry={() => void refresh()} />
 
         <div className="set-group reward-category-manager">
-          <div className="set-group-label">Categories</div>
+          <div className="set-group-label">Reward groups</div>
           <form className="reward-category-form" onSubmit={handleCategoryCreate}>
             <label className="field">
-              <span>New category name</span>
+              <span>New reward group name</span>
               <input
                 required
                 maxLength={60}
@@ -1013,7 +1021,7 @@ export function ViewerRewardsPage() {
                 onChange={event => setCategoryName(event.target.value)}
               />
             </label>
-            <button className="modbtn gold" type="submit" disabled={Boolean(busyId)}>Add category</button>
+            <button className="modbtn gold" type="submit" disabled={Boolean(busyId)}>Add reward group</button>
           </form>
         </div>
 
@@ -1048,13 +1056,13 @@ export function ViewerRewardsPage() {
                 title="No viewer rewards yet"
                 action={<button className="btn-primary" type="button" onClick={() => startCreate()}>Create first reward</button>}
               >
-                Create a category for an integration, then add its rewards.
+                Create a reward group for an integration, then add its rewards.
               </EmptyState>
             ) : null}
           </>
         )}
 
-        <p className="reward-api-note">Twitch only lets an app edit or delete rewards created by that same app. Rewards created in Twitch are still listed and can be categorized here, but remain read-only.</p>
+        <p className="reward-api-note">Twitch only lets an app edit or delete rewards created by that same app. Rewards created in Twitch are still listed and can be put in a reward group here, but remain read-only.</p>
     </div>
   );
 }
