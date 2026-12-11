@@ -24,6 +24,7 @@ import type {
   DiscoveredMediaResponse,
   MediaFile,
   MediaPlayback,
+  MediaStop,
   MusicInfo,
   StreamEvent,
   SessionShoutout,
@@ -489,6 +490,11 @@ export async function deleteClipButton(id: string): Promise<void> {
 
 export async function playClipButton(id: string): Promise<MediaPlayback> {
   return sendJson<MediaPlayback>(`/api/clips/${encodeURIComponent(id)}/play`, 'POST');
+}
+
+/** Stop every sound and clip playing on stream (the overlays obey `media:stop`). */
+export async function stopAllMedia(): Promise<MediaStop> {
+  return sendJson<MediaStop>('/api/media/stop', 'POST');
 }
 
 export async function getAutomodQueue(): Promise<AutomodQueue> {

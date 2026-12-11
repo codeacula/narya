@@ -1,5 +1,5 @@
 import React from 'react';
-import type { ClipButton, MediaPlayback } from '../shared/api';
+import type { ClipButton, MediaPlayback, MediaStop } from '../shared/api';
 import { advanceHead, enqueueUnique } from './queue';
 import { getClipButtons } from './services/dashboard';
 import { useSocket } from './realtime';
@@ -67,20 +67,48 @@ export function advance(queue: MediaPlayback[], id: string): MediaPlayback[] {
  * Each lane is still one-at-a-time, so a redeem storm cannot stack ten sounds on
  * top of each other.
  */
+export type MediaLanes = { audio: MediaPlayback[]; video: MediaPlayback[] };
+
+export type MediaLaneEvent =
+  | { type: 'play'; item: MediaPlayback }
+  | { type: 'finished'; id: string }
+  /** `media:stop` ("stop all"): what is playing stops, and nothing queued behind it plays. */
+  | { type: 'stop' };
+
+export const EMPTY_MEDIA_LANES: MediaLanes = { audio: [], video: [] };
+
+export function nextMediaLanes(lanes: MediaLanes, event: MediaLaneEvent): MediaLanes {
+  switch (event.type) {
+    case 'play':
+      return event.item.kind === 'audio'
+        ? { ...lanes, audio: enqueue(lanes.audio, event.item) }
+        : { ...lanes, video: enqueue(lanes.video, event.item) };
+    // The id alone identifies the lane's head, so a completion can be applied to both
+    // without a kind: only the lane actually holding that id advances.
+    case 'finished': {
+      const audio = advance(lanes.audio, event.id);
+      const video = advance(lanes.video, event.id);
+      return audio === lanes.audio && video === lanes.video ? lanes : { audio, video };
+    }
+    // Emptying both lanes unmounts the playing <audio>/<video>, which is what stops it.
+    case 'stop':
+      return lanes.audio.length === 0 && lanes.video.length === 0 ? lanes : EMPTY_MEDIA_LANES;
+  }
+}
+
 export function useMediaQueue() {
-  const [audio, setAudio] = React.useState<MediaPlayback[]>([]);
-  const [video, setVideo] = React.useState<MediaPlayback[]>([]);
+  const [{ audio, video }, dispatch] = React.useReducer(nextMediaLanes, EMPTY_MEDIA_LANES);
 
   useSocket<MediaPlayback>('media:play', React.useCallback((item) => {
-    const setLane = item.kind === 'audio' ? setAudio : setVideo;
-    setLane(current => enqueue(current, item));
+    dispatch({ type: 'play', item });
   }, []));
 
-  // The id alone identifies the lane's head, so a completion can be applied to both
-  // without a kind: only the lane actually holding that id advances.
+  useSocket<MediaStop>('media:stop', React.useCallback(() => {
+    dispatch({ type: 'stop' });
+  }, []));
+
   const onFinished = React.useCallback((id: string) => {
-    setAudio(current => advance(current, id));
-    setVideo(current => advance(current, id));
+    dispatch({ type: 'finished', id });
   }, []);
 
   return {

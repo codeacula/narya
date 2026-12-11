@@ -22,6 +22,7 @@ import {
 } from './legacyMigration';
 import { registerMediaAssetRoutes } from './mediaAssets';
 import { registerMediaMuteRoutes } from './mediaMute';
+import { registerMediaStopRoutes } from './mediaStop';
 import { registerHoldingSceneRoutes } from './holdingScenes';
 import { registerPinnedCardRoutes } from './pinnedCard';
 import { registerScreenChatRoutes } from './screenChat';
@@ -182,6 +183,7 @@ registerPinnedCardRoutes(app);
 registerChecklistRoutes(app);
 registerScreenChatRoutes(app);
 registerMediaMuteRoutes(app);
+registerMediaStopRoutes(app);
 registerWindDownRoutes(app);
 registerLlmRoutes(app);
 registerDiscordRoutes(app);

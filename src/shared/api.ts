@@ -74,6 +74,15 @@ export type SoundPlayback = {
   maxDurationMs?: number;
 };
 
+/**
+ * `media:stop` (POST /api/media/stop, operator-only): stop every sound and clip playing
+ * on stream and drop the clip queues. Overlays obey it; nothing else is on the payload.
+ */
+export type MediaStop = {
+  /** RFC3339 (server clock). */
+  stoppedAt: string;
+};
+
 export type SoundButton = {
   id: string;
   label: string;
