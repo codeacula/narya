@@ -386,13 +386,35 @@ html, body { margin: 0; height: 100%; overflow: hidden; }
   padding: 0 var(--space-5);
   overflow: hidden;
 }
+/* A reading asks for its full width (sub-line included) and gives it up when the bar is
+   short, but never below its min-content: the label and the value. Only the text that
+   can say "…" (.sb-sub-text, .sb-ellipsis) has a small min-content, so that is what
+   shrinks; the cell's box always holds everything drawn in it, and no reading paints
+   over its neighbour. Do not set min-width: 0 on a reading: its nowrap value then
+   overflows the shrunken box into the next cell (the signed-out Category/Viewers bug).
+   Do not go back to max-content either: a long sub-line ("… · events offline", "sign in
+   to Twitch to see ads") then pushes the readings on the right out of the bar. */
 .sb-reading {
   display: flex;
   flex-direction: column;
   justify-content: center;
   gap: 3px;
-  min-width: max-content;
+  flex: 0 1 auto;
+  /* 4px of slack past the content: Flex hands every shrinkable reading a sliver of
+     any shortfall, and a sub-line asked to give up even 0.1px would wrap to "…". The
+     slack absorbs those slivers. (Browsers without calc-size() keep `auto`.) */
+  flex-basis: calc-size(max-content, size + 4px);
+  min-width: min-content;
 }
+/* Who gives way first when the bar is short: the stream's connection read-out (its full
+   text is in the Display menu), then the ad schedule's reason, then the category name.
+   Flex shrinks in proportion to weight × width, so these weights make it close to one
+   at a time: the next reading only starts to lose words once the one before it is
+   down to its minimum, and the short readings ("stream offline", "not streaming")
+   keep theirs. */
+.sb-reading.sb-stream { flex-shrink: 10000; }
+.sb-reading.sb-ad { flex-shrink: 100; }
+.sb-reading.sb-category { flex-shrink: 10; }
 .sb-label {
   font-family: var(--font-mono);
   font-size: 10px;
@@ -400,6 +422,7 @@ html, body { margin: 0; height: 100%; overflow: hidden; }
   text-transform: uppercase;
   color: var(--fg-3);
   display: flex; align-items: center; gap: 6px;
+  white-space: nowrap;
 }
 .sb-value {
   font-family: var(--font-mono);
@@ -419,13 +442,27 @@ html, body { margin: 0; height: 100%; overflow: hidden; }
   white-space: nowrap;
   display: flex; align-items: center; gap: 6px;
 }
+/* One line that ends in "…" when narrow. Wrapping text clamped to one line, not nowrap,
+   because overflow-wrap: anywhere is what makes its min-content one character wide
+   (a nowrap line's min-content is the whole line, which would hold the cell open). */
+.sb-sub-text, .sb-ellipsis {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 1;
+  line-clamp: 1;
+  overflow: hidden;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.sb-sub-text { flex: 0 1 auto; min-width: 0; }
+.sb-sub .eventsub-retry-btn { flex: none; margin-left: 0; }
 .sb-stream .sb-value { font-size: 24px; font-weight: 600; letter-spacing: 0.02em; }
 .sb-stream.live .sb-value { color: var(--gold-500); }
 .sb-stream.offline .sb-value { color: var(--silver-500); }
 .sb-sep { flex: none; width: 1px; align-self: stretch; margin: 14px 0; background: var(--border-1); }
-.sb-category { flex: 0 1 auto; min-width: 0; }
-.sb-category .sb-value { min-width: 0; }
-.sb-ellipsis { flex: 0 1 auto; min-width: 4ch; max-width: 220px; overflow: hidden; text-overflow: ellipsis; }
+/* The category name gives way down to four characters; Info stays beside it. */
+.sb-ellipsis { flex: 0 1 auto; min-width: 4ch; max-width: 220px; }
+.sb-category .sb-inline-btn { flex: none; }
 .sb-inline-btn {
   height: 20px;
   display: inline-flex; align-items: center; gap: 4px;
@@ -472,8 +509,8 @@ html, body { margin: 0; height: 100%; overflow: hidden; }
 .statusbar.is-stale .sb-sub { color: var(--warning-fg); }
 .statusbar.is-stale .live-dot { animation: none; opacity: 0.5; }
 /* Narrower than about 1900px the bar tightens before anything is clipped: the orb
-   stands in for the wordmark, the separators go and the gaps close up. A long
-   category name then ellipsizes (.sb-category shrinks first). */
+   stands in for the wordmark, the separators go and the gaps close up. Long sub-lines
+   and a long category name then ellipsize (see the flex-shrink weights above). */
 @media (max-width: 1899px) {
   .statusbar .brand { padding-right: var(--space-3); }
   .statusbar .brand .wm { display: none; }

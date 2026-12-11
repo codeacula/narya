@@ -21,27 +21,40 @@ export type StatusBarProps = Omit<StatBarProps, 'starfield'> & {
   category: { value: string; sub: string | null; title?: string };
 };
 
-/** One reading in the status strip: a small label over a value, and a sub-line only when it says something. */
+/**
+ * One reading in the status strip: a small label over a value, and a sub-line only when
+ * it says something. The sub-line's words sit in `.sb-sub-text`, which ellipsizes when
+ * the bar is short of room (its full text is the tooltip); `subAction` (EventSub's retry)
+ * sits after it and never shrinks. The reading itself never gets narrower than its
+ * label and value, so nothing draws into the next cell (see the status bar CSS).
+ */
 function Reading({
   label,
   icon,
   className = '',
   title,
   sub,
+  subAction,
   children,
 }: {
   label: string;
   icon?: React.ReactNode;
   className?: string;
   title?: string;
-  sub?: React.ReactNode;
+  sub?: string | null;
+  subAction?: React.ReactNode;
   children: React.ReactNode;
 }) {
   return (
     <div className={'sb-reading ' + className} title={title}>
       <div className="sb-label">{icon}{label}</div>
       <div className="sb-value">{children}</div>
-      {sub ? <div className="sb-sub">{sub}</div> : null}
+      {sub ? (
+        <div className="sb-sub">
+          <span className="sb-sub-text" title={title ? undefined : sub}>{sub}</span>
+          {subAction}
+        </div>
+      ) : null}
     </div>
   );
 }
@@ -116,20 +129,16 @@ export function StatusBar(props: StatusBarProps) {
           label={liveLabel}
           className={'sb-stream ' + streamClass}
           icon={<span className={'live-dot' + (streamActive ? '' : ' offline')} />}
-          sub={(
-            <>
-              {stale ? STALE_SUB : streamStatusSub({ uptimeSourceLabel, chatConnection, eventSubConnected })}
-              {showEventSubRetry && (
-                <button
-                  className="eventsub-retry-btn"
-                  type="button"
-                  title="Re-authorize Twitch, then click to retry EventSub"
-                  onClick={onReconnectEventSub}
-                >
-                  retry
-                </button>
-              )}
-            </>
+          sub={stale ? STALE_SUB : streamStatusSub({ uptimeSourceLabel, chatConnection, eventSubConnected })}
+          subAction={showEventSubRetry && (
+            <button
+              className="eventsub-retry-btn"
+              type="button"
+              title="Re-authorize Twitch, then click to retry EventSub"
+              onClick={onReconnectEventSub}
+            >
+              retry
+            </button>
           )}
         >
           {streamValue}
