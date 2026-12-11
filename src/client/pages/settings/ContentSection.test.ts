@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import type { MediaFile } from '../../../shared/api';
-import { fileBinding, formatPlayLimit, newFilePlaceholder, parseStopAfter } from './ContentSection';
+import { fileBinding, formatPlayLimit, mediaEmptyCopy, newFilePlaceholder, parseStopAfter } from './ContentSection';
 
 const quack = { src: '/sounds/quack.mp3', label: 'quack.mp3', kind: 'audio' } as MediaFile;
 
@@ -58,5 +58,22 @@ describe('formatPlayLimit', () => {
     expect(formatPlayLimit(1500)).toBe('1.5s');
     expect(formatPlayLimit(150000)).toBe('2m 30s');
     expect(formatPlayLimit(120000)).toBe('2m');
+  });
+});
+
+describe('Media empty states', () => {
+  test('an empty asset list says to start with assets, then the buttons that use them', () => {
+    const copy = mediaEmptyCopy('assets', 0);
+    expect(copy.title).toBe('No media yet');
+    expect(copy.body).toMatch(/^Start with assets/);
+    expect(copy.body.indexOf('assets')).toBeLessThan(copy.body.indexOf('buttons'));
+  });
+
+  test('an empty button list sends you back to assets only while there are none', () => {
+    expect(mediaEmptyCopy('sounds', 0).body).toMatch(/^Add assets first/);
+    expect(mediaEmptyCopy('clips', 0).body).toMatch(/^Add assets first/);
+    expect(mediaEmptyCopy('sounds', 4).body).not.toMatch(/assets first/);
+    // Not known yet is not "none": no detour while the asset list is still loading.
+    expect(mediaEmptyCopy('clips', undefined).body).not.toMatch(/assets first/);
   });
 });

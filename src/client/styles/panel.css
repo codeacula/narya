@@ -1925,6 +1925,40 @@ button.msg-user:focus-visible { outline: 1px solid var(--gold-400); outline-offs
 .action-preview-detail { min-width: 0; color: var(--fg-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .action-preview-empty { margin: 6px 0 0; color: var(--fg-3); font-size: 12px; }
 
+/* ---- Media: three lists on one workbench ---- *
+   Each pane fills the workbench while shown; the switcher sits over the list. */
+.media-pane { height: 100%; }
+.media-tabs {
+  display: flex;
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid var(--border-1);
+  border-radius: var(--radius-2);
+  background: var(--bg-void);
+}
+.media-tab {
+  flex: 1 1 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-width: 0;
+  padding: 5px 6px;
+  border: 0;
+  border-radius: var(--radius-1);
+  background: transparent;
+  color: var(--fg-3);
+  font-family: var(--font-body);
+  font-size: 12px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.media-tab:hover { color: var(--fg-1); }
+.media-tab.is-active { background: rgba(var(--gold-rgb), 0.12); color: var(--fg-1); }
+.media-tab:focus-visible { outline: 1px solid var(--gold-500); outline-offset: -1px; }
+.media-tab-count { color: var(--fg-3); font-family: var(--font-mono); font-size: 10px; }
+.wb-empty > .media-tabs { width: min(420px, 100%); margin-bottom: var(--space-4); }
+
 /* ---- Empty list: one centered state, no detail pane ---- */
 .wb-empty {
   height: 100%;

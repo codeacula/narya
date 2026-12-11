@@ -277,6 +277,7 @@ export function WorkbenchEmpty({
   children,
   message,
   error,
+  top,
 }: {
   section: SettingsRoute;
   title: string;
@@ -284,9 +285,12 @@ export function WorkbenchEmpty({
   children: React.ReactNode;
   message?: React.ReactNode;
   error?: React.ReactNode;
+  /** Anything that stays above the empty state (Media's list switcher). */
+  top?: React.ReactNode;
 }) {
   return (
     <div className="wb-empty">
+      {top}
       <SettingsHeader section={section} />
       <SettingsStatus message={message} error={error} announce={false} />
       <EmptyState size="pane" title={title} action={action}>{children}</EmptyState>

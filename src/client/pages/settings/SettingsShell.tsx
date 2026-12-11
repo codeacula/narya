@@ -227,7 +227,7 @@ function SettingsBody({
     case 'counters':
       return <CountersPage />;
     case 'content':
-      return <><SettingsHeader section="content" /><ContentSection /></>;
+      return <ContentSection />;
     case 'checklists':
       return <ChecklistsPage />;
     case 'speech':
