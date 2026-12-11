@@ -6,6 +6,7 @@ import type {
   ActionStepInput,
   ActionStepType,
   ActionUpsert,
+  AutomationTrigger,
   ChatSender,
   Counter,
   CounterAdjustMode,
@@ -17,6 +18,7 @@ import {
   createAction,
   deleteAction,
   getActions,
+  getAutomationTriggers,
   getCounters,
   getMediaAssets,
   getObsStatus,
@@ -25,7 +27,7 @@ import {
   updateAction,
 } from '../../services/dashboard';
 import { LlmStepFields } from './LlmStepFields';
-import { ListUnavailable, SettingsHeader, SettingsStatus } from './shared';
+import { ListUnavailable, SettingsAnnouncer, SettingsStatus } from './shared';
 import { asSentence, listFace, PICKER_LOADING, type PickerLoad } from './listState';
 import { errorMessage } from '../../errors';
 import {
@@ -51,7 +53,20 @@ import { useDirtyGuard, useDraft } from '../../ui/dirtyGuard';
 import { Icon } from '../../ui/icons';
 import type { TestValueOverrides } from '../../../shared/testRun';
 import { RunStepList, TestValuesUsed } from './TestRunView';
-import { useOpenRequest } from './settingsNav';
+import { useOpenRequest, useSettingsNav } from './settingsNav';
+import {
+  Chip,
+  EditorActionBar,
+  Workbench,
+  WorkbenchEditor,
+  WorkbenchEmpty,
+  WorkbenchGroup,
+  WorkbenchIdle,
+  WorkbenchList,
+  WorkbenchNoMatch,
+  WorkbenchRow,
+} from './Workbench';
+import { actionBarState, changedFieldCount, groupRows } from './workbenchLogic';
 
 const EMPTY_DRAFT: ActionUpsert = { name: '', description: '', enabled: true, quickDisable: false, steps: [] };
 
@@ -775,6 +790,7 @@ function RunResult({ result }: { result: ActionRunResult }) {
 
 export function ActionsSettingsPage() {
   const confirm = useConfirm();
+  const nav = useSettingsNav();
   const [actions, setActions] = useState<Action[]>([]);
   const [assets, setAssets] = useState<MediaAsset[]>([]);
   const [scenes, setScenes] = useState<string[]>([]);
@@ -909,6 +925,7 @@ export function ActionsSettingsPage() {
         setEditingId(saved.id);
         resetDraft(actionToUpsert(saved));
         setMessage('Action saved');
+        nav.refreshRail();
       })
       .catch(caught => setError(errorMessage(caught, 'Could not save the action')))
       .finally(() => setSaving(false));
@@ -932,6 +949,7 @@ export function ActionsSettingsPage() {
       .then(() => {
         if (editingId === action.id) closeEditor();
         setMessage('Action deleted');
+        nav.refreshRail();
       })
       .catch(caught => setError(errorMessage(caught, 'Could not delete the action')))
       .finally(() => setSaving(false));
@@ -948,102 +966,165 @@ export function ActionsSettingsPage() {
   };
 
   const updateStep = (index: number, next: ActionStepInput) => {
+    setMessage(null);
     setDraft(current => (current
       ? { ...current, steps: current.steps.map((step, i) => (i === index ? next : step)) }
       : current));
   };
+  const editDraft = (change: (current: ActionUpsert) => ActionUpsert) => {
+    setMessage(null);
+    setDraft(current => (current ? change(current) : current));
+  };
+
+  // Which actions a trigger runs: the list's grouping. Tolerant — without it the list is
+  // one plain group, never "not run by any trigger" off a failed load.
+  const [triggers, setTriggers] = useState<AutomationTrigger[] | undefined>(undefined);
+  useEffect(() => {
+    let cancelled = false;
+    void getAutomationTriggers().then(next => { if (!cancelled) setTriggers(next); }, () => undefined);
+    return () => { cancelled = true; };
+  }, [actions]);
+  const usedBy = useMemo(() => {
+    const counts: Record<string, number> = {};
+    for (const trigger of triggers ?? []) {
+      for (const id of new Set(trigger.actions.map(entry => entry.actionId))) counts[id] = (counts[id] ?? 0) + 1;
+    }
+    return counts;
+  }, [triggers]);
+
+  const [filter, setFilter] = useState('');
+  const groups = useMemo(() => groupRows(actions, {
+    groups: triggers
+      ? [{ key: 'used', label: 'Run by a trigger' }, { key: 'unused', label: 'Not run by any trigger' }]
+      : [{ key: 'all', label: 'Actions' }],
+    groupOf: action => (!triggers ? 'all' : usedBy[action.id] ? 'used' : 'unused'),
+    text: action => [action.name, action.description, ...action.steps.map(step => STEP_TYPE_LABELS[step.type])],
+    query: filter,
+  }), [actions, triggers, usedBy, filter]);
+
+  const editingAction = editingId ? actions.find(action => action.id === editingId) ?? null : null;
+  const bar = actionBarState({
+    isNew: editingId === null,
+    changes: changedFieldCount(draft, baseline),
+    saving,
+    problem,
+    savedNote: message,
+  });
+
+  const newButton = (
+    <button className="modbtn gold" type="button" disabled={busy} onClick={startCreate}>+ New</button>
+  );
+
+  if (actionFace === 'empty' && !draft) {
+    return (
+      <>
+        <SettingsAnnouncer message={message} error={error} />
+        <WorkbenchEmpty section="actions" title="No actions yet" action={newButton} message={message} error={error}>
+          An action is a list of steps: show text, play a sound, speak, reply in chat. Make one with New,
+          then point a trigger at it.
+        </WorkbenchEmpty>
+      </>
+    );
+  }
+
+  const list = (
+    <WorkbenchList
+      title="Actions"
+      count={actionFace === 'items' ? actions.length : undefined}
+      filter={filter}
+      onFilter={setFilter}
+      filterLabel={actionFace === 'items' ? `Filter ${actions.length} actions` : 'Filter actions'}
+      newControl={newButton}
+    >
+      {actionFace === 'loading' ? (
+        <EmptyState size="compact" title="Loading actions…" />
+      ) : actionFace === 'unavailable' ? (
+        <ListUnavailable size="compact" title="Actions unavailable" onRetry={() => setLoadAttempt(n => n + 1)} retrying={loading} />
+      ) : groups.length === 0 ? (
+        <WorkbenchNoMatch query={filter} noun="actions" />
+      ) : groups.map(group => (
+        <WorkbenchGroup key={group.key} label={group.label} count={group.items.length}>
+          {group.items.map(action => {
+            const selected = editingId === action.id;
+            const brokenMedia = action.steps.some(step => unplayableAssetIds(step, assets).length > 0);
+            const triggerCount = usedBy[action.id] ?? 0;
+            return (
+              <WorkbenchRow
+                key={action.id}
+                selected={selected}
+                muted={!action.enabled}
+                title={[
+                  action.description,
+                  action.steps.map(step => STEP_TYPE_LABELS[step.type]).join(' → ') || 'no steps',
+                  triggers ? `run by ${triggerCount} trigger${triggerCount === 1 ? '' : 's'}` : '',
+                ].filter(Boolean).join(' · ')}
+                onClick={() => startEdit(action)}
+                name={action.name || 'Untitled action'}
+                chips={<>
+                  {selected && dirty ? <Chip tone="gold">unsaved</Chip> : null}
+                  {brokenMedia ? <Chip tone="bad" title="A media step points at an asset that will not play.">media missing</Chip> : null}
+                  {!action.enabled ? <Chip tone="off">disabled</Chip> : null}
+                  {action.quickDisable ? <Chip tone="note" title="Mute media commands silences this action (Quick Disable).">mute switch</Chip> : null}
+                  <Chip>{action.steps.length} step{action.steps.length === 1 ? '' : 's'}</Chip>
+                </>}
+              />
+            );
+          })}
+        </WorkbenchGroup>
+      ))}
+    </WorkbenchList>
+  );
 
   return (
     <>
-        <SettingsHeader section="actions" />
+      <SettingsAnnouncer message={message} error={error} />
+      <Workbench list={list}>
+        {!draft ? (
+          <WorkbenchIdle
+            section="actions"
+            message={message}
+            error={error}
+            hint="Pick an action on the left to edit its steps, run it as a dry-run test, or delete it. New builds one from scratch."
+          />
+        ) : (
+          <WorkbenchEditor
+            eyebrow="action"
+            title={draft.name.trim() || (editingId ? 'Untitled action' : 'New action')}
+            chips={<>
+              {!draft.enabled ? <Chip tone="off">disabled</Chip> : null}
+              {editingId === null ? <Chip tone="gold">new</Chip> : null}
+              {editingId && triggers ? (
+                <Chip>run by {usedBy[editingId] ?? 0} trigger{(usedBy[editingId] ?? 0) === 1 ? '' : 's'}</Chip>
+              ) : null}
+            </>}
+            headActions={
+              <button className="modbtn" type="button" disabled={saving} onClick={() => discardThen(closeEditor)}>Close</button>
+            }
+            bar={
+              <EditorActionBar
+                formId="action-editor-form"
+                noun="action"
+                state={bar}
+                saving={saving}
+                deleteDisabled={busy}
+                onDelete={editingAction ? () => void handleDelete(editingAction) : undefined}
+                onTest={editingAction ? () => handleRun(editingAction) : undefined}
+                testing={editingId !== null && busyId === editingId}
+                testTitle={`Fills ${testValuesPreview(null, testOverrides)}. Overlay steps run; the rest are dry runs.${dirty ? ' Tests the saved version: save first to test your edits.' : ''}`}
+                onDiscard={() => {
+                  setMessage(null);
+                  if (editingId) setDraft(baseline);
+                  else closeEditor();
+                }}
+              />
+            }
+          >
+            <p className="wb-editor-sub">Steps run in order. A step that fails does not stop the ones after it.</p>
+            <SettingsStatus error={error} announce={false} />
+            {problem && bar.tone !== 'invalid' ? <SettingsStatus error={problem} announce={false} /> : null}
+            {editingId && runs[editingId] && <RunResult result={runs[editingId]} />}
 
-        <SettingsStatus message={message} error={error} />
-
-        <div className="set-group">
-          <div className="set-group-label">Actions</div>
-
-          <div className="settings-split">
-            <div className="settings-split-list">
-              <div className="split-list-head">
-                <div className="set-sub">Pick an action to edit, test, or delete it.</div>
-                <button className="modbtn gold" type="button" disabled={busy} onClick={startCreate}>New</button>
-              </div>
-
-              <div className="settings-mini-list">
-                {actionFace === 'loading' ? (
-                  <EmptyState size="compact" title="Loading actions…" />
-                ) : actionFace === 'unavailable' ? (
-                  <ListUnavailable size="compact" title="Actions unavailable" onRetry={() => setLoadAttempt(n => n + 1)} retrying={loading} />
-                ) : actionFace === 'empty' ? (
-                  <EmptyState size="compact" title="No actions yet">Create one with New, then point a trigger at it.</EmptyState>
-                ) : actions.map(action => (
-                  <button
-                    type="button"
-                    key={action.id}
-                    className={'settings-item-row' + (editingId === action.id ? ' is-selected' : '')}
-                    aria-current={editingId === action.id ? 'true' : undefined}
-                    onClick={() => startEdit(action)}
-                  >
-                    <div className="settings-item-main">
-                      <b>{action.name}</b>
-                      <span>
-                        {action.steps.length} step{action.steps.length === 1 ? '' : 's'}
-                        {action.steps.length > 0 && ` · ${action.steps.map(step => STEP_TYPE_LABELS[step.type]).join(' → ')}`}
-                      </span>
-                      <div className="media-asset-tags">
-                        {!action.enabled && <span className="media-asset-tag media-asset-tag--off">disabled</span>}
-                        {action.quickDisable && <span className="media-asset-tag">quick-disable</span>}
-                        {action.description && <span className="media-asset-tag">{action.description}</span>}
-                      </div>
-                    </div>
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <div className="settings-split-detail">
-              {!draft ? (
-                <EmptyState size="pane" title="Nothing selected">
-                  Pick an action on the left to edit its steps, run it as a test, or delete it. New
-                  builds one from scratch.
-                </EmptyState>
-              ) : (
-            <form className="settings-editor-section" onSubmit={handleSave}>
-              <div className="command-editor-head">
-                <div>
-                  <div className="set-label">{draft.name || 'Untitled action'}</div>
-                  <div className="set-sub">Steps run in order. A step that fails does not stop the ones after it.</div>
-                </div>
-                <div className="command-row-actions">
-                  {/* Run and Delete act on what is *saved*, so they only exist once the
-                      action does — a draft has nothing on the server to fire or remove. */}
-                  {editingId && (
-                    <button
-                      className="modbtn gold"
-                      type="button"
-                      disabled={busy || busyId === editingId}
-                      onClick={() => { const action = actions.find(a => a.id === editingId); if (action) handleRun(action); }}
-                      title={`Test with placeholder values: ${testValuesPreview(null, testOverrides)}. Overlay steps run; the rest are dry runs.`}
-                    >
-                      {busyId === editingId ? 'Running...' : 'Test'}
-                    </button>
-                  )}
-                  {editingId && (
-                    <button
-                      className="modbtn danger"
-                      type="button"
-                      disabled={busy}
-                      onClick={() => { const action = actions.find(a => a.id === editingId); if (action) handleDelete(action); }}
-                    >
-                      Delete
-                    </button>
-                  )}
-                  <button className="modbtn" type="button" disabled={saving} onClick={() => discardThen(closeEditor)}>Close</button>
-                </div>
-              </div>
-
-              {editingId && runs[editingId] && <RunResult result={runs[editingId]} />}
-
+            <form id="action-editor-form" className="settings-editor-section" onSubmit={handleSave}>
               <div className="settings-mini-form">
                 <label className="field">
                   <span>Name</span>
@@ -1052,7 +1133,7 @@ export function ActionsSettingsPage() {
                     disabled={busy}
                     maxLength={120}
                     placeholder="Raid hype"
-                    onChange={event => setDraft(current => (current ? { ...current, name: event.target.value } : current))}
+                    onChange={event => editDraft(current => ({ ...current, name: event.target.value }))}
                   />
                 </label>
                 <label className="field">
@@ -1062,7 +1143,7 @@ export function ActionsSettingsPage() {
                     disabled={busy}
                     maxLength={500}
                     placeholder="Plays the horn and thanks the raider"
-                    onChange={event => setDraft(current => (current ? { ...current, description: event.target.value } : current))}
+                    onChange={event => editDraft(current => ({ ...current, description: event.target.value }))}
                   />
                 </label>
                 <label className="command-enabled">
@@ -1070,7 +1151,7 @@ export function ActionsSettingsPage() {
                     type="checkbox"
                     checked={draft.enabled}
                     disabled={busy}
-                    onChange={event => setDraft(current => (current ? { ...current, enabled: event.target.checked } : current))}
+                    onChange={event => editDraft(current => ({ ...current, enabled: event.target.checked }))}
                   />
                   <span>Enabled</span>
                 </label>
@@ -1079,7 +1160,7 @@ export function ActionsSettingsPage() {
                     type="checkbox"
                     checked={draft.quickDisable}
                     disabled={busy}
-                    onChange={event => setDraft(current => (current ? { ...current, quickDisable: event.target.checked } : current))}
+                    onChange={event => editDraft(current => ({ ...current, quickDisable: event.target.checked }))}
                   />
                   <span>Quick Disable</span>
                 </label>
@@ -1101,8 +1182,8 @@ export function ActionsSettingsPage() {
                     counters={counterPicker}
                     disabled={busy}
                     onChange={next => updateStep(index, next)}
-                    onMove={to => setDraft(current => (current ? { ...current, steps: moveStep(current.steps, index, to) } : current))}
-                    onRemove={() => setDraft(current => (current ? { ...current, steps: removeStep(current.steps, index) } : current))}
+                    onMove={to => editDraft(current => ({ ...current, steps: moveStep(current.steps, index, to) }))}
+                    onRemove={() => editDraft(current => ({ ...current, steps: removeStep(current.steps, index) }))}
                   />
                 ))}
                 {draft.steps.length === 0 && <div className="command-empty">No steps yet. Add one below.</div>}
@@ -1115,7 +1196,7 @@ export function ActionsSettingsPage() {
                   onChange={event => {
                     const type = event.target.value as ActionStepType;
                     if (!type) return;
-                    setDraft(current => (current ? { ...current, steps: [...current.steps, newStep(type)] } : current));
+                    editDraft(current => ({ ...current, steps: [...current.steps, newStep(type)] }));
                   }}
                 >
                   <option value="">
@@ -1126,19 +1207,10 @@ export function ActionsSettingsPage() {
                   ))}
                 </select>
               </div>
-
-              <SettingsStatus error={problem} />
-
-              <div className="command-settings-actions">
-                <button className="modbtn gold" type="submit" disabled={busy || Boolean(problem)}>
-                  {saving ? 'Saving...' : 'Save action'}
-                </button>
-              </div>
             </form>
-              )}
-            </div>
-          </div>
-        </div>
+          </WorkbenchEditor>
+        )}
+      </Workbench>
     </>
   );
 }

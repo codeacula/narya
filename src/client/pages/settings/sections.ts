@@ -95,6 +95,7 @@ export const SETTINGS_SECTIONS: ReadonlyArray<SettingsSection> = [
     title: 'Actions',
     blurb: 'An action is a named, reusable list of steps. Triggers run one; you can also run one by hand to test it. Each step’s delay is measured from the start of the run, not from the previous step — so text, media, and speech can land together.',
     keywords: ['steps', 'alert', 'shoutout', 'quick actions'],
+    workbench: true,
   },
   {
     id: 'modules',
