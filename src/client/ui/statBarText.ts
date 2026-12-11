@@ -39,6 +39,32 @@ function formatShortDuration(sec: number): string {
   return `${sec}s`;
 }
 
+/** A remaining time as "45s", "16m" or "1h 05m": whole units, rounded down. */
+function formatRemaining(sec: number): string {
+  const s = Math.max(0, Math.floor(sec));
+  if (s < 60) return `${s}s`;
+  const minutes = Math.floor(s / 60);
+  if (minutes < 60) return `${minutes}m`;
+  return `${Math.floor(minutes / 60)}h ${(minutes % 60).toString().padStart(2, '0')}m`;
+}
+
+/**
+ * The Ad break gauge's value. It sits beside the Local time gauge, so it must never
+ * read like a time of day (a bare "16:56" did): a coming ad is "in 16m", and a running
+ * break or the pre-roll-free window counts down as "… left".
+ */
+export function adCountdownValue(countdown: { seconds: number; mode: AdCountdownMode } | null): string {
+  if (countdown === null) return UNKNOWN_VALUE;
+  const { seconds, mode } = countdown;
+  if (mode === 'next') return `in ${formatRemaining(seconds)}`;
+  if (mode === 'active') {
+    // A break is at most a few minutes and the operator is waiting it out: keep seconds.
+    const s = Math.max(0, Math.floor(seconds));
+    return `${Math.floor(s / 60)}:${(s % 60).toString().padStart(2, '0')} left`;
+  }
+  return `${formatRemaining(seconds)} left`;
+}
+
 /**
  * The Ad break gauge's sub-line, plus a `title` carrying the server's longer
  * explanation when the schedule could not be read.

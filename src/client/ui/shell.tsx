@@ -2,7 +2,7 @@ import React, { useState, useRef, useCallback, useEffect } from 'react';
 import { Icon } from './icons';
 import { CrystalOrb } from '../crystalOrb';
 import { isSettingsRoute, type DashboardRoute } from '../routing';
-import { adGaugeSub, connectionsLine, healthGauge, STALE_SUB, UNKNOWN_VALUE, viewersGauge } from './statBarText';
+import { adCountdownValue, adGaugeSub, connectionsLine, healthGauge, STALE_SUB, UNKNOWN_VALUE, viewersGauge } from './statBarText';
 import { useArmedPress, useHoldPress } from './armedPress';
 import type { DashboardStatus } from '../../shared/api';
 
@@ -352,12 +352,6 @@ export function StatBar({
     return `${h}:${m.toString().padStart(2, '0')}:${s.toString().padStart(2, '0')}`;
   };
 
-  const formatMM = (sec: number) => {
-    const m = Math.floor(sec / 60);
-    const s = sec % 60;
-    return `${m.toString().padStart(2, '0')}:${s.toString().padStart(2, '0')}`;
-  };
-
   const streamLabel = streamActive === null ? UNKNOWN_VALUE : streamActive ? formatDuration(displaySeconds) : 'OFFLINE';
   const uptimeSourceLabel = uptimeSource === 'twitch' ? 'Twitch uptime' : uptimeSource === 'obs' ? 'OBS uptime' : 'uptime unavailable';
   const streamClass = streamActive ? 'live' : 'offline';
@@ -442,7 +436,7 @@ export function StatBar({
         <div className="gauge-value">{currentTime}</div>
       </Gauge>
       <Gauge label="Ad break" className={adClass}>
-        <div className="gauge-value">{adCountdown !== null ? formatMM(adCountdown.seconds) : UNKNOWN_VALUE}</div>
+        <div className="gauge-value">{adCountdownValue(adCountdown)}</div>
         <div className="gauge-sub" title={stale ? undefined : adSub.title}>{stale ? STALE_SUB : adSub.text}</div>
       </Gauge>
       <Gauge label="Actions">

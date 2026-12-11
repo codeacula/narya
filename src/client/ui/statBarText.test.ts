@@ -1,5 +1,28 @@
 import { describe, expect, test } from 'bun:test';
-import { UNKNOWN_VALUE, adGaugeSub, healthGauge, statusIsStale, viewersGauge } from './statBarText';
+import { UNKNOWN_VALUE, adCountdownValue, adGaugeSub, healthGauge, statusIsStale, viewersGauge } from './statBarText';
+
+describe('adCountdownValue', () => {
+  // It sits next to the Local time gauge: a bare "16:56" read as a time of day.
+  test('a coming ad reads "in 16m", never like a clock time', () => {
+    expect(adCountdownValue({ mode: 'next', seconds: 16 * 60 + 56 })).toBe('in 16m');
+    expect(adCountdownValue({ mode: 'next', seconds: 60 })).toBe('in 1m');
+    expect(adCountdownValue({ mode: 'next', seconds: 45 })).toBe('in 45s');
+    expect(adCountdownValue({ mode: 'next', seconds: 65 * 60 })).toBe('in 1h 05m');
+    for (const seconds of [5, 59, 60, 1016, 3599, 3600, 5400]) {
+      expect(adCountdownValue({ mode: 'next', seconds })).not.toMatch(/^\d{1,2}:\d{2}$/);
+    }
+  });
+
+  test('a running break and the pre-roll-free window count down as time left', () => {
+    expect(adCountdownValue({ mode: 'active', seconds: 165 })).toBe('2:45 left');
+    expect(adCountdownValue({ mode: 'active', seconds: 9 })).toBe('0:09 left');
+    expect(adCountdownValue({ mode: 'preroll', seconds: 12 * 60 + 30 })).toBe('12m left');
+  });
+
+  test('no countdown is the unknown dash', () => {
+    expect(adCountdownValue(null)).toBe(UNKNOWN_VALUE);
+  });
+});
 
 const adBase = {
   mode: null,
