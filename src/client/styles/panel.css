@@ -1161,22 +1161,67 @@ button.msg-user:focus-visible { outline: 1px solid var(--gold-400); outline-offs
   border-right: 1px solid var(--border-1);
   background: linear-gradient(180deg, rgba(12, 18, 32, 0.55), rgba(12, 18, 32, 0.2));
 }
-.rail-head { padding: 0 var(--space-4) var(--space-5) var(--space-4); }
-.rail-eyebrow {
+.rail-search {
+  position: relative;
+  margin: 0 var(--space-4) var(--space-5);
+}
+.rail-search-input {
+  width: 100%;
+  padding: 7px 30px 7px 10px;
+  border: 1px solid var(--border-1);
+  border-radius: var(--radius-2);
+  background: var(--bg-void);
+  color: var(--fg-1);
+  font-family: var(--font-body);
+  font-size: 13px;
+}
+.rail-search-input::placeholder { color: var(--fg-3); }
+.rail-search-input:focus-visible { outline: 1px solid var(--gold-500); outline-offset: 0; border-color: var(--border-3); }
+.rail-search-kbd {
+  position: absolute;
+  top: 50%;
+  right: 8px;
+  transform: translateY(-50%);
+  padding: 0 5px;
+  border: 1px solid var(--border-2);
+  border-radius: var(--radius-1);
+  color: var(--fg-3);
   font-family: var(--font-mono);
   font-size: 10px;
-  letter-spacing: var(--track-caps);
-  text-transform: uppercase;
+  line-height: 16px;
+  pointer-events: none;
+}
+.rail-no-match {
+  margin: 0;
+  padding: 0 var(--space-4) 0 calc(var(--meridian-x) + 18px);
   color: var(--fg-3);
+  font-size: 12px;
+  line-height: 1.5;
 }
-.rail-title {
-  margin-top: 2px;
-  font-family: var(--font-display);
-  font-size: var(--step-2);
-  font-weight: 600;
-  letter-spacing: var(--track-tight);
-  color: var(--fg-1);
+/* The footnote: every dot on the rail, said in words, so the reason is never only a
+   tooltip. Each line is a link to the section it is about. */
+.rail-notes {
+  list-style: none;
+  margin: var(--space-5) 0 0;
+  padding: 0 var(--space-4);
+  display: grid;
+  gap: 6px;
 }
+.rail-note {
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--fg-3);
+  font-family: var(--font-body);
+  font-size: 12px;
+  line-height: 1.5;
+  text-align: left;
+  cursor: pointer;
+}
+.rail-note b { color: var(--warning-fg); font-weight: 600; }
+.rail-note:hover { color: var(--fg-2); }
+.rail-note:focus-visible { outline: 1px solid var(--gold-500); outline-offset: 2px; border-radius: var(--radius-1); }
 
 /* The signature: one hairline running the height of the section list. Every section
    hangs off it as a node, so the rail reads as a chart of one system rather than a
@@ -1269,6 +1314,16 @@ button.msg-user:focus-visible { outline: 1px solid var(--gold-400); outline-offs
 
 /* Twitch auth is dead or degraded. The dot is the flag; the button's title says which. */
 .rail-item.warn .rail-node { border-color: var(--warning-base); }
+/* A list section's item count. Mono and quiet: a glance, not a badge. */
+.rail-count {
+  flex: none;
+  margin-left: auto;
+  color: var(--fg-3);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+.rail-item.active .rail-count { color: var(--fg-2); }
 .rail-warn {
   flex: none;
   margin-left: auto;
@@ -1277,6 +1332,7 @@ button.msg-user:focus-visible { outline: 1px solid var(--gold-400); outline-offs
   border-radius: var(--radius-pill);
   background: var(--warning-base);
 }
+.rail-count + .rail-warn { margin-left: 0; }
 
 .settings-canvas {
   min-width: 0;
@@ -1356,7 +1412,8 @@ button.msg-user:focus-visible { outline: 1px solid var(--gold-400); outline-offs
     border-right: 0;
     border-bottom: 1px solid var(--border-1);
   }
-  .rail-head { display: none; }
+  .rail-search { flex: none; width: 180px; margin: 0; }
+  .rail-notes { display: none; }
   .rail-meridian { display: flex; align-items: center; gap: var(--space-5); }
   .rail-meridian::before { top: 50%; bottom: auto; left: 0; right: 0; width: auto; height: 1px; background: var(--border-1); }
   .rail-group + .rail-group { margin-top: 0; }

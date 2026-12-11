@@ -79,8 +79,8 @@ describe('checklistDraftDirty', () => {
   });
 });
 
-test('Checklists is a studio settings section', () => {
-  expect(settingsSection('checklists')).toMatchObject({ group: 'studio', label: 'Checklists' });
+test('Checklists is a stream settings section', () => {
+  expect(settingsSection('checklists')).toMatchObject({ group: 'stream', label: 'Checklists' });
 });
 
 describe('checklistShowFace (tablet show-on-stream button)', () => {

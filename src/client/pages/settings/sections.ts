@@ -5,8 +5,11 @@ import type { SettingsRoute } from '../../routing';
  * the left rail renders from it, `SettingsHeader` takes each page's eyebrow, title, and
  * intro from it, and `SettingsShell` picks the body by id. Adding a section here and to
  * the shell's switch is the whole job — there is no second list to keep in step.
+ *
+ * Grouped by job (the 2026-12 workbench): what you set up for the show, what reacts on
+ * its own, what plays and speaks, and how Narya reaches the channel.
  */
-export type SettingsGroupId = 'channel' | 'automation' | 'studio';
+export type SettingsGroupId = 'stream' | 'automation' | 'media' | 'channel';
 
 export type SettingsSection = {
   id: SettingsRoute;
@@ -15,70 +18,60 @@ export type SettingsSection = {
   label: string;
   title: string;
   blurb: string;
+  /**
+   * Extra words the rail search matches, beyond the label, title and group: what an
+   * operator might type looking for this page ("obs", "discord", "sound"). Lower case.
+   */
+  keywords: ReadonlyArray<string>;
 };
 
 export const SETTINGS_GROUPS: ReadonlyArray<{ id: SettingsGroupId; label: string }> = [
-  { id: 'channel', label: 'channel' },
+  { id: 'stream', label: 'stream' },
   { id: 'automation', label: 'automation' },
-  { id: 'studio', label: 'studio' },
+  { id: 'media', label: 'media & voice' },
+  { id: 'channel', label: 'channel' },
 ];
 
 export const SETTINGS_SECTIONS: ReadonlyArray<SettingsSection> = [
   {
-    id: 'settings',
-    group: 'channel',
-    label: 'Connections',
-    title: 'Connections',
-    blurb: 'Sign in to Twitch, then point Narya at OBS and Discord. Saving reconnects only the service you changed — no restart.',
-  },
-  {
-    id: 'apps',
-    group: 'channel',
-    label: 'Apps',
-    title: 'Apps',
-    blurb: 'External apps allowed to publish onto the Redis event bus. \'narya\' and \'manual\' are reserved source names; register anything else here, then tag it on a reward in Viewer rewards.',
-  },
-  {
     id: 'golive',
-    group: 'channel',
+    group: 'stream',
     label: 'Go live',
     title: 'Go live',
     blurb: 'What happens the moment Twitch confirms you are live: the Discord announcement and the scene OBS starts from.',
+    keywords: ['discord', 'announcement', 'obs', 'start', 'online'],
+  },
+  {
+    id: 'scenes',
+    group: 'stream',
+    label: 'Scenes',
+    title: 'Scene text',
+    blurb: 'The words on the Starting soon, Be right back and Ending scenes. Leave a field blank to use the default shown in it. Saving updates the scenes on stream right away, no OBS refresh needed.',
+    keywords: ['starting soon', 'brb', 'be right back', 'ending', 'holding', 'overlay', 'text'],
   },
   {
     id: 'winddown',
-    group: 'channel',
+    group: 'stream',
     label: 'Wind-down',
     title: 'Wind-down',
     blurb: 'Signals that the stream is wrapping up, a set number of minutes before your planned end — a title suffix and a countdown overlay. Twitch has no API to block an incoming raid, so this never stops one; a raid during wind-down still gets its full on-screen celebration.',
+    keywords: ['ending', 'countdown', 'title', 'suffix', 'raid'],
+  },
+  {
+    id: 'checklists',
+    group: 'stream',
+    label: 'Checklists',
+    title: 'Checklists',
+    blurb: 'Lists of things to do in a game, to tick off on stream. Link a list to its Twitch categories and it becomes the active one when you switch to that game; any other game leaves no list active. Pick one by hand from the dashboard and it holds until the category changes.',
+    keywords: ['goals', 'todo', 'game', 'overlay'],
   },
   {
     id: 'categories',
-    group: 'channel',
+    group: 'stream',
     label: 'Categories',
     title: 'Stream categories',
     blurb: 'Tags you set on a category replace your stream tags automatically when you switch to it in Stream Info. Linked reward groups flip on with it too.',
-  },
-  {
-    id: 'rewards',
-    group: 'channel',
-    label: 'Viewer rewards',
-    title: 'Viewer rewards',
-    blurb: 'Create and organize Twitch Channel Points rewards. Toggle a category to switch its manageable rewards on or off together.',
-  },
-  {
-    id: 'quotes',
-    group: 'channel',
-    label: 'Quotes',
-    title: 'Quotes',
-    blurb: 'The quote book. Each quote has a number, an optional keyword, and a count of how often it has been pulled up. Wire the commands that save and announce them in Actions.',
-  },
-  {
-    id: 'actions',
-    group: 'automation',
-    label: 'Actions',
-    title: 'Actions',
-    blurb: 'An action is a named, reusable list of steps. Triggers run one; you can also run one by hand to test it. Each step’s delay is measured from the start of the run, not from the previous step — so text, media, and speech can land together.',
+    keywords: ['game', 'tags', 'stream info'],
   },
   {
     id: 'automation',
@@ -86,6 +79,15 @@ export const SETTINGS_SECTIONS: ReadonlyArray<SettingsSection> = [
     label: 'Triggers',
     title: 'Triggers',
     blurb: 'A trigger is a source that fires one action. A trigger with no module is global — always armed. A module-scoped one only fires while its module is the active one.',
+    keywords: ['command', 'chat command', 'slash', 'reward', 'alert', 'event', 'cooldown', 'redeem'],
+  },
+  {
+    id: 'actions',
+    group: 'automation',
+    label: 'Actions',
+    title: 'Actions',
+    blurb: 'An action is a named, reusable list of steps. Triggers run one; you can also run one by hand to test it. Each step’s delay is measured from the start of the run, not from the previous step — so text, media, and speech can land together.',
+    keywords: ['steps', 'alert', 'shoutout', 'quick actions'],
   },
   {
     id: 'modules',
@@ -93,6 +95,7 @@ export const SETTINGS_SECTIONS: ReadonlyArray<SettingsSection> = [
     label: 'Modules',
     title: 'Category modules',
     blurb: 'A module owns Twitch categories and channel-point reward groups. Switching game deactivates one module and activates another, turning its reward groups on and the outgoing module’s off.',
+    keywords: ['category', 'game', 'reward groups'],
   },
   {
     id: 'counters',
@@ -100,41 +103,63 @@ export const SETTINGS_SECTIONS: ReadonlyArray<SettingsSection> = [
     label: 'Counters',
     title: 'Counters',
     blurb: 'Durable tallies — deaths, wipes, bits of running-joke bookkeeping. An action step moves one; put {counter:key} in any template or in your stream status to show it.',
+    keywords: ['deaths', 'tally', 'count'],
+  },
+  {
+    id: 'quotes',
+    group: 'automation',
+    label: 'Quotes',
+    title: 'Quotes',
+    blurb: 'The quote book. Each quote has a number, an optional keyword, and a count of how often it has been pulled up. Wire the commands that save and announce them in Actions.',
+    keywords: ['quote book', '!quote'],
   },
   {
     id: 'content',
-    group: 'studio',
+    group: 'media',
     label: 'Media',
     title: 'Media',
     blurb: 'The clips and sounds Narya is allowed to play, and the buttons that reach them from the tablet and the overlays.',
-  },
-  {
-    id: 'scenes',
-    group: 'studio',
-    label: 'Scenes',
-    title: 'Scene text',
-    blurb: 'The words on the Starting soon, Be right back and Ending scenes. Leave a field blank to use the default shown in it. Saving updates the scenes on stream right away, no OBS refresh needed.',
-  },
-  {
-    id: 'checklists',
-    group: 'studio',
-    label: 'Checklists',
-    title: 'Checklists',
-    blurb: 'Lists of things to do in a game, to tick off on stream. Link a list to its Twitch categories and it becomes the active one when you switch to that game; any other game leaves no list active. Pick one by hand from the dashboard and it holds until the category changes.',
+    keywords: ['sound', 'clip', 'video', 'audio', 'assets', 'buttons', 'soundboard', 'library'],
   },
   {
     id: 'speech',
-    group: 'studio',
+    group: 'media',
     label: 'Speech',
     title: 'Speech',
     blurb: 'Where Tengwar lives, and the voice behind !tts and every speak step. Test it here before a viewer does.',
+    keywords: ['tts', 'tengwar', 'voice', 'text to speech'],
   },
   {
     id: 'ai',
-    group: 'studio',
+    group: 'media',
     label: 'AI',
     title: 'AI',
     blurb: 'The model behind LLM steps. The API key is stored on the backend and never sent back to this page.',
+    keywords: ['llm', 'model', 'api key', 'prompt'],
+  },
+  {
+    id: 'settings',
+    group: 'channel',
+    label: 'Connections',
+    title: 'Connections',
+    blurb: 'Sign in to Twitch, then point Narya at OBS and Discord. Saving reconnects only the service you changed — no restart.',
+    keywords: ['twitch', 'obs', 'discord', 'sign in', 'oauth', 'credentials', 'redis', 'channel'],
+  },
+  {
+    id: 'rewards',
+    group: 'channel',
+    label: 'Viewer rewards',
+    title: 'Viewer rewards',
+    blurb: 'Create and organize Twitch Channel Points rewards. Toggle a category to switch its manageable rewards on or off together.',
+    keywords: ['channel points', 'redeem', 'reward groups'],
+  },
+  {
+    id: 'apps',
+    group: 'channel',
+    label: 'Apps',
+    title: 'Apps',
+    blurb: 'External apps allowed to publish onto the Redis event bus. \'narya\' and \'manual\' are reserved source names; register anything else here, then tag it on a reward in Viewer rewards.',
+    keywords: ['redis', 'external', 'token', 'events'],
   },
 ];
 
@@ -148,4 +173,59 @@ export function settingsSection(id: SettingsRoute): SettingsSection {
 
 export function sectionsInGroup(group: SettingsGroupId): SettingsSection[] {
   return SETTINGS_SECTIONS.filter(section => section.group === group);
+}
+
+/** The eyebrow a section's header shows: its rail group's label ("media & voice"). */
+export function settingsGroupLabel(group: SettingsGroupId): string {
+  return SETTINGS_GROUPS.find(entry => entry.id === group)?.label ?? group;
+}
+
+/**
+ * Whether a section answers the rail search. Every word typed has to appear somewhere
+ * in the label, the title, the group's label or the keywords, so "obs scene" narrows
+ * rather than widens. Case and surrounding space do not matter; an empty query matches
+ * everything.
+ */
+export function sectionMatches(section: SettingsSection, query: string): boolean {
+  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+  if (words.length === 0) return true;
+  const haystack = [section.label, section.title, settingsGroupLabel(section.group), ...section.keywords]
+    .join(' ')
+    .toLowerCase();
+  return words.every(word => haystack.includes(word));
+}
+
+export type RailGroup = { id: SettingsGroupId; label: string; sections: SettingsSection[] };
+
+/**
+ * The rail as drawn for a search: each group with the sections that match, in rail
+ * order. A group left with nothing is dropped, so a search does not leave a column of
+ * empty headings.
+ */
+export function railGroups(query: string): RailGroup[] {
+  return SETTINGS_GROUPS
+    .map(group => ({
+      ...group,
+      sections: sectionsInGroup(group.id).filter(section => sectionMatches(section, query)),
+    }))
+    .filter(group => group.sections.length > 0);
+}
+
+/**
+ * Whether a key press should jump to the rail search: a bare `/` typed anywhere that is
+ * not already taking text, so a `/` in a template field or a slash command still types.
+ */
+export function isRailSearchShortcut(event: {
+  key: string;
+  ctrlKey?: boolean;
+  metaKey?: boolean;
+  altKey?: boolean;
+  /** The focused element's tag name, upper case as the DOM reports it. */
+  targetTag?: string;
+  targetEditable?: boolean;
+}): boolean {
+  if (event.key !== '/' || event.ctrlKey || event.metaKey || event.altKey) return false;
+  if (event.targetEditable) return false;
+  const tag = (event.targetTag ?? '').toUpperCase();
+  return tag !== 'INPUT' && tag !== 'TEXTAREA' && tag !== 'SELECT';
 }

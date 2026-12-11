@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import type { SettingsRoute } from '../../routing';
-import { settingsSection } from './sections';
+import { settingsGroupLabel, settingsSection } from './sections';
 import { errorMessage } from '../../errors';
 import { useDirtyGuard } from '../../ui/dirtyGuard';
 import { draftsDiffer } from '../../ui/dirtyGuardLogic';
@@ -32,7 +32,7 @@ export function SettingsHeader({
   return (
     <header className="set-head">
       <div className="set-head-main">
-        <div className="settings-eyebrow">{group}</div>
+        <div className="settings-eyebrow">{settingsGroupLabel(group)}</div>
         <h2 className="settings-title">{title}</h2>
         <p className="set-intro">{blurb}</p>
         {parts.length > 0 ? (
