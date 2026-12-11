@@ -23,6 +23,12 @@ export type SettingsSection = {
    * operator might type looking for this page ("obs", "discord", "sound"). Lower case.
    */
   keywords: ReadonlyArray<string>;
+  /**
+   * A list/editor page (Workbench.tsx): the list runs the full height beside its
+   * editor, and the page owns the canvas rather than scrolling inside it
+   * (`.settings-canvas--workbench`).
+   */
+  workbench?: boolean;
 };
 
 export const SETTINGS_GROUPS: ReadonlyArray<{ id: SettingsGroupId; label: string }> = [
@@ -80,6 +86,7 @@ export const SETTINGS_SECTIONS: ReadonlyArray<SettingsSection> = [
     title: 'Triggers',
     blurb: 'A trigger is a source that fires one action. A trigger with no module is global — always armed. A module-scoped one only fires while its module is the active one.',
     keywords: ['command', 'chat command', 'slash', 'reward', 'alert', 'event', 'cooldown', 'redeem'],
+    workbench: true,
   },
   {
     id: 'actions',

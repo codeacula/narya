@@ -17,6 +17,8 @@ export type OpenRequest = { route: SettingsRoute; id: string; nonce: number };
 
 export type SettingsNav = {
   openIn: (route: SettingsRoute, id: string) => void;
+  /** Go to another section, through the same guard as the rail. */
+  goTo: (route: SettingsRoute) => void;
   openRequest: OpenRequest | null;
   clearOpenRequest: (nonce: number) => void;
   refreshRail: () => void;
@@ -24,6 +26,7 @@ export type SettingsNav = {
 
 const NOOP: SettingsNav = {
   openIn: () => undefined,
+  goTo: () => undefined,
   openRequest: null,
   clearOpenRequest: () => undefined,
   refreshRail: () => undefined,
@@ -71,8 +74,10 @@ export function useSettingsNavState(
     });
   }, [onNavigate, clearOpenRequest]);
 
+  const goTo = React.useCallback((route: SettingsRoute) => { void onNavigate(route); }, [onNavigate]);
+
   return React.useMemo(
-    () => ({ openIn, openRequest, clearOpenRequest, refreshRail }),
-    [openIn, openRequest, clearOpenRequest, refreshRail],
+    () => ({ openIn, goTo, openRequest, clearOpenRequest, refreshRail }),
+    [openIn, goTo, openRequest, clearOpenRequest, refreshRail],
   );
 }

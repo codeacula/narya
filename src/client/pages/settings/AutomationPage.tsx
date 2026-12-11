@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useConfirm } from '../../ui/confirm';
 import type {
   Action,
@@ -38,10 +38,24 @@ import {
   saveTriggerOverride,
   updateAutomationTrigger,
 } from '../../services/dashboard';
-import { ListUnavailable, SettingsHeader, SettingsStatus } from './shared';
+import { ListUnavailable, SettingsAnnouncer, SettingsStatus } from './shared';
 import { asSentence, listFace, pickerConfirmedEmpty, PICKER_LOADING, type PickerLoad } from './listState';
 import { useDirtyGuard, useDraft, useLeaveGuard } from '../../ui/dirtyGuard';
 import { errorMessage } from '../../errors';
+import {
+  Chip,
+  EditorActionBar,
+  Workbench,
+  WorkbenchEditor,
+  WorkbenchEmpty,
+  WorkbenchGroup,
+  WorkbenchIdle,
+  WorkbenchList,
+  WorkbenchNoMatch,
+  WorkbenchRow,
+} from './Workbench';
+import { actionBarState, changedFieldCount, groupRows } from './workbenchLogic';
+import { useSettingsNav } from './settingsNav';
 import {
   CHAT_PHRASE_MATCHES,
   CHAT_PHRASE_MATCH_LABELS,
@@ -1151,6 +1165,7 @@ function TriggerOverridesSection({
 }
 
 function TriggerEditor({
+  formId,
   draft,
   editingId,
   openCount,
@@ -1165,18 +1180,15 @@ function TriggerEditor({
   redisLoadingEvents,
   redisEventsLoaded,
   saving,
-  testing,
   overrides,
   overrideBusy,
   onChange,
   onSubmit,
-  onClose,
-  onTest,
-  testPreview,
-  onDelete,
   onSaveOverride,
   onDeleteOverride,
 }: {
+  /** The id the action bar's Save submits by. */
+  formId: string;
   draft: AutomationTriggerInput;
   editingId: string | null;
   /** Bumped each time a trigger is opened, created or closed. It keys the override
@@ -1204,17 +1216,10 @@ function TriggerEditor({
    *  failed fetch, not merely while redisLoadingEvents happens to already be true. */
   redisEventsLoaded: boolean;
   saving: boolean;
-  testing: boolean;
   overrides: TriggerOverride[];
   overrideBusy: boolean;
   onChange: (next: AutomationTriggerInput) => void;
   onSubmit: () => void;
-  onClose: () => void;
-  /** Absent on an unsaved draft — there is nothing on the server to fire or remove yet. */
-  onTest?: () => void;
-  /** The placeholders a Test press fills in, as one compact line. */
-  testPreview?: string;
-  onDelete?: () => void;
   onSaveOverride: (triggerId: string, input: TriggerOverrideInput) => Promise<boolean>;
   onDeleteOverride: (id: string) => Promise<boolean>;
 }) {
@@ -1241,41 +1246,10 @@ function TriggerEditor({
 
   return (
     <form
+      id={formId}
       className="settings-editor-section trigger-editor"
       onSubmit={event => { event.preventDefault(); if (!problem) onSubmit(); }}
     >
-      <div className="command-editor-head">
-        <div>
-          <div className="set-label">{editingId ? 'Edit' : 'New'} {TRIGGER_KIND_LABELS[draft.kind].toLowerCase()} trigger</div>
-          <div className="set-sub">{TRIGGER_KIND_HINTS[draft.kind]}</div>
-        </div>
-        <div className="command-row-actions">
-          {onTest && (
-            <button
-              className="modbtn gold"
-              type="button"
-              disabled={saving || testing}
-              onClick={onTest}
-              title={testPreview ? `Test with placeholder values: ${testPreview}. Overlay steps run; the rest are dry runs.` : undefined}
-              aria-describedby={testPreview ? 'trigger-test-preview' : undefined}
-            >
-              {testing ? 'Running...' : 'Test'}
-            </button>
-          )}
-          {onDelete && (
-            <button className="modbtn danger" type="button" disabled={saving} onClick={onDelete}>Delete</button>
-          )}
-          <button className="modbtn" type="button" disabled={saving} onClick={onClose}>Close</button>
-        </div>
-      </div>
-
-      {onTest && testPreview && (
-        <div className="test-values-preview" id="trigger-test-preview">
-          <span className="test-values-used-label">Test fills</span>
-          <code>{testPreview}</code>
-        </div>
-      )}
-
       <div className="settings-mini-form">
         <label className="field">
           <span>Name</span>
@@ -1381,20 +1355,13 @@ function TriggerEditor({
           )
         )}
       </div>
-
-      <SettingsStatus error={problem} />
-
-      <div className="command-settings-actions">
-        <button className="modbtn gold" type="submit" disabled={saving || Boolean(problem)}>
-          {saving ? 'Saving...' : 'Save trigger'}
-        </button>
-      </div>
     </form>
   );
 }
 
 export function AutomationSettingsPage() {
   const confirm = useConfirm();
+  const nav = useSettingsNav();
   const [triggers, setTriggers] = useState<AutomationTrigger[]>([]);
   const [actions, setActions] = useState<Action[]>([]);
   const [modules, setModules] = useState<CategoryModule[]>([]);
@@ -1597,6 +1564,7 @@ export function AutomationSettingsPage() {
         setEditingId(saved.id);
         resetDraft(triggerToInput(saved));
         setMessage('Trigger saved');
+        nav.refreshRail();
       })
       .catch(caught => setError(errorMessage(caught, 'Could not save the trigger')))
       .finally(() => setSaving(false));
@@ -1618,6 +1586,7 @@ export function AutomationSettingsPage() {
       .then(() => {
         if (editingId === trigger.id) closeEditor();
         setMessage('Trigger deleted');
+        nav.refreshRail();
       })
       .catch(caught => setError(errorMessage(caught, 'Could not delete the trigger')))
       .finally(() => setSaving(false));
@@ -1665,18 +1634,27 @@ export function AutomationSettingsPage() {
     }
   }, []);
 
-  const byKind = useMemo(() => {
-    const grouped = new Map<AutomationTriggerKind, AutomationTrigger[]>();
-    for (const kind of TRIGGER_KINDS) grouped.set(kind, []);
-    for (const trigger of triggers) grouped.get(trigger.kind)?.push(trigger);
-    return grouped;
-  }, [triggers]);
-
   const overrideCounts = useMemo(() => {
     const counts: Record<string, number> = {};
     for (const override of overrides) counts[override.triggerId] = (counts[override.triggerId] ?? 0) + 1;
     return counts;
   }, [overrides]);
+
+  // One line per trigger, grouped by what fires it (TRIGGER_KINDS order). The filter
+  // matches the name, the kind, what fires it, its scope and the actions it runs.
+  const [filter, setFilter] = useState('');
+  const groups = useMemo(() => groupRows(triggers, {
+    groups: TRIGGER_KINDS.map(kind => ({ key: kind, label: TRIGGER_KIND_LABELS[kind] })),
+    groupOf: trigger => trigger.kind,
+    text: trigger => [
+      trigger.name,
+      TRIGGER_KIND_LABELS[trigger.kind],
+      describeTriggerConfig(trigger, rewardTitles),
+      triggerScopeLabel(trigger, modules),
+      ...trigger.actions.map(entry => actionNames[entry.actionId]),
+    ],
+    query: filter,
+  }), [triggers, filter, rewardTitles, modules, actionNames]);
 
   // Test and Delete act on the saved trigger, so they only exist while one is open.
   const editingTrigger = editingId ? triggers.find(trigger => trigger.id === editingId) ?? null : null;
@@ -1691,173 +1669,214 @@ export function AutomationSettingsPage() {
       )
     : undefined;
 
+  const problem = draft ? validateTrigger(draft) : null;
+  const bar = actionBarState({
+    isNew: editingId === null,
+    changes: changedFieldCount(draft, baseline),
+    saving,
+    problem,
+    savedNote: message,
+  });
+  const noActions = actions.length === 0 && !loading && !loadFailed;
+
+  // The kind is fixed at creation — it decides which config fields exist — so New is a
+  // kind picker rather than a button, one entry point for every kind.
+  const newPicker = (
+    <select
+      aria-label="New trigger"
+      className="split-new-select"
+      value=""
+      disabled={busy || actions.length === 0}
+      title={noActions ? 'Make an action first: a trigger has to run one.' : undefined}
+      onChange={event => {
+        const kind = event.target.value as AutomationTriggerKind;
+        if (kind) startCreate(kind);
+      }}
+    >
+      <option value="">+ New…</option>
+      {TRIGGER_KINDS.map(kind => (
+        <option key={kind} value={kind}>{TRIGGER_KIND_LABELS[kind]}</option>
+      ))}
+    </select>
+  );
+
+  const noActionsNote = noActions ? (
+    <p className="wb-note">
+      No actions exist yet, and a trigger has to run one.{' '}
+      <button type="button" className="wb-link" onClick={() => nav.goTo('actions')}>Make one in Actions →</button>
+    </p>
+  ) : null;
+
+  if (triggerFace === 'empty' && !draft) {
+    return (
+      <>
+        <SettingsAnnouncer message={message} error={error} />
+        <WorkbenchEmpty section="automation" title="No triggers yet" action={newPicker} message={message} error={error}>
+          A trigger fires an action when something happens: a channel-point reward, a chat command, a
+          Twitch event, a button on the tablet. Pick what fires it from New.
+          {noActionsNote}
+        </WorkbenchEmpty>
+      </>
+    );
+  }
+
+  const list = (
+    <WorkbenchList
+      title="Triggers"
+      count={triggerFace === 'items' ? triggers.length : undefined}
+      filter={filter}
+      onFilter={setFilter}
+      filterLabel={triggerFace === 'items' ? `Filter ${triggers.length} triggers` : 'Filter triggers'}
+      newControl={newPicker}
+      top={noActionsNote}
+    >
+      {triggerFace === 'loading' ? (
+        <EmptyState size="compact" title="Loading triggers…" />
+      ) : triggerFace === 'unavailable' ? (
+        <ListUnavailable size="compact" title="Triggers unavailable" onRetry={() => setLoadAttempt(n => n + 1)} retrying={loading} />
+      ) : groups.length === 0 ? (
+        <WorkbenchNoMatch query={filter} noun="triggers" />
+      ) : groups.map(group => (
+        <WorkbenchGroup key={group.key} label={group.label} count={group.items.length}>
+          {group.items.map(trigger => {
+            const selected = editingId === trigger.id;
+            const actionLabel = trigger.actions.length === 0
+              ? 'no actions'
+              : trigger.actions.map(entry => actionNames[entry.actionId] ?? 'unknown action').join(', ');
+            const missingAction = trigger.actions.some(entry => !actionNames[entry.actionId]);
+            const allActionsDisabled = trigger.actions.length > 0 && trigger.actions.every(entry => !entry.enabled);
+            const redisInert = trigger.kind === 'redis_event' ? redisInertReasonForList(trigger.config) : null;
+            const overrideCount = overrideCounts[trigger.id] ?? 0;
+            const cooldown = supportsCooldowns(trigger.kind)
+              ? ` · cooldown ${formatCooldown(trigger.globalCooldownMs)}, ${formatCooldown(trigger.userCooldownMs)} per viewer`
+              : '';
+            const overrideNote = overrideCount > 0
+              ? ` · ${overrideCount} viewer override${overrideCount === 1 ? '' : 's'}`
+              : '';
+            return (
+              <WorkbenchRow
+                key={trigger.id}
+                selected={selected}
+                muted={!trigger.enabled}
+                title={`${describeTriggerConfig(trigger, rewardTitles)} → ${actionLabel}${cooldown}${overrideNote}`}
+                onClick={() => startEdit(trigger)}
+                name={trigger.name || 'Untitled trigger'}
+                chips={<>
+                  {selected && dirty ? <Chip tone="gold">unsaved</Chip> : null}
+                  {missingAction ? <Chip tone="bad">action missing</Chip> : null}
+                  {allActionsDisabled ? <Chip tone="off" title="Won't fire: all of its actions are disabled.">won't fire</Chip> : null}
+                  {redisInert ? <Chip tone="off" title={redisInert}>inert</Chip> : null}
+                  {!trigger.enabled ? <Chip tone="off">disabled</Chip> : null}
+                  <Chip tone={isGlobalTrigger(trigger) ? 'plain' : 'note'}>{triggerScopeLabel(trigger, modules).toLowerCase()}</Chip>
+                </>}
+              />
+            );
+          })}
+        </WorkbenchGroup>
+      ))}
+    </WorkbenchList>
+  );
+
   return (
     <>
-        <SettingsHeader section="automation" />
-
-        <SettingsStatus message={message} error={error} />
-
-        {/* Mounted while empty so its live region exists before the text lands. */}
-        <SettingsStatus
-          error={actions.length === 0 && !loading && !loadFailed
-            ? 'No actions exist yet. A trigger has to run one — create an action first in Settings → Actions.'
-            : null}
-        />
-
-        <div className="set-group">
-          <div className="set-group-label">Triggers</div>
-
-          <div className="settings-split">
-            <div className="settings-split-list">
-              <div className="split-list-head">
-                <div className="set-sub">Pick a trigger to edit, test, or delete it. Grouped by what fires it.</div>
-                {/* The kind is fixed at creation — it decides which config fields exist — so
-                    New is a kind picker rather than a button, one entry point for every kind. */}
-                <select
-                  aria-label="New trigger"
-                  className="split-new-select"
-                  value=""
-                  disabled={busy || actions.length === 0}
-                  onChange={event => {
-                    const kind = event.target.value as AutomationTriggerKind;
-                    if (kind) startCreate(kind);
-                  }}
-                >
-                  <option value="">New…</option>
-                  {TRIGGER_KINDS.map(kind => (
-                    <option key={kind} value={kind}>{TRIGGER_KIND_LABELS[kind]}</option>
-                  ))}
-                </select>
+      <SettingsAnnouncer message={message} error={error} />
+      <Workbench list={list}>
+        {!draft ? (
+          <WorkbenchIdle
+            section="automation"
+            message={message}
+            error={error}
+            hint="Pick a trigger on the left to see what fires it, which actions it runs, and its cooldowns. New adds one."
+          >
+            <TestValuesSection onConfirmed={setTestOverrides} />
+          </WorkbenchIdle>
+        ) : (
+          <WorkbenchEditor
+            eyebrow={`trigger · ${TRIGGER_KIND_LABELS[draft.kind].toLowerCase()}`}
+            title={draft.name.trim() || (editingId ? 'Untitled trigger' : 'New trigger')}
+            chips={<>
+              {!draft.enabled ? <Chip tone="off">disabled</Chip> : null}
+              {editingTrigger ? (
+                <Chip tone={draft.moduleId ? 'note' : 'plain'}>
+                  {draft.moduleId
+                    ? modules.find(module => module.id === draft.moduleId)?.name ?? 'Unknown module'
+                    : isLifecycleKind(draft.kind) ? 'every module' : 'global'}
+                </Chip>
+              ) : <Chip tone="gold">new</Chip>}
+            </>}
+            headActions={
+              <button className="modbtn" type="button" disabled={saving} onClick={() => discardAllThen(closeEditor)}>Close</button>
+            }
+            bar={
+              <EditorActionBar
+                formId="trigger-editor-form"
+                noun="trigger"
+                state={bar}
+                saving={saving}
+                onDelete={editingTrigger ? () => void handleDelete(editingTrigger) : undefined}
+                onTest={editingTrigger ? () => handleRun(editingTrigger) : undefined}
+                testing={editingId !== null && busyId === editingId}
+                testTitle={editingPreview
+                  ? `Fills ${editingPreview}. Overlay steps run; the rest are dry runs.${dirty ? ' Tests the saved version: save first to test your edits.' : ''}`
+                  : undefined}
+                onDiscard={() => {
+                  setMessage(null);
+                  if (editingId) setDraft(baseline);
+                  else closeEditor();
+                }}
+              />
+            }
+          >
+            <p className="wb-editor-sub">{TRIGGER_KIND_HINTS[draft.kind]}</p>
+            <SettingsStatus error={error} announce={false} />
+            {/* A saved trigger that no longer validates (its action was deleted) says why
+                here; while it has edits, the action bar says it instead. */}
+            {problem && bar.tone !== 'invalid' ? <SettingsStatus error={problem} announce={false} /> : null}
+            {editingRun && (
+              <div className={`action-run-result action-run-result--${runResultTone(editingRun)}`}>
+                <div className="action-run-head">
+                  <span className={`action-run-status action-run-status--${runResultTone(editingRun)}`}>
+                    {editingRun.testContext ? 'test' : editingRun.status}
+                  </span>
+                  <span>{summarizeRunResult(editingRun)}</span>
+                </div>
+                {editingRun.testContext && <TestValuesUsed context={editingRun.testContext} />}
+                <RunStepList steps={editingRun.actions.flatMap(action => action.steps)} />
               </div>
-
-              <div className="settings-mini-list">
-                {triggerFace === 'loading' ? (
-                  <EmptyState size="compact" title="Loading triggers…" />
-                ) : triggerFace === 'unavailable' ? (
-                  <ListUnavailable size="compact" title="Triggers unavailable" onRetry={() => setLoadAttempt(n => n + 1)} retrying={loading} />
-                ) : triggerFace === 'empty' ? (
-                  <EmptyState size="compact" title="No triggers yet">Pick a kind from New trigger to add one.</EmptyState>
-                ) : TRIGGER_KINDS.map(kind => {
-                  const kindTriggers = byKind.get(kind) ?? [];
-                  if (kindTriggers.length === 0) return null;
-                  return (
-                    <React.Fragment key={kind}>
-                      <div className="split-group-label">{TRIGGER_KIND_LABELS[kind]}</div>
-                      {kindTriggers.map(trigger => {
-                        const actionLabel = trigger.actions.length === 0
-                          ? 'no actions'
-                          : trigger.actions.map(entry => actionNames[entry.actionId] ?? 'unknown action').join(', ');
-                        const missingAction = trigger.actions.some(entry => !actionNames[entry.actionId]);
-                        const allActionsDisabled = trigger.actions.length > 0 && trigger.actions.every(entry => !entry.enabled);
-                        const redisInert = trigger.kind === 'redis_event' ? redisInertReasonForList(trigger.config) : null;
-                        return (
-                          <button
-                            type="button"
-                            key={trigger.id}
-                            className={'settings-item-row' + (editingId === trigger.id ? ' is-selected' : '')}
-                            aria-current={editingId === trigger.id ? 'true' : undefined}
-                            onClick={() => startEdit(trigger)}
-                          >
-                            <div className="settings-item-main">
-                              <b>{trigger.name}</b>
-                              <span>{describeTriggerConfig(trigger, rewardTitles)}</span>
-                              <span className="settings-item-runs"><Icon name="arrow-right" size={11} aria-hidden="true" /><span className="sr-only">Runs </span>{actionLabel}</span>
-                              <div className="media-asset-tags">
-                                <span
-                                  className={'media-asset-tag' + (isGlobalTrigger(trigger) ? ' media-asset-tag--global' : ' media-asset-tag--scoped')}
-                                >
-                                  {triggerScopeLabel(trigger, modules)}
-                                </span>
-                                {!trigger.enabled && <span className="media-asset-tag media-asset-tag--off">disabled</span>}
-                                {supportsCooldowns(trigger.kind) && (
-                                  <>
-                                    <span className="media-asset-tag">
-                                      global cd {formatCooldown(trigger.globalCooldownMs)}
-                                    </span>
-                                    <span className="media-asset-tag">
-                                      per-viewer cd {formatCooldown(trigger.userCooldownMs)}
-                                    </span>
-                                  </>
-                                )}
-                                {missingAction && (
-                                  <span className="media-asset-tag media-asset-tag--broken">action missing</span>
-                                )}
-                                {allActionsDisabled && (
-                                  <span className="media-asset-tag media-asset-tag--off">won't fire — all actions disabled</span>
-                                )}
-                                {redisInert && (
-                                  <span className="media-asset-tag media-asset-tag--off">{redisInert}</span>
-                                )}
-                                {(overrideCounts[trigger.id] ?? 0) > 0 && (
-                                  <span className="media-asset-tag">
-                                    {overrideCounts[trigger.id]} viewer override{overrideCounts[trigger.id] === 1 ? '' : 's'}
-                                  </span>
-                                )}
-                              </div>
-                            </div>
-                          </button>
-                        );
-                      })}
-                    </React.Fragment>
-                  );
-                })}
+            )}
+            {editingPreview && (
+              <div className="test-values-preview" id="trigger-test-preview">
+                <span className="test-values-used-label">Test fills</span>
+                <code>{editingPreview}</code>
               </div>
-            </div>
-
-            <div className="settings-split-detail">
-              {!draft ? (
-                <EmptyState size="pane" title="Nothing selected">
-                  Pick a trigger on the left to see what fires it, which action it runs, and its
-                  cooldowns. New adds one.
-                </EmptyState>
-              ) : (
-                <>
-                  {editingRun && (
-                    <div className={`action-run-result action-run-result--${runResultTone(editingRun)}`}>
-                      <div className="action-run-head">
-                        <span className={`action-run-status action-run-status--${runResultTone(editingRun)}`}>
-                          {editingRun.testContext ? 'test' : editingRun.status}
-                        </span>
-                        <span>{summarizeRunResult(editingRun)}</span>
-                      </div>
-                      {editingRun.testContext && <TestValuesUsed context={editingRun.testContext} />}
-                      <RunStepList steps={editingRun.actions.flatMap(action => action.steps)} />
-                    </div>
-                  )}
-                  <TriggerEditor
-                    draft={draft}
-                    editingId={editingId}
-                    openCount={openCount}
-                    actions={actions}
-                    modules={modules}
-                    rewards={rewards}
-                    rewardsLoad={rewardsLoad}
-                    apps={apps}
-                    appsLoaded={appsLoaded}
-                    appsError={appsError}
-                    redisEvents={redisEvents}
-                    redisLoadingEvents={redisLoadingEvents}
-                    redisEventsLoaded={redisEventsLoaded}
-                    saving={saving}
-                    testing={editingId !== null && busyId === editingId}
-                    overrides={editingId ? overrides.filter(o => o.triggerId === editingId) : []}
-                    overrideBusy={overrideBusy}
-                    onChange={setDraft}
-                    onSubmit={handleSubmit}
-                    onClose={() => discardAllThen(closeEditor)}
-                    onTest={editingTrigger ? () => handleRun(editingTrigger) : undefined}
-                    testPreview={editingPreview}
-                    onDelete={editingTrigger ? () => handleDelete(editingTrigger) : undefined}
-                    onSaveOverride={saveOverride}
-                    onDeleteOverride={removeOverride}
-                  />
-                </>
-              )}
-            </div>
-          </div>
-        </div>
-
-        <TestValuesSection onConfirmed={setTestOverrides} />
+            )}
+            <TriggerEditor
+              formId="trigger-editor-form"
+              draft={draft}
+              editingId={editingId}
+              openCount={openCount}
+              actions={actions}
+              modules={modules}
+              rewards={rewards}
+              rewardsLoad={rewardsLoad}
+              apps={apps}
+              appsLoaded={appsLoaded}
+              appsError={appsError}
+              redisEvents={redisEvents}
+              redisLoadingEvents={redisLoadingEvents}
+              redisEventsLoaded={redisEventsLoaded}
+              saving={saving}
+              overrides={editingId ? overrides.filter(o => o.triggerId === editingId) : []}
+              overrideBusy={overrideBusy}
+              onChange={next => { setMessage(null); setDraft(next); }}
+              onSubmit={handleSubmit}
+              onSaveOverride={saveOverride}
+              onDeleteOverride={removeOverride}
+            />
+            <TestValuesSection onConfirmed={setTestOverrides} />
+          </WorkbenchEditor>
+        )}
+      </Workbench>
     </>
   );
 }

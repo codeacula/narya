@@ -262,6 +262,8 @@ export function SettingsShell({
   if (connectionsWarning) attention.settings = connectionsWarning;
   Object.assign(attention, facts.attention);
 
+  const workbench = settingsSection(route).workbench === true;
+
   return (
     <SettingsNavContext.Provider value={nav}>
       <div className="settings-shell">
@@ -271,7 +273,7 @@ export function SettingsShell({
           attention={attention}
           counts={facts.counts}
         />
-        <div className="settings-canvas">
+        <div className={'settings-canvas' + (workbench ? ' settings-canvas--workbench' : '')}>
           {/* Keyed by route so switching sections replays the rise-in, and so a section
               never inherits the scroll-restored state of the one before it. */}
           <div className="settings-measure" key={route}>
