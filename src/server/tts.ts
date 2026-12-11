@@ -1,4 +1,4 @@
-import type { TtsSettings, TtsSettingsUpdate, TtsVoice } from '../shared/api';
+import type { TtsPlayback, TtsSettings, TtsSettingsUpdate, TtsVoice } from '../shared/api';
 import { appConfig } from './appConfig';
 import { db, runOnce } from './db';
 import { HttpRouteError, readResponseError } from './http';
@@ -223,7 +223,30 @@ export async function getTtsVoices(): Promise<TtsVoice[]> {
   });
 }
 
-async function synthesizeSpeech(text: string, settings: TtsSettings): Promise<Buffer> {
+/** What a speech service is assumed to send when it names no audio type at all. */
+const DEFAULT_AUDIO_MIME_TYPE = 'audio/wav';
+
+/**
+ * The audio type the overlay is told to decode, taken from the response rather than
+ * assumed. A service that answers in MP3 (or any format but WAV) while narya labels
+ * it audio/wav plays nothing, and nothing says why.
+ *
+ * A missing or generic type (application/octet-stream) keeps the WAV default, which
+ * is what every engine is asked for. A JSON or text body on a 200 is not audio at
+ * all, so it fails here, loudly, instead of reaching the overlay as noise.
+ */
+export function audioMimeType(response: Response, service: string): string {
+  const type = (response.headers.get('content-type') ?? '').split(';')[0]?.trim().toLowerCase() ?? '';
+  if (type.startsWith('audio/')) return type;
+  if (type === 'application/json' || type.startsWith('text/')) {
+    throw new HttpRouteError(502, `${service} sent ${type} instead of audio.`);
+  }
+  return DEFAULT_AUDIO_MIME_TYPE;
+}
+
+export type SynthesizedSpeech = { audio: Buffer; mimeType: string };
+
+async function synthesizeSpeech(text: string, settings: TtsSettings): Promise<SynthesizedSpeech> {
   const response = await tengwarFetch(
     '/synthesize',
     {
@@ -236,8 +259,9 @@ async function synthesizeSpeech(text: string, settings: TtsSettings): Promise<Bu
     },
     SYNTHESIZE_TIMEOUT_MS,
   );
+  const mimeType = audioMimeType(response, 'Tengwar');
   const arrayBuffer = await response.arrayBuffer();
-  return Buffer.from(arrayBuffer);
+  return { audio: Buffer.from(arrayBuffer), mimeType };
 }
 
 /**
@@ -251,7 +275,7 @@ export async function speakText(text: string): Promise<void> {
   if (!text.trim()) return;
 
   const sanitized = text.trim().slice(0, MAX_TEXT_LENGTH);
-  const audioBuffer = await synthesizeSpeech(sanitized, settings);
-  const audioBase64 = audioBuffer.toString('base64');
-  broadcast('tts:speak', { audioBase64, mimeType: 'audio/wav', volume: settings.volume });
+  const { audio, mimeType } = await synthesizeSpeech(sanitized, settings);
+  const payload: TtsPlayback = { audioBase64: audio.toString('base64'), mimeType, volume: settings.volume };
+  broadcast('tts:speak', payload);
 }
