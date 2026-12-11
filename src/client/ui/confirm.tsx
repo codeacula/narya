@@ -25,8 +25,10 @@ import { confirmTextMatches } from './modalLogic';
  * without reading. Requests made while one is open queue behind it.
  *
  * The one deliberate exception: the chat-row ban (`ChatRowActions` in
- * ui/panels/Chat.tsx) confirms in place instead. The first tap arms the button and
- * relabels it "sure?", the second bans, and it disarms on blur or after 4 seconds.
+ * ui/panels/Chat.tsx) confirms in place instead, through `useArmedPress`
+ * (ui/armedPress.ts). The first tap arms the button and relabels it "sure?", a second
+ * deliberate tap bans (one landing within 600 ms, or the second half of a
+ * double-click, is ignored), and it disarms on blur or after 4 seconds.
  * Row moderation happens mid-stream on a moving list, often from the tablet, where a
  * modal over the chat would cover the message being acted on and add a reach to a
  * dialog button. The ban/timeout modal, with a reason field, is still one click away

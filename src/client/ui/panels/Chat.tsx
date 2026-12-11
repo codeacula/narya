@@ -22,10 +22,7 @@ import { StaleNotice } from '../staleNotice';
 import { chatEmpty } from './feedEmpty';
 import { FeedEmptyState } from './FeedEmptyState';
 import { screenClearDividerIndex, screenClearLabel } from './screenClear';
-
-/** How long an armed ban stays armed before reverting. Long enough to read the
- *  relabelled button and press it, short enough that walking away disarms it. */
-const ARM_TIMEOUT_MS = 4_000;
+import { useArmedPress } from '../armedPress';
 
 /** What has already been handed out to this chatter, shown in place of the buttons. */
 export type ChatRowModerationStatus = { kind: 'timeout' | 'ban'; label: string };
@@ -59,17 +56,15 @@ function ChatRowActions({ login, messageId, moderation, canModerate }: {
   /** False for a broadcaster or mod: Twitch would refuse the timeout and ban. */
   canModerate: boolean;
 }) {
-  const [armed, setArmed] = React.useState(false);
-
-  // Disarm on a timer as well as on blur. Blur alone is enough with a mouse, but the
-  // tablet is a touch surface where a tap does not reliably focus a button — so the
-  // blur may simply never arrive, and a ban left armed under the operator's thumb is
-  // the accident this confirmation exists to prevent.
-  React.useEffect(() => {
-    if (!armed) return;
-    const timer = setTimeout(() => setArmed(false), ARM_TIMEOUT_MS);
-    return () => clearTimeout(timer);
-  }, [armed]);
+  // Arm, then confirm (ui/armedPress.ts). The arm lapses on a timer as well as on blur:
+  // blur alone is enough with a mouse, but the tablet is a touch surface where a tap
+  // does not reliably focus a button, and a ban left armed under the operator's thumb
+  // is the accident this confirmation exists to prevent. The confirming press is
+  // ignored when it is the second half of a double-click, so one double-click only arms.
+  const ban = useArmedPress({
+    onConfirm: () => moderation.onBan(login),
+    disabled: Boolean(moderation.busy),
+  });
 
   if (moderation.status) {
     return (
@@ -103,17 +98,13 @@ function ChatRowActions({ login, messageId, moderation, canModerate }: {
           </button>
           <button
             type="button"
-            className={'msg-mod-btn danger' + (armed ? ' armed' : '')}
+            className={'msg-mod-btn danger' + (ban.armed ? ' armed' : '')}
             disabled={moderation.busy}
-            title={armed ? `Confirm ban for @${login}` : `Ban @${login}`}
-            onClick={() => {
-              if (!armed) { setArmed(true); return; }
-              setArmed(false);
-              moderation.onBan(login);
-            }}
-            onBlur={() => setArmed(false)}
+            title={ban.armed ? `Press again to ban @${login}` : `Ban @${login} (press twice)`}
+            onClick={ban.onClick}
+            onBlur={ban.onBlur}
           >
-            {armed ? 'sure?' : 'ban'}
+            {ban.armed ? 'sure?' : 'ban'}
           </button>
         </>
       )}
