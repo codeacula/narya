@@ -136,8 +136,8 @@ export const SETTINGS_SECTIONS: ReadonlyArray<SettingsSection> = [
     group: 'media',
     label: 'Speech',
     title: 'Speech',
-    blurb: 'Where Tengwar lives, and the voice behind !tts and every speak step. Test it here before a viewer does.',
-    keywords: ['tts', 'tengwar', 'voice', 'text to speech'],
+    blurb: 'Which speech engine speaks, where it lives, and the voice behind !tts and every speak step. Test it here before a viewer does.',
+    keywords: ['tts', 'speech engine', 'tengwar', 'kokoro', 'voice', 'text to speech'],
   },
   {
     id: 'ai',
