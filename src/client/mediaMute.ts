@@ -32,6 +32,12 @@ export function useMediaMute(): {
   busy: boolean;
   error: string | null;
   toggle: (next: boolean) => void;
+  /**
+   * Set the mute and resolve once the server has it (or reject), for a caller that
+   * needs to know: the tablet's break mutes media commands as one step of several.
+   * Unlike `toggle`, a failure is the caller's to report and does not set `error`.
+   */
+  setMuted: (next: boolean) => Promise<void>;
 } {
   const { value: state, setValue: setState, status, stale, retry } = useLiveValueState<MediaMuteState>(getMediaMute, 'media:mute', UNMUTED);
   const [busy, setBusy] = React.useState(false);
@@ -46,5 +52,14 @@ export function useMediaMute(): {
       .finally(() => setBusy(false));
   }, [setState]);
 
-  return { muted: state.muted, status, stale, retry, busy, error, toggle };
+  const setMuted = React.useCallback(async (next: boolean) => {
+    setBusy(true);
+    try {
+      setState(await setMediaMute(next));
+    } finally {
+      setBusy(false);
+    }
+  }, [setState]);
+
+  return { muted: state.muted, status, stale, retry, busy, error, toggle, setMuted };
 }

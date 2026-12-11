@@ -55,5 +55,11 @@ export function useHoldingSceneControls(onError: (message: string) => void) {
     clear: (scene: HoldingScene) => run(() => setHoldingCountdown(scene, null), 'Could not clear the countdown'),
     adjust: (scene: HoldingScene, deltaMinutes: number) => run(() => adjustHoldingCountdown(scene, deltaMinutes), 'Could not adjust the countdown'),
     saveNext: (text: string) => run(() => saveNextStream(text), 'Could not save the next-stream text'),
+    /**
+     * Set or clear a countdown and resolve once it is saved, or reject: for a caller
+     * that reports the failure itself (the tablet's break, one step of several), so
+     * `onError` is not called.
+     */
+    setCountdown: (scene: HoldingScene, minutes: number | null) => setHoldingCountdown(scene, minutes).then((next) => { setState(next); }),
   };
 }

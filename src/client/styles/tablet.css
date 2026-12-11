@@ -615,6 +615,90 @@ input:checked + .tb-switch::after { left: 18px; background: var(--ivory-50); }
   vertical-align: middle;
 }
 
+/* ---------- Break: the card on BRB, and the sheet that starts one ---------- */
+.tb-break {
+  display: grid;
+  flex: none;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 18px;
+  align-items: center;
+  padding: 14px 16px;
+  border: 1px solid var(--note-border);
+  border-radius: var(--radius-3);
+  background: linear-gradient(180deg, var(--note-bg), var(--bg-1));
+}
+.tb-break-eyebrow { color: var(--note-fg); }
+.tb-break-clock {
+  color: var(--note-fg);
+  font-family: var(--font-mono);
+  font-size: 54px;
+  font-weight: 600;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+.tb-break-clock.is-overdue { color: var(--warning-fg); }
+.tb-break-text { color: var(--fg-2); font-size: 14px; line-height: 1.45; }
+.tb-break-text i { color: var(--fg-1); font-family: var(--font-display); font-size: 18px; }
+.tb-break-actions { display: flex; flex-direction: column; gap: 8px; }
+.tb-break-actions .tb-btn { min-width: 64px; }
+.tablet-shell.tb-shell .tb-btn.tb-back { height: 52px; font-size: 14px; }
+
+.tb-sheet-wrap {
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+  display: flex;
+  align-items: flex-end;
+  background: rgba(5, 8, 15, 0.55);
+}
+.tb-sheet {
+  width: 100%;
+  padding: 18px 20px 22px;
+  border-top: 1px solid var(--border-2);
+  border-radius: 16px 16px 0 0;
+  background: var(--bg-1);
+  box-shadow: 0 -20px 50px rgba(0, 0, 0, 0.5);
+}
+.tb-sheet-grab { width: 56px; height: 5px; margin: 0 auto 14px; border-radius: 3px; background: var(--border-2); }
+.tb-sheet-head { display: flex; align-items: flex-end; gap: 16px; }
+.tb-sheet-head h3 { margin: 0; font-family: var(--font-display); font-size: 30px; font-style: italic; font-weight: 600; }
+.tb-sheet-head .tb-eyebrow { margin-bottom: 6px; }
+.tb-sheet-head .tb-btn { margin-left: auto; }
+.tb-sheet-opts { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; margin-top: 14px; }
+.tablet-shell.tb-shell .tb-sheet-opt {
+  height: 64px;
+  border: 1px solid var(--border-2);
+  border-radius: var(--radius-2);
+  background: var(--bg-2);
+  color: var(--fg-1);
+  font-family: var(--font-mono);
+  font-size: 16px;
+}
+/* The last choice, so a routine break is the gold button. */
+.tablet-shell.tb-shell .tb-sheet-opt.is-default,
+.tablet-shell.tb-shell .tb-sheet-opt.is-default:hover:not(:disabled) {
+  border-color: var(--gold-500);
+  background: var(--gold-500);
+  color: var(--navy-900);
+  font-weight: 700;
+}
+.tb-sheet-togs { display: flex; flex-wrap: wrap; gap: 8px 24px; margin-top: 14px; }
+.tb-tog {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  color: var(--fg-2);
+  font-size: 14px;
+  cursor: pointer;
+}
+/* The checkbox covers the whole row, so the row is the 44px target. */
+.tb-tog input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: inherit; }
+.tb-tog input:focus-visible + .tb-switch { outline: 2px solid var(--gold-300); outline-offset: 2px; }
+.tb-tog.is-disabled { cursor: not-allowed; opacity: 0.6; }
+.tb-tog-note { color: var(--fg-3); font-family: var(--font-mono); font-size: 12px; }
+
 /* ---------- Portrait: the same pieces, stacked ---------- */
 .tb-shell.is-portrait .tb-body {
   grid-template-columns: minmax(0, 1fr);
@@ -631,3 +715,7 @@ input:checked + .tb-switch::after { left: 18px; background: var(--ivory-50); }
 .tb-shell.is-portrait .tb-dock { flex: none; min-height: 0; height: 170px; margin-top: 0; }
 .tb-shell.is-portrait > .tb-top { gap: 12px; }
 .tb-shell.is-portrait .tb-needs { max-height: 50%; }
+.tb-shell.is-portrait .tb-break { grid-template-columns: auto minmax(0, 1fr); }
+.tb-shell.is-portrait .tb-break-actions { grid-column: 1 / -1; flex-direction: row; }
+.tb-shell.is-portrait .tb-break-actions .tb-row { flex: 1; }
+.tb-shell.is-portrait .tb-break-actions .tb-back { flex: 1.4; }

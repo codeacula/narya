@@ -1,9 +1,9 @@
 import React from 'react';
-import type { CategoryModulesResponse, DashboardStatus, ObsStatus } from '../../shared/api';
+import type { CategoryModulesResponse, DashboardStatus, HoldingScenesState, ObsStatus } from '../../shared/api';
 import { TabletChatPanel, useTabletLive, type TabletLive } from '../tabletChat';
 import { useClipButtons } from '../clips';
 import { useCountdown } from '../countdown';
-import { useHoldingScenes } from '../holdingScenes';
+import { useHoldingSceneControls } from '../holdingScenes';
 import { usePinnedCardControls } from '../pinnedCard';
 import { activeChecklist, checklistProgress, checklistShowFace, useChecklistControls } from '../checklists';
 import { clearOffered, liveValueProblem, pinnedCardReadout } from '../controlFaces';
@@ -23,6 +23,7 @@ import {
   pinChatMessage,
   playClipButton,
   playSoundButton,
+  runPrerollAds,
   sendChatMessage,
   sendViewerShoutout,
   stopAllMedia,
@@ -52,6 +53,20 @@ import {
   visiblePads,
   type Pad,
 } from '../soundPads';
+import {
+  backScene,
+  breakMuteOnSceneChange,
+  breakNudge,
+  loadBreakDefaults,
+  loadBreakRecord,
+  saveBreakDefaults,
+  saveBreakRecord,
+  startBreak,
+  type BreakDefaults,
+  type BreakMinutes,
+  type BreakRecord,
+} from '../breakPlan';
+import { BreakCard, BreakSheet, breakStatusLine } from '../tabletBreak';
 
 /**
  * The tablet (2026-12 redesign, docs/design/2026-12-redesign/tablet.html).
@@ -117,30 +132,14 @@ function useObsStatus() {
 
 /* ---------------- Top bar ---------------- */
 
-/** "ad in 16m", "ad running · 2:41 left", "pre-roll off · 3m left"; null when nothing is known. */
-function adLine(countdown: ReturnType<typeof useStatBarModel>['adCountdown']): string | null {
-  if (!countdown) return null;
-  const value = adCountdownValue(countdown);
-  if (countdown.mode === 'active') return `ad running · ${value}`;
-  if (countdown.mode === 'preroll') return `pre-roll off · ${value}`;
-  return `ad ${value}`;
-}
+type StatBarModel = ReturnType<typeof useStatBarModel>;
 
-function TabletTopBar({
-  status,
-  statusKnown,
-  scene,
-  category,
-  media,
-}: {
-  status: DashboardStatus;
-  statusKnown: boolean;
-  scene: string | null;
-  category: string | null;
-  media: ReturnType<typeof useMediaMute>;
-}) {
-  const model = useStatBarModel({
+/** The dashboard's status readings (uptime ticker, ad countdown, ad availability) for the tablet. */
+function useTabletStatBarModel(status: DashboardStatus): StatBarModel {
+  return useStatBarModel({
     clock24: false,
+    // The tablet runs an ad only from the break sheet, which is its own confirmation;
+    // the model's armed press is not used here.
     onRunPreroll: () => {},
     prerollBusy: false,
     twitchMissingScopes: status.twitchMissingScopes,
@@ -162,6 +161,32 @@ function TabletTopBar({
     snoozeCount: status.snoozeCount,
     obsConnected: status.obsConnected,
   });
+}
+
+/** "ad in 16m", "ad running · 2:41 left", "pre-roll off · 3m left"; null when nothing is known. */
+function adLine(countdown: StatBarModel['adCountdown']): string | null {
+  if (!countdown) return null;
+  const value = adCountdownValue(countdown);
+  if (countdown.mode === 'active') return `ad running · ${value}`;
+  if (countdown.mode === 'preroll') return `pre-roll off · ${value}`;
+  return `ad ${value}`;
+}
+
+function TabletTopBar({
+  status,
+  statusKnown,
+  model,
+  scene,
+  category,
+  media,
+}: {
+  status: DashboardStatus;
+  statusKnown: boolean;
+  model: StatBarModel;
+  scene: string | null;
+  category: string | null;
+  media: ReturnType<typeof useMediaMute>;
+}) {
   const live = statusKnown ? status.streamActive : null;
   const ad = adLine(model.adCountdown);
   const muteKnown = media.status === 'loaded';
@@ -217,20 +242,24 @@ function TabletScenes({
   obsStatus,
   obsLoaded,
   streamActive,
+  holding,
   pendingAction,
   notice,
   onSwitch,
+  onBreak,
   onTransition,
 }: {
   obsStatus: ObsStatus;
   obsLoaded: boolean;
   streamActive: boolean | null;
+  holding: HoldingScenesState;
   pendingAction: string | null;
   notice: ReturnType<typeof obsNotice>;
   onSwitch: (scene: string) => void;
+  /** The BRB scene's button opens the break sheet instead of switching at once. */
+  onBreak: (scene: string) => void;
   onTransition: () => void;
 }) {
-  const [holding] = useHoldingScenes();
   const scenes = switchableScenes(obsStatus.scenes, obsStatus.scenePrefix);
   const current = obsStatus.currentProgramScene;
   const controlsDisabled = !obsStatus.connected || Boolean(pendingAction);
@@ -261,15 +290,17 @@ function TabletScenes({
             const act = holdingAct(scene, obsStatus.scenePrefix);
             const endsAt = act === 'starting' ? holding.startingEndsAt : act === 'brb' ? holding.brbEndsAt : null;
             const fallback = pendingAction === `scene:${scene}` ? 'switching…'
-              : isCurrent ? (streamActive === true ? 'live' : 'current') : null;
+              : isCurrent ? (streamActive === true ? 'live' : 'current')
+                : act === 'brb' ? 'pick a time' : null;
             return (
               <button
                 key={scene}
                 type="button"
                 className={'tb-scene' + (isCurrent ? ' is-current' : '') + (act ? ` tb-scene--${act}` : '')}
                 aria-pressed={isCurrent}
+                aria-haspopup={act === 'brb' && !isCurrent ? 'dialog' : undefined}
                 disabled={controlsDisabled || isCurrent}
-                onClick={event => { blurIfPointer(event); onSwitch(scene); }}
+                onClick={event => { blurIfPointer(event); if (act === 'brb') onBreak(scene); else onSwitch(scene); }}
               >
                 <span>{sceneLabel(scene, obsStatus.scenePrefix)}</span>
                 <SceneSub endsAt={endsAt} isCurrent={isCurrent} fallback={fallback} />
@@ -550,6 +581,55 @@ function TabletNeedsYou({ live, automod }: { live: TabletLive; automod: AutomodQ
   );
 }
 
+/* ---------------- Break (breakPlan.ts, tabletBreak.tsx) ---------------- */
+
+/**
+ * The remembered break and the sheet's defaults, plus the one effect that ends a break:
+ * when the program scene leaves the break's scene, a mute the break turned on goes back
+ * off. See breakMuteOnSceneChange.
+ */
+function useTabletBreak({
+  obsStatus,
+  obsLoaded,
+  media,
+  onError,
+}: {
+  obsStatus: ObsStatus;
+  obsLoaded: boolean;
+  media: ReturnType<typeof useMediaMute>;
+  onError: (message: string) => void;
+}) {
+  const [record, setRecord] = React.useState<BreakRecord | null>(loadBreakRecord);
+  const remember = React.useCallback((next: BreakRecord | null) => {
+    saveBreakRecord(next);
+    setRecord(next);
+  }, []);
+  const [defaults, setDefaults] = React.useState<BreakDefaults>(loadBreakDefaults);
+  const updateDefaults = React.useCallback((next: BreakDefaults) => {
+    saveBreakDefaults(next);
+    setDefaults(next);
+  }, []);
+
+  const mutedNow = media.status === 'loaded' ? media.muted : null;
+  const { setMuted } = media;
+  const sceneKnown = obsLoaded && obsStatus.connected;
+  const program = obsStatus.currentProgramScene;
+  React.useEffect(() => {
+    const decision = breakMuteOnSceneChange(record, { known: sceneKnown, current: program }, mutedNow, Date.now());
+    if (decision === 'arrived' && record) remember({ ...record, reached: true });
+    else if (decision === 'forget') remember(null);
+    else if (decision === 'unmute') {
+      // Forgotten first, so a failed unmute is reported once rather than retried in a loop.
+      remember(null);
+      setMuted(false).catch((caught: unknown) => {
+        onError(errorMessage(caught, 'The break is over, but media commands could not be unmuted. Turn Mute media commands off by hand.'));
+      });
+    }
+  }, [record, sceneKnown, program, mutedNow, remember, setMuted, onError]);
+
+  return { record, remember, defaults, updateDefaults };
+}
+
 /* ---------------- Page ---------------- */
 
 export function TabletPage() {
@@ -559,15 +639,25 @@ export function TabletPage() {
   const media = useMediaMute();
   const modules = useLiveValueState<CategoryModulesResponse | null>(getCategoryModules, 'category-modules:updated', null);
   const portrait = useMediaQuery('(orientation: portrait)');
+  const model = useTabletStatBarModel(live.status);
   const [pendingAction, setPendingAction] = React.useState<string | null>(null);
   const [commandError, setCommandError] = React.useState<string | null>(null);
   const [problem, setProblem] = React.useState<string | null>(null);
+  const reportProblem = React.useCallback((message: string) => setProblem(message), []);
+  const holding = useHoldingSceneControls(reportProblem);
+  const breakState = useTabletBreak({ obsStatus, obsLoaded, media, onError: reportProblem });
+  // The BRB scene the open break sheet would switch to; null while the sheet is closed.
+  const [sheetScene, setSheetScene] = React.useState<string | null>(null);
 
   const notice = obsNotice({ obsStatus, loaded: obsLoaded, statusError, commandError });
   const muteProblem = media.error ?? (media.status === 'failed' ? 'Could not read whether media commands are muted.' : null);
   const activeModuleName = modules.value?.modules.find(module => module.id === modules.value?.activeModuleId)?.name ?? null;
   const category = categoryReading(modules.value, modules.status);
   const currentScene = obsStatus.connected ? obsStatus.currentProgramScene : null;
+  const scenes = switchableScenes(obsStatus.scenes, obsStatus.scenePrefix);
+  const onBreak = holdingAct(currentScene, obsStatus.scenePrefix) === 'brb';
+  const mutedNow = media.status === 'loaded' ? media.muted : null;
+  const returnTo = onBreak ? backScene(breakState.record, scenes, obsStatus.scenePrefix) : null;
 
   async function runObsCommand(action: string, command: () => Promise<{ obsStatus?: ObsStatus }>) {
     setPendingAction(action);
@@ -582,13 +672,51 @@ export function TabletPage() {
     }
   }
 
-  const reportProblem = React.useCallback((message: string) => setProblem(message), []);
+  async function confirmBreak(minutes: BreakMinutes) {
+    const brbScene = sheetScene;
+    if (!brbScene) return;
+    const defaults = { ...breakState.defaults, minutes };
+    breakState.updateDefaults(defaults);
+    setSheetScene(null);
+    setPendingAction(`scene:${brbScene}`);
+    setCommandError(null);
+    const outcome = await startBreak({
+      brbScene,
+      currentScene,
+      scenePrefix: obsStatus.scenePrefix,
+      minutes,
+      muteWhileAway: defaults.muteWhileAway,
+      runAd: defaults.runAd,
+      mutedNow,
+      adAvailable: model.prerollAvailable,
+      nowMs: Date.now(),
+    }, {
+      setCountdown: next => holding.setCountdown('brb', next),
+      switchScene: async scene => {
+        const result = await switchObsScene(scene);
+        if (result.obsStatus) setObsStatus(result.obsStatus);
+        return result.obsStatus?.currentProgramScene ?? null;
+      },
+      setMuted: media.setMuted,
+      runAd: runPrerollAds,
+      remember: breakState.remember,
+    });
+    setPendingAction(null);
+    if (outcome.problems.length > 0) setProblem(outcome.problems.join(' · '));
+  }
+
+  function nudgeBreak(deltaMinutes: number) {
+    const step = breakNudge(holding.state.brbEndsAt !== null, deltaMinutes);
+    if (step?.kind === 'adjust') void holding.adjust('brb', step.deltaMinutes);
+    else if (step?.kind === 'start') void holding.start('brb', step.minutes);
+  }
 
   return (
     <main className={'tablet-shell tb-shell' + (portrait ? ' is-portrait' : '')}>
       <TabletTopBar
         status={live.status}
         statusKnown={live.statusKnown}
+        model={model}
         scene={currentScene ? sceneLabel(currentScene, obsStatus.scenePrefix) : null}
         category={category.value === UNKNOWN_VALUE ? null : category.value}
         media={media}
@@ -608,13 +736,31 @@ export function TabletPage() {
               <button type="button" className="tb-btn" onClick={() => setProblem(null)}>dismiss</button>
             </p>
           ) : null}
+          {onBreak ? (
+            <BreakCard
+              endsAt={holding.state.brbEndsAt}
+              countdownKnown={holding.status === 'loaded'}
+              text={holding.state.text}
+              statusLine={breakStatusLine({
+                muted: mutedNow,
+                mutedForBreak: breakState.record?.brbScene === currentScene && breakState.record?.restoreMuteTo === false,
+                adRunning: model.adCountdown?.mode === 'active',
+              })}
+              backLabel={returnTo ? sceneLabel(returnTo, obsStatus.scenePrefix) : null}
+              busy={holding.busy || Boolean(pendingAction) || !obsStatus.connected}
+              onNudge={nudgeBreak}
+              onBack={() => { if (returnTo) void runObsCommand(`scene:${returnTo}`, () => switchObsScene(returnTo)); }}
+            />
+          ) : null}
           <TabletScenes
             obsStatus={obsStatus}
             obsLoaded={obsLoaded}
             streamActive={live.statusKnown ? live.status.streamActive : null}
+            holding={holding.state}
             pendingAction={pendingAction}
             notice={notice}
             onSwitch={scene => { void runObsCommand(`scene:${scene}`, () => switchObsScene(scene)); }}
+            onBreak={scene => setSheetScene(scene)}
             onTransition={() => { void runObsCommand('transition', triggerObsTransition); }}
           />
           <section className="tb-section tb-qa" aria-label="Quick actions">
@@ -622,9 +768,9 @@ export function TabletPage() {
               <span>quick actions</span>
               {activeModuleName ? <span>module · {activeModuleName}</span> : null}
             </div>
-            <QuickActionsGrid muted={media.status === 'loaded' ? media.muted : null} />
+            <QuickActionsGrid muted={mutedNow} />
           </section>
-          <TabletPads portrait={portrait} dimmed={false} onError={reportProblem} />
+          <TabletPads portrait={portrait} dimmed={onBreak && mutedNow === true} onError={reportProblem} />
           <div className="tb-dock">
             <TabletChecklistCard onError={reportProblem} />
             <TabletPinnedCard onError={reportProblem} />
@@ -635,6 +781,18 @@ export function TabletPage() {
           <TabletChatPanel live={live} />
         </div>
       </div>
+      {sheetScene ? (
+        <BreakSheet
+          brbLabel={sceneLabel(sheetScene, obsStatus.scenePrefix)}
+          defaults={breakState.defaults}
+          onDefaults={breakState.updateDefaults}
+          adAvailable={model.prerollAvailable}
+          adUnavailableReason={model.prerollDisabledReason}
+          busy={Boolean(pendingAction)}
+          onConfirm={minutes => { void confirmBreak(minutes); }}
+          onCancel={() => setSheetScene(null)}
+        />
+      ) : null}
     </main>
   );
 }
