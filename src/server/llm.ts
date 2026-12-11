@@ -413,6 +413,13 @@ export function getPersonalityPrompt(): string {
 }
 
 /**
+ * Why an AI step did not run. They name the settings page by its rail label ("AI"),
+ * the same way the Twitch re-authorize message names Connections.
+ */
+export const LLM_DISABLED_MESSAGE = 'AI is turned off in the AI settings.';
+export const LLM_UNCONFIGURED_MESSAGE = 'AI needs a base URL and model in the AI settings.';
+
+/**
  * Runs an already-assembled request. Prompt construction lives in llmPrompt.ts, which
  * is pure; this function owns only settings, transport, and failure text.
  *
@@ -423,8 +430,8 @@ export function getPersonalityPrompt(): string {
 export async function runLlmRequest(instructions: string, input: string, conversationKey = 'anonymous'): Promise<string> {
   const settings = getSettingsRowOrDefault();
   const provider = getActiveProviderRow();
-  if (settings.enabled !== 1) throw new Error('The LLM is disabled in Settings.');
-  if (!provider.baseUrl || !provider.model) throw new Error('The LLM needs a base URL and model in Settings.');
+  if (settings.enabled !== 1) throw new Error(LLM_DISABLED_MESSAGE);
+  if (!provider.baseUrl || !provider.model) throw new Error(LLM_UNCONFIGURED_MESSAGE);
   return callLlm(settings, provider, instructions, input, conversationKey);
 }
 

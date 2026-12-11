@@ -1,5 +1,14 @@
 import { describe, expect, test } from 'bun:test';
-import { extractResponseText } from './llm';
+import { settingsSection } from '../client/pages/settings/sections';
+import { extractResponseText, LLM_DISABLED_MESSAGE, LLM_UNCONFIGURED_MESSAGE } from './llm';
+
+describe('why an AI step did not run', () => {
+  test('names the settings page by its rail label', () => {
+    const where = `in the ${settingsSection('ai').label} settings`;
+    expect(LLM_DISABLED_MESSAGE).toContain(where);
+    expect(LLM_UNCONFIGURED_MESSAGE).toContain(where);
+  });
+});
 
 describe('extractResponseText', () => {
   test('uses the top-level output_text shortcut', () => {
