@@ -57,7 +57,7 @@ import type { CategoryModulesResponse, ChatEntry, StreamEvent, StreamEventUpdate
 import { NO_ACTIVE_SESSION_FOR_PLANNED_END } from '../../shared/api';
 import { errorMessage } from '../errors';
 import { useToast } from '../ui/notifications';
-import { categoryReading, liveDataRows, sceneReading, statusIsStale } from '../ui/statBarText';
+import { categoryReading, liveDataRows, sceneReading, statusIsStale, adStartedMessage } from '../ui/statBarText';
 import { createLatestOnly } from '../latestOnly';
 import { isRightTab, usePersistentRightTab, type RightTab } from '../rightTab';
 import { pickDashboardLayout, useClassicLayout, useViewportWidth } from '../dashboardLayout';
@@ -412,11 +412,11 @@ export function DashboardPage({ initialPage = 'dashboard' }: { initialPage?: Das
     void runPrerollAds()
       .then(result => {
         const minutes = Math.round(result.durationSeconds / 60);
-        setActionMessage(`${minutes}m ads started`);
+        setActionMessage(adStartedMessage(minutes));
         refreshDashboardStatus();
       })
       .catch(error => {
-        setActionMessage(errorMessage(error, 'Ad request failed'));
+        setActionMessage(errorMessage(error, 'Could not run the ad'));
       })
       .finally(() => setPrerollBusy(false));
   }, [refreshDashboardStatus]);

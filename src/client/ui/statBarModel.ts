@@ -190,7 +190,7 @@ export function useStatBarModel({
     : adScheduleStatus !== 'available'
       ? adScheduleError ?? 'Twitch ads are unavailable'
       : activeAdBreak
-        ? 'Ads are already running'
+        ? 'An ad is already running'
         : prerollFreeTimeSeconds !== null && prerollFreeTimeSeconds > 0
           ? 'Pre-roll is already off'
           : 'Run a 3 minute ad break (press twice)';

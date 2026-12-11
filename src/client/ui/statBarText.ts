@@ -35,6 +35,25 @@ export const STALE_SUB = 'last known · Narya not answering';
 
 export type AdCountdownMode = 'active' | 'next' | 'preroll';
 
+/**
+ * The ad words, one set for the status bar, the classic stat bar and the tablet. They
+ * were "3m ads" / "Run ads?" on the button, "Ad break" and "Next ad" on the two bars'
+ * readings, "ad in 16m" on the tablet and "3m ads started" after a press.
+ */
+export const RUN_AD_LABEL = 'Run ad';
+export const NEXT_AD_LABEL = 'Next ad';
+
+/** The run-an-ad button's face: idle, armed (press again), or waiting on Twitch. */
+export function runAdButtonText({ busy, armed }: { busy: boolean; armed: boolean }): string {
+  if (busy) return 'Running';
+  return armed ? 'Run 3m ad?' : RUN_AD_LABEL;
+}
+
+/** What the bar says once Twitch has taken the request. */
+export function adStartedMessage(minutes: number): string {
+  return `${minutes}m ad started`;
+}
+
 function formatShortDuration(sec: number): string {
   if (sec >= 60) return `${Math.round(sec / 60)}m`;
   return `${sec}s`;
@@ -86,7 +105,7 @@ export function adGaugeSub({
   /** Under a "Next ad" label, which already says an ad is scheduled (the status bar). */
   compact?: boolean;
 }): { text: string; title?: string } {
-  if (mode === 'active') return { text: 'ads running' };
+  if (mode === 'active') return { text: 'ad running' };
   if (mode === 'preroll') return { text: 'pre-roll off' };
   if (mode === 'next') {
     const text = [

@@ -2,7 +2,7 @@ import React, { useState, useRef, useCallback } from 'react';
 import { Icon } from './icons';
 import { CrystalOrb } from '../crystalOrb';
 import { isSettingsRoute, type DashboardRoute } from '../routing';
-import { adCountdownValue, connectionsLine, STALE_SUB, UNKNOWN_VALUE } from './statBarText';
+import { adCountdownValue, connectionsLine, NEXT_AD_LABEL, RUN_AD_LABEL, runAdButtonText, STALE_SUB, UNKNOWN_VALUE } from './statBarText';
 import { useHoldPress } from './armedPress';
 import { useStatBarModel } from './statBarModel';
 import type { DashboardStatus } from '../../shared/api';
@@ -369,7 +369,7 @@ export function StatBar({
       <Gauge label="Local time">
         <div className="gauge-value">{currentTime}</div>
       </Gauge>
-      <Gauge label="Ad break" className={adClass}>
+      <Gauge label={NEXT_AD_LABEL} className={adClass}>
         <div className="gauge-value">{adCountdownValue(adCountdown)}</div>
         <div className="gauge-sub" title={stale ? undefined : adSub.title}>{stale ? STALE_SUB : adSub.text}</div>
       </Gauge>
@@ -384,7 +384,7 @@ export function StatBar({
             onBlur={preroll.onBlur}
           >
             <Icon name="play" size={13} />
-            <span>{prerollBusy ? 'Running' : preroll.armed ? 'Run ads?' : '3m ads'}</span>
+            <span>{runAdButtonText({ busy: prerollBusy, armed: preroll.armed })}</span>
           </button>
           <button
             className="stat-action"
@@ -396,7 +396,7 @@ export function StatBar({
             <span>Info</span>
           </button>
         </div>
-        <div className="gauge-sub">{actionMessage ?? 'Twitch ads · stream info'}</div>
+        <div className="gauge-sub">{actionMessage ?? `${RUN_AD_LABEL.toLowerCase()} · stream info`}</div>
       </Gauge>
       <Gauge label="Viewers" icon={<Icon name="users" size={11} />}>
         <div className="gauge-value">{viewers.value}</div>

@@ -79,7 +79,7 @@ describe('StatusBar: one row with nav, readings and the End Stream zone', () => 
 
   test('live: uptime, scene, category, viewers, health, next ad and local time, in that order', () => {
     const strip = text(section(render(), 'sb-strip'));
-    const order = ['live', '1:00:00', 'Scene', 'Gameplay', 'Category', 'Factorio', 'Viewers', '47', 'Health', '6012', 'Next ad', '3m ads', 'Local'];
+    const order = ['live', '1:00:00', 'Scene', 'Gameplay', 'Category', 'Factorio', 'Viewers', '47', 'Health', '6012', 'Next ad', 'Run ad', 'Local'];
     let at = -1;
     for (const word of order) {
       const next = strip.indexOf(word, at + 1);
@@ -109,7 +109,7 @@ describe('StatusBar: one row with nav, readings and the End Stream zone', () => 
 
   test('the 3m ads press arms first, and says why it is disabled offline', () => {
     const live = section(render(), 'stat-action sb-run-ad');
-    expect(live).toContain('3m ads');
+    expect(live).toContain('Run ad');
     expect(live).not.toContain('disabled');
     const offline = section(render({ streamActive: false }), 'stat-action sb-run-ad');
     expect(offline).toContain('disabled');

@@ -41,7 +41,7 @@ function expectPlainWords(text: string) {
 
 describe('adGaugeSub', () => {
   test('a countdown says what it is counting toward', () => {
-    expect(adGaugeSub({ ...adBase, mode: 'active' }).text).toBe('ads running');
+    expect(adGaugeSub({ ...adBase, mode: 'active' }).text).toBe('ad running');
     expect(adGaugeSub({ ...adBase, mode: 'preroll' }).text).toBe('pre-roll off');
     expect(adGaugeSub({ ...adBase, mode: 'next', adBreakDurationSeconds: 180, snoozeCount: 1 }).text)
       .toBe('next ad scheduled · 3m break · 1 snooze');

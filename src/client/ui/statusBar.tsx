@@ -2,7 +2,7 @@ import React from 'react';
 import { Icon } from './icons';
 import { Brand, NavLinks, NavTools, StreamLifecycleZone, type StatBar } from './shell';
 import { useStatBarModel } from './statBarModel';
-import { adCountdownValue, adGaugeSub, healthShortSub, STALE_SUB, streamStatusSub, UNKNOWN_VALUE } from './statBarText';
+import { adCountdownValue, adGaugeSub, healthShortSub, NEXT_AD_LABEL, runAdButtonText, STALE_SUB, streamStatusSub, UNKNOWN_VALUE } from './statBarText';
 import type { DashboardRoute } from '../routing';
 
 type StatBarProps = React.ComponentProps<typeof StatBar>;
@@ -154,7 +154,7 @@ export function StatusBar(props: StatusBarProps) {
           </span>
         </Reading>
         <span className="sb-sep" aria-hidden="true" />
-        <Reading label="Next ad" className={'sb-ad ' + adClass} title={adSub.title} sub={adSub.text}>
+        <Reading label={NEXT_AD_LABEL} className={'sb-ad ' + adClass} title={adSub.title} sub={adSub.text}>
           {adCountdownValue(adCountdown)}
         </Reading>
         <button
@@ -166,7 +166,7 @@ export function StatusBar(props: StatusBarProps) {
           onBlur={preroll.onBlur}
         >
           <Icon name="play" size={12} />
-          <span>{prerollBusy ? 'Running' : preroll.armed ? 'Run ads?' : '3m ads'}</span>
+          <span>{runAdButtonText({ busy: prerollBusy, armed: preroll.armed })}</span>
         </button>
         {actionMessage && <span className="sb-message" role="status" title={actionMessage}>{actionMessage}</span>}
         <Reading label="Local" className="sb-clock">{currentTime}</Reading>

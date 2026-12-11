@@ -37,7 +37,7 @@ import { obsConnectionLabel } from '../connectionWords';
 import { ListUnavailable, SettingsAnnouncer } from './settings/shared';
 import { Icon } from '../ui/icons';
 import { useStatBarModel } from '../ui/statBarModel';
-import { adCountdownValue, categoryReading, UNKNOWN_VALUE } from '../ui/statBarText';
+import { adCountdownValue, categoryReading, NEXT_AD_LABEL, UNKNOWN_VALUE } from '../ui/statBarText';
 import { QuickActionsGrid } from '../ui/panels/QuickActionsGrid';
 import { AttentionDismissAll, AttentionPanel } from '../ui/panels/AttentionPanel';
 import { useAttention, useAttentionSettings } from '../attention';
@@ -164,13 +164,13 @@ function useTabletStatBarModel(status: DashboardStatus): StatBarModel {
   });
 }
 
-/** "ad in 16m", "ad running · 2:41 left", "pre-roll off · 3m left"; null when nothing is known. */
+/** "next ad in 16m", "ad running · 2:41 left", "pre-roll off · 3m left"; null when nothing is known. */
 function adLine(countdown: StatBarModel['adCountdown']): string | null {
   if (!countdown) return null;
   const value = adCountdownValue(countdown);
   if (countdown.mode === 'active') return `ad running · ${value}`;
   if (countdown.mode === 'preroll') return `pre-roll off · ${value}`;
-  return `ad ${value}`;
+  return `${NEXT_AD_LABEL.toLowerCase()} ${value}`;
 }
 
 function TabletTopBar({

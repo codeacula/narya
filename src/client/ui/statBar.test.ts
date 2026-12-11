@@ -66,7 +66,7 @@ describe('StatBar: stream lifecycle sits alone at the far right', () => {
     const html = render({ streamActive: true });
     const cluster = section(html, 'stat-actions');
     const zone = section(html, 'stat-endzone');
-    expect(cluster).toContain('3m ads');
+    expect(cluster).toContain('Run ad');
     expect(cluster).toContain('Info');
     expect(cluster).not.toContain('End Stream');
     expect(zone).toContain('End Stream');
@@ -97,7 +97,7 @@ describe('StatBar: stream lifecycle sits alone at the far right', () => {
   test('the Actions sub-line names what is actually in the cluster', () => {
     const html = render();
     expect(html).not.toContain('Twitch controls');
-    expect(html).toContain('Twitch ads · stream info');
+    expect(html).toContain('run ad · stream info');
     // An action result still takes the line.
     expect(render({ actionMessage: 'OBS stream stopped' })).toContain('OBS stream stopped');
   });
