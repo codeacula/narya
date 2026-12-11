@@ -8,10 +8,11 @@ import { useDirtyGuard } from '../dirtyGuard';
 export type ChecklistControls = ReturnType<typeof useChecklistControls>;
 
 /**
- * The dashboard's checklist tab: which list is active (switchable), whether it is on
+ * The dashboard's checklist, in the Live controls column (it was a tab of the tabbed
+ * panel until the 2026-12 redesign): which list is active (switchable), whether it is on
  * stream, its items to tick, and a one-line add. Everything else — renaming, linked
  * games, reordering, clearing — lives in Settings → Checklists, so this stays as
- * dense as the Controls panel.
+ * dense as the rest of the column.
  *
  * Until the state is known nothing is drawn as if it were: an unread show switch is
  * not "off", and an unread list is not "no list" (a list may be on stream).

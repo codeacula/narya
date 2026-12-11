@@ -38,4 +38,10 @@ describe('dashboard right-panel tab persistence', () => {
     store.set(RIGHT_TAB_KEY, JSON.stringify(3));
     expect(loadRightTab()).toBe('chatters');
   });
+
+  test('the Checklist tab is gone (the checklist is in Live controls); a stored one opens Viewers', () => {
+    expect(RIGHT_TABS as readonly string[]).not.toContain('checklist');
+    store.set(RIGHT_TAB_KEY, JSON.stringify('checklist'));
+    expect(loadRightTab()).toBe('chatters');
+  });
 });

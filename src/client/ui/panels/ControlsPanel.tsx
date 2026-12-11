@@ -15,6 +15,7 @@ import { clearOffered, holdingReadoutText, liveValueProblem, pinnedCardReadout }
 import type { LiveValueStatus } from '../../liveValue';
 import { QuickActionsGrid } from './QuickActionsGrid';
 import { SoundsRow } from './SoundsRow';
+import { ChecklistPanel, type ChecklistControls } from './ChecklistPanel';
 
 /**
  * The dashboard's stream controls. Always mounted: only the scene buttons need OBS, and
@@ -56,8 +57,8 @@ function LiveSection({
 /**
  * The dashboard's Live controls column (the right-hand column of the three-column
  * cockpit; the top of the controls stack in the narrower layouts). Top to bottom:
- * scenes, quick actions, sounds, then the holding-scene and pinned-card controls, and
- * the switches (Mute media commands, wind-down) at the bottom.
+ * scenes, quick actions, sounds, the checklist, then the holding-scene and pinned-card
+ * controls, and the switches (Mute media commands, wind-down) at the bottom.
  */
 export function ControlsPanel({
   status,
@@ -70,6 +71,7 @@ export function ControlsPanel({
   sceneSwitching,
   sceneError,
   activeModuleName,
+  checklistControls,
 }: {
   status: DashboardStatus;
   /** False until the first status lands, so "OBS offline" is not said off a placeholder. */
@@ -85,6 +87,8 @@ export function ControlsPanel({
   sceneError: string | null;
   /** The category module now active, named beside the quick actions it arms. */
   activeModuleName: string | null;
+  /** The dashboard's one checklist state (useChecklistControls). */
+  checklistControls: ChecklistControls;
 }) {
   const { pushToast } = useToast();
   const onSoundError = React.useCallback(
@@ -134,6 +138,11 @@ export function ControlsPanel({
       </LiveSection>
       <LiveSection label="sounds">
         <SoundsRow onError={onSoundError} />
+      </LiveSection>
+      {/* The checklist used to be a tab of its own in the tabbed panel; it lives here
+          now, beside the other things pressed mid-stream, and the tab is gone. */}
+      <LiveSection label="checklist" className="lc-checklist">
+        <ChecklistPanel controls={checklistControls} />
       </LiveSection>
       <HoldingScenesControls />
       <PinnedCardControls />

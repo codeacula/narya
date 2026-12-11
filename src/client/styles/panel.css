@@ -2059,6 +2059,13 @@ button.settings-item-row.is-selected .settings-item-main b { color: var(--fg-acc
 .lc-sound--more { color: var(--fg-3); border-style: dashed; }
 .lc-sound-count { color: var(--fg-3); }
 
+/* The checklist (ChecklistPanel) inside its section: the section already pads and
+   rules, so its rows drop their own. */
+.lc-checklist .checklist-panel .ctrl-section { padding: 2px 0; border-bottom: 0; }
+.lc-checklist .checklist-panel .checklist-note,
+.lc-checklist .checklist-panel .checklist-live { padding-left: 0; padding-right: 0; border-bottom: 0; }
+.lc-checklist .checklist-live-item { padding: 4px 2px; font-size: 13px; }
+
 /* ================= CHATTERS LIST ================= */
 .chatter-list { display: flex; flex-direction: column; padding: 6px 0; }
 .chatter-row {
