@@ -283,7 +283,7 @@ export function AttentionRow({
   onAck: (id: string) => void;
 }) {
   const [last, setLast] = React.useState<OutwardState>(OUTWARD_IDLE);
-  const login = actionLogin(item.actor, item.login);
+  const login = actionLogin(item.login);
   const actions = attentionActions(item, { handled, canShoutout: login !== null });
   // Read at press time, so a template edited while the row is on screen is the one sent.
   const ctxRef = React.useRef({ login, templates: chatLines, deps });

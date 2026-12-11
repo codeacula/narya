@@ -195,21 +195,30 @@ describe('outward button faces', () => {
 });
 
 describe('actionLogin', () => {
-  test('prefers the login Twitch sent', () => {
-    expect(actionLogin('ネビュラ', 'NebulaNest')).toBe('nebulanest');
+  test('uses the login Twitch sent, lowercased', () => {
+    expect(actionLogin('NebulaNest')).toBe('nebulanest');
   });
-  test('falls back to an ASCII display name, never to a localized one', () => {
-    expect(actionLogin('Copper_Plate', null)).toBe('copper_plate');
-    expect(actionLogin('ネビュラ', null)).toBeNull();
-    expect(actionLogin('two words', undefined)).toBeNull();
+  test('without a login there is nothing to act on: no guess from the display name', () => {
+    expect(actionLogin(null)).toBeNull();
+    expect(actionLogin(undefined)).toBeNull();
+    expect(actionLogin('')).toBeNull();
+  });
+  test('refuses anything that is not login-shaped', () => {
+    expect(actionLogin('two words')).toBeNull();
+    expect(actionLogin('ネビュラ')).toBeNull();
+    expect(actionLogin('a/b')).toBeNull();
   });
 });
 
 describe('Shoutouts tab', () => {
   const rows: SessionShoutout[] = [
     { actor: 'NebulaNest', login: 'nebulanest', kinds: ['raid'], detail: 'raided with 34 viewers', firstAt: 'a', lastAt: 'b' },
-    { actor: 'fernwood', login: null, kinds: ['sub'], detail: 'new sub · Tier 1', firstAt: 'a', lastAt: 'b' },
+    { actor: 'fernwood', login: 'fernwood', kinds: ['sub'], detail: 'new sub · Tier 1', firstAt: 'a', lastAt: 'b' },
     { actor: 'ネビュラ', login: null, kinds: ['follow'], detail: 'followed', firstAt: 'a', lastAt: 'b' },
+    // An anonymous gift or cheer: EventSub sends no user, so there is no login.
+    { actor: 'Anonymous', login: null, kinds: ['gift', 'cheer'], detail: 'gifted 5 subs to the channel', firstAt: 'a', lastAt: 'b' },
+    // A row with no stored login never borrows its display name as one.
+    { actor: 'Copper_Plate', login: null, kinds: ['cheer'], detail: 'cheered 100 bits', firstAt: 'a', lastAt: 'b' },
   ];
   const html = renderToStaticMarkup(
     <ShoutoutsPanel shoutouts={rows} streamActive={true} onOpenViewer={() => {}} />,
@@ -221,8 +230,13 @@ describe('Shoutouts tab', () => {
     expect(html.match(/>shout out<\/button>/g)).toHaveLength(2);
   });
 
+  test('an anonymous row and a row without a login get no Shout out button', () => {
+    expect(html).not.toContain('shout out: anonymous');
+    expect(html).not.toContain('shout out: copper_plate');
+  });
+
   test('the button sits beside the row\'s open button, not inside it', () => {
     expect(html).not.toMatch(/<button[^>]*class="shout-open"[^>]*>(?:(?!<\/button>).)*<button/);
-    expect(html.match(/class="shout-open"/g)).toHaveLength(3);
+    expect(html.match(/class="shout-open"/g)).toHaveLength(5);
   });
 });

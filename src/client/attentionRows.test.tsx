@@ -243,6 +243,19 @@ describe('AttentionRow markup', () => {
     expect(html).toMatch(/att-act--allow[^>]*>allow<\/button><span class="att-act-gap" aria-hidden="true"><\/span><button[^>]*att-act--deny/);
   });
 
+  // EventSub sends an anonymous gift or cheer with no user; the row reads 'Anonymous'
+  // and has no login. 'anonymous' is a real, unrelated Twitch channel.
+  test('an anonymous gift offers Thank and ✓ but never Shout out', () => {
+    const html = render(item('gift', { actor: 'Anonymous', login: null, amount: 5 }));
+    expect(buttons(html)).toEqual(['thank in chat', '✓']);
+    expect(html).not.toContain('shout out');
+  });
+
+  test('an event row without a stored login gets no Shout out, even for an ASCII name', () => {
+    const html = render(item('sub', { actor: 'fernwood', login: null }));
+    expect(buttons(html)).toEqual(['thank in chat', '✓']);
+  });
+
   test('a handled row is labelled handled and offers nothing', () => {
     const html = render(item('gift', { amount: 3 }), true);
     expect(html).toContain('handled · gifted · 3 subs');

@@ -70,9 +70,9 @@ export function ShoutoutsPanel({
       </div>
       <div className="shout-list">
         {shoutouts.map(s => {
-          // `actor` is a display name, which for a localized name doesn't lowercase
-          // to the login — use the login Twitch gave us.
-          const login = actionLogin(s.actor, s.login);
+          // Shout out only the login Twitch gave us. `actor` is a display name (and
+          // 'Anonymous' for an anonymous gift or cheer), never a login to act on.
+          const login = actionLogin(s.login);
           return (
             <div key={s.login ?? s.actor.toLowerCase()} className="shout-row">
               <button

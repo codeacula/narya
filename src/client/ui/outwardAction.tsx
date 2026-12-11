@@ -118,13 +118,14 @@ export function outwardDisabled(phase: OutwardPhase): boolean {
 const LOGIN_SHAPE = /^[a-z0-9_]{1,25}$/i;
 
 /**
- * The Twitch login to act on. Prefer the one Twitch sent; without it (rows recorded
- * before logins were stored) an ASCII display name lowercases to the login, while a
- * localized one does not, and gets null rather than a guess.
+ * The Twitch login to act on: only the one Twitch sent, never a guess from the
+ * display name. An anonymous gift or cheer is recorded as actor 'Anonymous' with no
+ * login, and 'anonymous' is a real, unrelated channel, so a guess would shout out a
+ * stranger. Logins have been stored since 2026-07, so a current-session row without
+ * one is exactly the case to leave alone.
  */
-export function actionLogin(actor: string, login: string | null | undefined): string | null {
-  if (login) return login.toLowerCase();
-  return LOGIN_SHAPE.test(actor) ? actor.toLowerCase() : null;
+export function actionLogin(login: string | null | undefined): string | null {
+  return login && LOGIN_SHAPE.test(login) ? login.toLowerCase() : null;
 }
 
 export const SHOUTOUT_LABELS = { idle: 'shout out', sent: 'shouted out ✓' };
