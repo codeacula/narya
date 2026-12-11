@@ -123,9 +123,24 @@ function authHeaders(base?: Record<string, string>): Record<string, string> | un
   return { ...(base ?? {}), 'x-dashboard-token': token };
 }
 
+/**
+ * A failed API call. `message` is the server's error text, unchanged; `status` is the
+ * HTTP status, so a caller can tell Twitch's 429 rate limit (a shout-out on cooldown)
+ * from a real failure without matching on wording.
+ */
+export class ApiError extends Error {
+  readonly status: number;
+
+  constructor(message: string, status: number) {
+    super(message);
+    this.name = 'ApiError';
+    this.status = status;
+  }
+}
+
 async function fetchJson<T>(path: string): Promise<T> {
   const response = await fetch(`${API_BASE}${path}`, { cache: 'no-store', headers: authHeaders() });
-  if (!response.ok) throw new Error(await readApiError(response));
+  if (!response.ok) throw new ApiError(await readApiError(response), response.status);
   return response.json() as Promise<T>;
 }
 
@@ -152,13 +167,13 @@ async function sendJson<T>(path: string, method: string, body?: unknown): Promis
     headers: authHeaders(body === undefined ? undefined : { 'Content-Type': 'application/json' }),
     body: body === undefined ? undefined : JSON.stringify(body),
   });
-  if (!response.ok) throw new Error(await readApiError(response));
+  if (!response.ok) throw new ApiError(await readApiError(response), response.status);
   return response.json() as Promise<T>;
 }
 
 async function sendVoid(path: string, method: string): Promise<void> {
   const response = await fetch(`${API_BASE}${path}`, { method, headers: authHeaders() });
-  if (!response.ok) throw new Error(await readApiError(response));
+  if (!response.ok) throw new ApiError(await readApiError(response), response.status);
 }
 
 export async function getAppConfig(): Promise<AppConfig> {
