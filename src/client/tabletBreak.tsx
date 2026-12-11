@@ -2,6 +2,7 @@ import React from 'react';
 import { resolveHoldingSceneText, type HoldingScenesText } from '../shared/api';
 import { useCountdown } from './countdown';
 import { MEDIA_MUTE_LABEL } from './mediaMute';
+import { AD_RUNNING } from './ui/statBarText';
 import { BREAK_MINUTES, breakMinutesLabel, type BreakDefaults, type BreakMinutes } from './breakPlan';
 
 /**
@@ -105,7 +106,7 @@ export function BreakSheet({
   );
 }
 
-/** "Media commands muted while away · ad break running", from what is known. */
+/** "Media commands muted while away · ad running", from what is known. */
 export function breakStatusLine({
   muted,
   mutedForBreak,
@@ -117,7 +118,7 @@ export function breakStatusLine({
 }): string {
   const parts = [
     muted === null ? null : muted ? (mutedForBreak ? 'Media commands muted while away' : 'Media commands muted') : 'Media commands on',
-    adRunning ? 'ad break running' : null,
+    adRunning ? AD_RUNNING : null,
   ].filter((part): part is string => part !== null);
   return parts.join(' · ');
 }

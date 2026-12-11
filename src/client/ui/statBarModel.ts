@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { adGaugeSub, healthGauge, viewersGauge, type AdCountdownMode } from './statBarText';
+import { adGaugeSub, healthGauge, RUN_AD_IDLE_TITLE, viewersGauge, type AdCountdownMode } from './statBarText';
 import { useArmedPress } from './armedPress';
 import type { DashboardStatus } from '../../shared/api';
 
@@ -193,7 +193,7 @@ export function useStatBarModel({
         ? 'An ad is already running'
         : prerollFreeTimeSeconds !== null && prerollFreeTimeSeconds > 0
           ? 'Pre-roll is already off'
-          : 'Run a 3 minute ad break (press twice)';
+          : RUN_AD_IDLE_TITLE;
   // An ad break interrupts every viewer and cannot be called back, so it arms first.
   const preroll = useArmedPress({ onConfirm: onRunPreroll, disabled: !prerollAvailable || prerollBusy });
 

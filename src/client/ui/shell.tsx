@@ -2,7 +2,7 @@ import React, { useState, useRef, useCallback } from 'react';
 import { Icon } from './icons';
 import { CrystalOrb } from '../crystalOrb';
 import { isSettingsRoute, type DashboardRoute } from '../routing';
-import { adCountdownValue, connectionsLine, NEXT_AD_LABEL, RUN_AD_LABEL, runAdButtonText, STALE_SUB, UNKNOWN_VALUE } from './statBarText';
+import { adCountdownValue, connectionsLine, NEXT_AD_LABEL, RUN_AD_ARMED_TITLE, RUN_AD_LABEL, runAdButtonText, STALE_SUB, UNKNOWN_VALUE } from './statBarText';
 import { useHoldPress } from './armedPress';
 import { useStatBarModel } from './statBarModel';
 import type { DashboardStatus } from '../../shared/api';
@@ -378,7 +378,7 @@ export function StatBar({
           <button
             className={'stat-action' + (preroll.armed ? ' armed' : '')}
             type="button"
-            title={preroll.armed ? 'Press again to run a 3 minute ad break' : prerollDisabledReason}
+            title={preroll.armed ? RUN_AD_ARMED_TITLE : prerollDisabledReason}
             disabled={!prerollAvailable || prerollBusy}
             onClick={preroll.onClick}
             onBlur={preroll.onBlur}

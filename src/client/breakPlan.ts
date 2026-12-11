@@ -177,7 +177,7 @@ export async function startBreak(request: BreakRequest, deps: BreakDeps): Promis
     try {
       await deps.runAd();
     } catch (caught) {
-      problems.push(failure('The ad break did not start', caught));
+      problems.push(failure('The ad did not start', caught));
     }
   }
   return { switched: true, problems };

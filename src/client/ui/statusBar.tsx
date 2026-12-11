@@ -2,7 +2,7 @@ import React from 'react';
 import { Icon } from './icons';
 import { Brand, NavLinks, NavTools, StreamLifecycleZone, type StatBar } from './shell';
 import { useStatBarModel } from './statBarModel';
-import { adCountdownValue, adGaugeSub, healthShortSub, NEXT_AD_LABEL, runAdButtonText, STALE_SUB, streamStatusSub, UNKNOWN_VALUE } from './statBarText';
+import { adCountdownValue, adGaugeSub, healthShortSub, NEXT_AD_LABEL, RUN_AD_ARMED_TITLE, runAdButtonText, STALE_SUB, streamStatusSub, UNKNOWN_VALUE } from './statBarText';
 import type { DashboardRoute } from '../routing';
 
 type StatBarProps = React.ComponentProps<typeof StatBar>;
@@ -160,7 +160,7 @@ export function StatusBar(props: StatusBarProps) {
         <button
           className={'stat-action sb-run-ad' + (preroll.armed ? ' armed' : '')}
           type="button"
-          title={preroll.armed ? 'Press again to run a 3 minute ad break' : prerollDisabledReason}
+          title={preroll.armed ? RUN_AD_ARMED_TITLE : prerollDisabledReason}
           disabled={!prerollAvailable || prerollBusy}
           onClick={preroll.onClick}
           onBlur={preroll.onBlur}

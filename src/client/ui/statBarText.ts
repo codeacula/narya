@@ -42,6 +42,12 @@ export type AdCountdownMode = 'active' | 'next' | 'preroll';
  */
 export const RUN_AD_LABEL = 'Run ad';
 export const NEXT_AD_LABEL = 'Next ad';
+/** A running ad, on every surface: the status bar's sub-line, the tablet's top bar and its break sheet. */
+export const AD_RUNNING = 'ad running';
+
+/** The run-an-ad button's tooltip: idle (and able to run), then armed. Same words as its face. */
+export const RUN_AD_IDLE_TITLE = 'Run a 3m ad (press twice)';
+export const RUN_AD_ARMED_TITLE = 'Press again to run a 3m ad';
 
 /** The run-an-ad button's face: idle, armed (press again), or waiting on Twitch. */
 export function runAdButtonText({ busy, armed }: { busy: boolean; armed: boolean }): string {
@@ -86,6 +92,18 @@ export function adCountdownValue(countdown: { seconds: number; mode: AdCountdown
 }
 
 /**
+ * The tablet top bar's ad line: "next ad in 16m", "ad running · 2:41 left",
+ * "pre-roll off · 3m left"; null when nothing is known.
+ */
+export function tabletAdLine(countdown: { seconds: number; mode: AdCountdownMode } | null): string | null {
+  if (!countdown) return null;
+  const value = adCountdownValue(countdown);
+  if (countdown.mode === 'active') return `${AD_RUNNING} · ${value}`;
+  if (countdown.mode === 'preroll') return `pre-roll off · ${value}`;
+  return `${NEXT_AD_LABEL.toLowerCase()} ${value}`;
+}
+
+/**
  * The Ad break gauge's sub-line, plus a `title` carrying the server's longer
  * explanation when the schedule could not be read.
  */
@@ -105,7 +123,7 @@ export function adGaugeSub({
   /** Under a "Next ad" label, which already says an ad is scheduled (the status bar). */
   compact?: boolean;
 }): { text: string; title?: string } {
-  if (mode === 'active') return { text: 'ad running' };
+  if (mode === 'active') return { text: AD_RUNNING };
   if (mode === 'preroll') return { text: 'pre-roll off' };
   if (mode === 'next') {
     const text = [
