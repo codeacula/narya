@@ -14,6 +14,7 @@ import type {
   ChatPhraseMatch,
   ConditionOp,
   Counter,
+  DiscoveredMediaResponse,
   MediaAsset,
   RedisEventTriggerConfig,
   TriggerCondition,
@@ -26,7 +27,9 @@ import type {
 } from '../../../shared/api';
 import { DEFAULT_GLOBAL_COOLDOWN_MS, DEFAULT_USER_COOLDOWN_MS } from '../../../shared/api';
 import {
+  createAction,
   createAutomationTrigger,
+  createMediaAsset,
   deleteAutomationTrigger,
   deleteTriggerOverride,
   getActions,
@@ -35,6 +38,7 @@ import {
   getAutomationTriggers,
   getCategoryModules,
   getCounters,
+  getDiscoveredMedia,
   getMediaAssets,
   getTriggerOverrides,
   getViewerRewards,
@@ -46,6 +50,7 @@ import { ListUnavailable, SettingsAnnouncer, SettingsStatus } from './shared';
 import { asSentence, listFace, pickerConfirmedEmpty, PICKER_LOADING, type PickerLoad } from './listState';
 import { useDirtyGuard, useDraft, useLeaveGuard } from '../../ui/dirtyGuard';
 import { errorMessage } from '../../errors';
+import { quickMediaOptions, resolveQuickMedia, type QuickMediaOption } from './quickMedia';
 import {
   Chip,
   EditorActionBar,
@@ -671,6 +676,9 @@ function TriggerActionsEditor({
   assets,
   counters,
   onOpenAction,
+  mediaOptions,
+  mediaBusy = false,
+  onPickMedia,
 }: {
   triggerActions: TriggerAction[];
   actions: Action[];
@@ -681,6 +689,10 @@ function TriggerActionsEditor({
   assets?: MediaAsset[];
   counters?: Counter[];
   onOpenAction: (actionId: string) => void;
+  /** The "Play a clip or sound" shortcut (quickMedia.ts). Undefined until the media lists load. */
+  mediaOptions?: QuickMediaOption[];
+  mediaBusy?: boolean;
+  onPickMedia?: (option: QuickMediaOption) => void;
 }) {
   const actionName = (id: string) => actions.find(action => action.id === id)?.name;
   const available = actions.filter(action => !triggerActions.some(entry => entry.actionId === action.id));
@@ -790,7 +802,67 @@ function TriggerActionsEditor({
           </option>
         ))}
       </select>
+
+      {onPickMedia ? (
+        <QuickMediaSelect
+          options={mediaOptions}
+          busy={mediaBusy}
+          disabled={disabled || atLimit}
+          onPick={onPickMedia}
+        />
+      ) : null}
     </div>
+  );
+}
+
+/**
+ * The shortcut beside "Add an action…": pick a clip or sound and it lands on the trigger
+ * as a one-step "Play: <name>" Action, adding the file to the media library first if it
+ * is not there yet. That Action is an ordinary one; open it to add more steps later.
+ */
+function QuickMediaSelect({ options, busy, disabled, onPick }: {
+  options: QuickMediaOption[] | undefined;
+  busy: boolean;
+  disabled: boolean;
+  onPick: (option: QuickMediaOption) => void;
+}) {
+  const library = options?.filter(option => option.source === 'library') ?? [];
+  const files = options?.filter(option => option.source === 'file') ?? [];
+  const kindWord = (option: QuickMediaOption) => (option.kind === 'audio' ? 'sound' : 'clip');
+  const placeholder = busy
+    ? 'Setting it up…'
+    : options === undefined
+      ? 'Loading clips and sounds…'
+      : options.length === 0
+        ? 'No clips or sounds (add files to public/clips or public/sounds)'
+        : 'Play a clip or sound…';
+  return (
+    <>
+      <select
+        aria-label="Play a clip or sound"
+        value=""
+        disabled={disabled || busy || !options || options.length === 0}
+        onChange={event => {
+          const picked = options?.find(option => option.key === event.target.value);
+          if (picked) onPick(picked);
+        }}
+      >
+        <option value="">{placeholder}</option>
+        {library.length > 0 ? (
+          <optgroup label="Media library">
+            {library.map(option => <option key={option.key} value={option.key}>{option.label} · {kindWord(option)}</option>)}
+          </optgroup>
+        ) : null}
+        {files.length > 0 ? (
+          <optgroup label="New files (added to the library when picked)">
+            {files.map(option => <option key={option.key} value={option.key}>{option.label} · {kindWord(option)}</option>)}
+          </optgroup>
+        ) : null}
+      </select>
+      <small className="action-hint">
+        Makes a one-step &quot;Play: …&quot; action, or reuses one. Open it from the list above to add more steps later.
+      </small>
+    </>
   );
 }
 
@@ -1220,6 +1292,9 @@ function TriggerEditor({
   assets,
   counters,
   onOpenAction,
+  mediaOptions,
+  mediaBusy,
+  onPickMedia,
 }: {
   /** The id the action bar's Save submits by. */
   formId: string;
@@ -1261,6 +1336,9 @@ function TriggerEditor({
   assets?: MediaAsset[];
   counters?: Counter[];
   onOpenAction: (actionId: string) => void;
+  mediaOptions?: QuickMediaOption[];
+  mediaBusy?: boolean;
+  onPickMedia?: (option: QuickMediaOption) => void;
 }) {
   const problem = validateTrigger(draft);
   const lifecycle = isLifecycleKind(draft.kind);
@@ -1310,6 +1388,9 @@ function TriggerEditor({
           assets={assets}
           counters={counters}
           onOpenAction={onOpenAction}
+          mediaOptions={mediaOptions}
+          mediaBusy={mediaBusy}
+          onPickMedia={onPickMedia}
         />
 
         <ConditionsEditor
@@ -1549,12 +1630,59 @@ export function AutomationSettingsPage() {
   // failed load leaves them undefined, and the step line says "2 assets" instead.
   const [assets, setAssets] = useState<MediaAsset[] | undefined>(undefined);
   const [counters, setCounters] = useState<Counter[] | undefined>(undefined);
+  // Files in public/ not yet in the library, for "Play a clip or sound". Optional like
+  // the rest: a failed read just leaves the shortcut showing library assets only.
+  const [discovered, setDiscovered] = useState<DiscoveredMediaResponse | null | undefined>(undefined);
   useEffect(() => {
     let cancelled = false;
     void getMediaAssets().then(next => { if (!cancelled) setAssets(next); }, () => undefined);
+    void getDiscoveredMedia().then(
+      next => { if (!cancelled) setDiscovered(next); },
+      () => { if (!cancelled) setDiscovered(null); },
+    );
     void getCounters().then(next => { if (!cancelled) setCounters(next.counters); }, () => undefined);
     return () => { cancelled = true; };
   }, []);
+
+  const mediaOptions = useMemo(
+    () => (assets === undefined || discovered === undefined
+      ? undefined
+      : quickMediaOptions(assets, discovered?.files ?? [], discovered?.configuredSrcs ?? [])),
+    [assets, discovered],
+  );
+  const [mediaBusy, setMediaBusy] = useState(false);
+
+  // One pick: library asset (made if needed) → one-step play Action (made or reused) →
+  // onto the open trigger's draft. The asset and Action are saved right away; the
+  // trigger itself still waits for Save like any other edit.
+  const pickQuickMedia = useCallback(async (option: QuickMediaOption) => {
+    setMediaBusy(true);
+    setMessage(null);
+    setError(null);
+    try {
+      const result = await resolveQuickMedia(option, actions, { createMediaAsset, createAction });
+      const created = result.createdAsset;
+      if (created) {
+        setAssets(current => (current ? [...current, created] : [created]));
+        setDiscovered(current => (current ? { ...current, configuredSrcs: [...current.configuredSrcs, created.src] } : current));
+      }
+      if (result.createdAction) setActions(current => [...current, result.action]);
+      const alreadyThere = Boolean(draft?.actions.some(entry => entry.actionId === result.action.id));
+      setDraft(current => (!current || current.actions.some(entry => entry.actionId === result.action.id)
+        ? current
+        : {
+          ...current,
+          actions: [...current.actions, { actionId: result.action.id, position: current.actions.length, enabled: true }],
+        }));
+      setMessage(alreadyThere
+        ? `"${result.action.name}" is already on this trigger.`
+        : `Added "${result.action.name}"${result.createdAction ? ' (new action)' : ''}. Save the trigger to keep it.`);
+    } catch (caught) {
+      setError(errorMessage(caught, 'Could not set up that clip'));
+    } finally {
+      setMediaBusy(false);
+    }
+  }, [actions, draft, setDraft]);
 
   // "used by N triggers": every other saved trigger, plus the one open (as drafted).
   const actionUsage = useMemo(() => {
@@ -1941,6 +2069,9 @@ export function AutomationSettingsPage() {
               assets={assets}
               counters={counters}
               onOpenAction={actionId => nav.openIn('actions', actionId)}
+              mediaOptions={mediaOptions}
+              mediaBusy={mediaBusy}
+              onPickMedia={option => { void pickQuickMedia(option); }}
             />
             <TestValuesSection onConfirmed={setTestOverrides} />
           </WorkbenchEditor>

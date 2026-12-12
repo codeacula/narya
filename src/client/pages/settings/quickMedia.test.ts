@@ -1,0 +1,117 @@
+import { describe, expect, test } from 'bun:test';
+import type { Action, ActionUpsert, MediaAsset, MediaAssetInput, MediaFile } from '../../../shared/api';
+import {
+  findPlayAction,
+  playActionName,
+  playActionUpsert,
+  quickMediaOptions,
+  QUICK_MEDIA_VOLUME,
+  resolveQuickMedia,
+} from './quickMedia';
+
+function asset(id: string, label: string, extra: Partial<MediaAsset> = {}): MediaAsset {
+  return {
+    id, label, kind: 'video', sourceType: 'local', src: `/clips/${label}.mp4`, volume: 0.8, maxDurationMs: null,
+    enabled: true, available: true, createdAt: '', updatedAt: '', ...extra,
+  };
+}
+
+function file(label: string, kind: MediaFile['kind'] = 'video'): MediaFile {
+  return { src: `/clips/${label}.mp4`, label, kind, sizeBytes: 10 };
+}
+
+function playAction(id: string, assetId: string, extra: Partial<Action> = {}, step: Record<string, unknown> = {}): Action {
+  return {
+    id, name: `Play ${id}`, description: '', enabled: true, quickDisable: false, createdAt: '', updatedAt: '',
+    steps: [{ id: `${id}-s`, position: 0, enabled: true, delayMs: 0, type: 'play_media', payload: { assetIds: [assetId], selection: 'first' }, ...step } as Action['steps'][number]],
+    ...extra,
+  };
+}
+
+describe('quickMediaOptions', () => {
+  test('playable library assets first, then files no asset claims, each sorted by label', () => {
+    const options = quickMediaOptions(
+      [asset('b', 'fanfare'), asset('a', 'dinosaur')],
+      [file('fanfare'), file('who-are-you'), file('democracy')],
+    );
+    expect(options.map(o => `${o.source}:${o.label}`)).toEqual([
+      'library:dinosaur', 'library:fanfare', 'file:democracy', 'file:who-are-you',
+    ]);
+  });
+
+  test('disabled and missing assets are not offered: they would skip every time', () => {
+    const options = quickMediaOptions([asset('a', 'off', { enabled: false }), asset('b', 'gone', { available: false })], []);
+    expect(options).toEqual([]);
+  });
+
+  test('a file the server says is configured is not offered twice', () => {
+    expect(quickMediaOptions([], [file('x')], ['/clips/x.mp4'])).toEqual([]);
+  });
+});
+
+describe('findPlayAction', () => {
+  test('reuses a plain one-step play of that asset', () => {
+    const plain = playAction('p', 'asset-1');
+    expect(findPlayAction([playAction('other', 'asset-2'), plain], 'asset-1')).toBe(plain);
+  });
+
+  test('leaves alone an Action that has been built on or tuned', () => {
+    const tts = { id: 't', position: 1, enabled: true, delayMs: 0, type: 'tts_speak', payload: { template: 'hi' } } as Action['steps'][number];
+    const twoSteps = playAction('a', 'asset-1');
+    twoSteps.steps.push(tts);
+    expect(findPlayAction([
+      twoSteps,
+      playAction('b', 'asset-1', { enabled: false }),
+      playAction('c', 'asset-1', {}, { delayMs: 500 }),
+      playAction('d', 'asset-1', {}, { payload: { assetIds: ['asset-1'], selection: 'first', volume: 0.3 } }),
+      playAction('e', 'asset-1', {}, { payload: { assetIds: ['asset-1', 'asset-2'], selection: 'random' } }),
+    ], 'asset-1')).toBeNull();
+  });
+});
+
+describe('playActionName', () => {
+  test('names it after the clip, and steps around a taken name case-insensitively', () => {
+    expect(playActionName('fanfare', [])).toBe('Play: fanfare');
+    expect(playActionName('fanfare', [{ name: 'play: FANFARE' }, { name: 'Play: fanfare (2)' }])).toBe('Play: fanfare (3)');
+  });
+
+  test('stays within the server name limit, suffix included', () => {
+    const long = 'x'.repeat(200);
+    expect(playActionName(long, []).length).toBe(120);
+    const taken = [{ name: playActionName(long, []) }];
+    const second = playActionName(long, taken);
+    expect(second.length).toBe(120);
+    expect(second.endsWith(' (2)')).toBe(true);
+  });
+});
+
+describe('resolveQuickMedia', () => {
+  function deps() {
+    const calls: { assets: MediaAssetInput[]; actions: ActionUpsert[] } = { assets: [], actions: [] };
+    return {
+      calls,
+      createMediaAsset: async (input: MediaAssetInput) => { calls.assets.push(input); return asset('new-asset', input.label, { src: input.src }); },
+      createAction: async (upsert: ActionUpsert) => { calls.actions.push(upsert); return playAction('new-action', 'new-asset', { name: upsert.name }); },
+    };
+  }
+
+  test('a loose file is added to the library, then gets a one-step play Action', async () => {
+    const d = deps();
+    const [option] = quickMediaOptions([], [file('ff4-fanfaire')]);
+    const result = await resolveQuickMedia(option!, [], d);
+    expect(d.calls.assets).toEqual([{ label: 'ff4-fanfaire', kind: 'video', sourceType: 'local', src: '/clips/ff4-fanfaire.mp4', volume: QUICK_MEDIA_VOLUME, enabled: true }]);
+    expect(d.calls.actions).toEqual([playActionUpsert({ id: 'new-asset', label: 'ff4-fanfaire' }, [])]);
+    expect(result.createdAction).toBe(true);
+    expect(result.createdAsset?.id).toBe('new-asset');
+  });
+
+  test('a library asset that already has a plain play Action reuses it and creates nothing', async () => {
+    const d = deps();
+    const existing = playAction('p', 'a1');
+    const [option] = quickMediaOptions([asset('a1', 'dinosaur')], []);
+    const result = await resolveQuickMedia(option!, [existing], d);
+    expect(result).toEqual({ action: existing, createdAction: false, createdAsset: null });
+    expect(d.calls.assets).toEqual([]);
+    expect(d.calls.actions).toEqual([]);
+  });
+});
