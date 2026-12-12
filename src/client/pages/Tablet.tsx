@@ -6,7 +6,7 @@ import { useCountdown } from '../countdown';
 import { useHoldingSceneControls } from '../holdingScenes';
 import { usePinnedCardControls } from '../pinnedCard';
 import { STREAM_STATUS_MAX_LENGTH, useStreamStatusEditor } from '../streamStatus';
-import { activeChecklist, checklistProgress, checklistShowFace, useChecklistControls } from '../checklists';
+import { activeChecklist, checklistProgress, checklistShowFace, renamedItemText, useChecklistControls } from '../checklists';
 import { clearOffered, liveValueProblem, pinnedCardReadout } from '../controlFaces';
 import { ControlProblem } from '../ui/controlProblem';
 import { MEDIA_COMMAND_LABEL, MEDIA_MUTE_LABEL, useMediaMute } from '../mediaMute';
@@ -416,15 +416,16 @@ function TabletPads({ portrait, dimmed, onError }: { portrait: boolean; dimmed: 
 
 /**
  * The active game checklist, for ticking goals off mid-game with a finger, with the
- * "show on stream" switch and a list picker. Items can be added and removed here too:
- * "add" opens a field that stays open for several in a row, and "edit" swaps the tick
- * targets for remove buttons, so a stray tap mid-game ticks rather than deletes.
+ * "show on stream" switch and a list picker. Items can be added, renamed and removed
+ * here too: "add" opens a field that stays open for several in a row, and "edit" turns
+ * each item into a name field with a remove button, so a stray tap mid-game ticks
+ * rather than edits or deletes.
  * Renaming lists and reordering stay in Settings → Checklists and the dashboard.
  * Nothing is drawn as known before it is: an unread switch is not "off" and an
  * unread state is not "no list".
  */
 function TabletChecklistCard({ onError }: { onError: (message: string) => void }) {
-  const { state, status, stale, retry, busy, setActive, setShow, setDone, addItem, removeItem } = useChecklistControls(onError);
+  const { state, status, stale, retry, busy, setActive, setShow, setDone, addItem, renameItem, removeItem } = useChecklistControls(onError);
   const known = status === 'loaded';
   const active = activeChecklist(state);
   const progress = active ? checklistProgress(active) : null;
@@ -477,18 +478,13 @@ function TabletChecklistCard({ onError }: { onError: (message: string) => void }
           {active.items.map(item => (
             <li key={item.id}>
               {editing ? (
-                <div className={'tb-check tb-check--edit' + (item.done ? ' is-done' : '')}>
-                  <span className="tb-check-text">{item.text}</span>
-                  <button
-                    type="button"
-                    className="tb-check-remove"
-                    aria-label={`Remove ${item.text}`}
-                    disabled={busy}
-                    onClick={event => { blurIfPointer(event); void removeItem(active.id, item.id); }}
-                  >
-                    <Icon name="x" size={16} aria-hidden="true" focusable="false" />
-                  </button>
-                </div>
+                <TabletChecklistEditRow
+                  text={item.text}
+                  done={item.done}
+                  busy={busy}
+                  onRename={text => renameItem(active.id, item.id, text)}
+                  onRemove={() => { void removeItem(active.id, item.id); }}
+                />
               ) : (
                 <button
                   type="button"
@@ -552,6 +548,58 @@ function TabletChecklistCard({ onError }: { onError: (message: string) => void }
         className="tb-note tb-note--problem"
       />
     </section>
+  );
+}
+
+/**
+ * One item in checklist edit mode: its name as a field, saved on Enter or when the
+ * field loses focus (tapping "done" or another row), plus a remove button. An emptied
+ * or unchanged name saves nothing; an empty field goes back to the current name.
+ * The field follows the server's name until it is touched.
+ */
+function TabletChecklistEditRow({ text, done, busy, onRename, onRemove }: {
+  text: string;
+  done: boolean;
+  busy: boolean;
+  onRename: (text: string) => Promise<boolean>;
+  onRemove: () => void;
+}) {
+  const [draft, setDraft] = React.useState(text);
+  const touched = React.useRef(false);
+  React.useEffect(() => { if (!touched.current) setDraft(text); }, [text]);
+
+  function commit() {
+    const next = renamedItemText(draft, text);
+    touched.current = false;
+    if (next === null) { setDraft(text); return; }
+    void onRename(next).then(saved => { if (!saved) setDraft(text); });
+  }
+
+  return (
+    <div className={'tb-check tb-check--edit' + (done ? ' is-done' : '')}>
+      <input
+        className="tb-input tb-check-name"
+        aria-label={`Rename ${text}`}
+        value={draft}
+        maxLength={CHECKLIST_ITEM_TEXT_MAX}
+        enterKeyHint="done"
+        onChange={event => { touched.current = true; setDraft(event.target.value); }}
+        onBlur={commit}
+        onKeyDown={event => {
+          if (event.key === 'Enter') { event.preventDefault(); event.currentTarget.blur(); }
+          if (event.key === 'Escape') { touched.current = false; setDraft(text); event.currentTarget.blur(); }
+        }}
+      />
+      <button
+        type="button"
+        className="tb-check-remove"
+        aria-label={`Remove ${text}`}
+        disabled={busy}
+        onClick={event => { blurIfPointer(event); onRemove(); }}
+      >
+        <Icon name="x" size={16} aria-hidden="true" focusable="false" />
+      </button>
+    </div>
   );
 }
 

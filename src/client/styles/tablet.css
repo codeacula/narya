@@ -495,8 +495,10 @@ input:checked + .tb-switch::after { left: 18px; background: var(--ivory-50); }
 .tb-input:disabled { opacity: 0.6; }
 
 /* Checklist edit mode: the row is text plus a remove button, not a tick target. */
-.tb-check--edit { cursor: default; }
-.tb-check--edit .tb-check-text { flex: 1; }
+/* The name is a field here, so the row needs a little air between its controls. */
+.tb-check--edit { gap: 8px; padding: 2px 0; cursor: default; }
+.tb-check--edit .tb-check-name { height: 40px; font-size: 15px; }
+.tb-check--edit.is-done .tb-check-name { color: var(--fg-3); }
 .tb-shell .tb-check-remove {
   display: grid;
   place-items: center;

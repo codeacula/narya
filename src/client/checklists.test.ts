@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import type { Checklist } from '../shared/api';
-import { activeChecklist, checklistDraftDirty, checklistProgress, checklistShowFace, EMPTY_CHECKLISTS, movedItemIds } from './checklists';
+import { activeChecklist, checklistDraftDirty, checklistProgress, checklistShowFace, EMPTY_CHECKLISTS, movedItemIds, renamedItemText } from './checklists';
 import { settingsSection } from './pages/settings/sections';
 
 const items = [
@@ -94,5 +94,20 @@ describe('checklistShowFace (tablet show-on-stream button)', () => {
   test('a known switch draws as itself', () => {
     expect(checklistShowFace('loaded', true)).toEqual({ pressed: true, locked: false, label: 'On stream' });
     expect(checklistShowFace('loaded', false)).toEqual({ pressed: false, locked: false, label: 'Off stream' });
+  });
+});
+
+describe('renamedItemText', () => {
+  test('a changed name is saved trimmed', () => {
+    expect(renamedItemText('  Build more oil ', 'Build oil')).toBe('Build more oil');
+  });
+
+  test('an unchanged name saves nothing, trailing spaces included', () => {
+    expect(renamedItemText('Build oil', 'Build oil')).toBeNull();
+    expect(renamedItemText('Build oil  ', 'Build oil')).toBeNull();
+  });
+
+  test('an emptied name saves nothing rather than blanking the item', () => {
+    expect(renamedItemText('   ', 'Build oil')).toBeNull();
   });
 });

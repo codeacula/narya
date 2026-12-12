@@ -67,7 +67,7 @@ export function checklistShowFace(status: LiveValueStatus, show: boolean): {
 
 /**
  * The operator's live checklists: REST seed + `checklists:updated`, plus the writes a
- * live surface needs (switch list, show on stream, tick, quick add, remove). A write's response
+ * live surface needs (switch list, show on stream, tick, quick add, rename, remove). A write's response
  * is applied locally as well, so a missed socket event cannot leave a stale tick.
  *
  * `status`/`stale`/`retry` say whether `state` is known (useLiveValueState). Until it
@@ -103,7 +103,20 @@ export function useChecklistControls(onError: (message: string) => void) {
     setDone: (checklistId: string, itemId: string, done: boolean) =>
       run(() => updateChecklistItem(checklistId, itemId, { done }), done ? 'Could not tick the item' : 'Could not untick the item'),
     addItem: (checklistId: string, text: string) => run(() => addChecklistItem(checklistId, text), 'Could not add the item'),
+    renameItem: (checklistId: string, itemId: string, text: string) =>
+      run(() => updateChecklistItem(checklistId, itemId, { text }), 'Could not rename the item'),
     removeItem: (checklistId: string, itemId: string) =>
       run(() => deleteChecklistItem(checklistId, itemId), 'Could not remove the item'),
   };
+}
+
+/**
+ * What an edited item name should be saved as, or null when there is nothing to save:
+ * unchanged once trimmed, or emptied (an item cannot have no name; removing it is the
+ * remove button's job, so an empty field just reverts).
+ */
+export function renamedItemText(draft: string, current: string): string | null {
+  const next = draft.trim();
+  if (!next || next === current) return null;
+  return next;
 }
