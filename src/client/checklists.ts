@@ -5,6 +5,7 @@ import { errorMessage } from './errors';
 import { useLiveValueState, type LiveValueStatus } from './liveValue';
 import {
   addChecklistItem,
+  deleteChecklistItem,
   getChecklists,
   setActiveChecklist,
   setChecklistShowOnStream,
@@ -66,7 +67,7 @@ export function checklistShowFace(status: LiveValueStatus, show: boolean): {
 
 /**
  * The operator's live checklists: REST seed + `checklists:updated`, plus the writes a
- * live surface needs (switch list, show on stream, tick, quick add). A write's response
+ * live surface needs (switch list, show on stream, tick, quick add, remove). A write's response
  * is applied locally as well, so a missed socket event cannot leave a stale tick.
  *
  * `status`/`stale`/`retry` say whether `state` is known (useLiveValueState). Until it
@@ -102,5 +103,7 @@ export function useChecklistControls(onError: (message: string) => void) {
     setDone: (checklistId: string, itemId: string, done: boolean) =>
       run(() => updateChecklistItem(checklistId, itemId, { done }), done ? 'Could not tick the item' : 'Could not untick the item'),
     addItem: (checklistId: string, text: string) => run(() => addChecklistItem(checklistId, text), 'Could not add the item'),
+    removeItem: (checklistId: string, itemId: string) =>
+      run(() => deleteChecklistItem(checklistId, itemId), 'Could not remove the item'),
   };
 }

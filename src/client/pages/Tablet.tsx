@@ -1,10 +1,11 @@
 import React from 'react';
-import type { CategoryModulesResponse, DashboardStatus, HoldingScenesState, ObsStatus } from '../../shared/api';
+import { CHECKLIST_ITEM_TEXT_MAX, type CategoryModulesResponse, type DashboardStatus, type HoldingScenesState, type ObsStatus } from '../../shared/api';
 import { TabletChatPanel, useTabletLive, type TabletLive } from '../tabletChat';
 import { useClipButtons } from '../clips';
 import { useCountdown } from '../countdown';
 import { useHoldingSceneControls } from '../holdingScenes';
 import { usePinnedCardControls } from '../pinnedCard';
+import { STREAM_STATUS_MAX_LENGTH, useStreamStatusEditor } from '../streamStatus';
 import { activeChecklist, checklistProgress, checklistShowFace, useChecklistControls } from '../checklists';
 import { clearOffered, liveValueProblem, pinnedCardReadout } from '../controlFaces';
 import { ControlProblem } from '../ui/controlProblem';
@@ -415,18 +416,35 @@ function TabletPads({ portrait, dimmed, onError }: { portrait: boolean; dimmed: 
 
 /**
  * The active game checklist, for ticking goals off mid-game with a finger, with the
- * "show on stream" switch and a list picker. Renaming, adding and reordering stay in
- * Settings → Checklists and the dashboard. Nothing is drawn as known before it is: an
- * unread switch is not "off" and an unread state is not "no list".
+ * "show on stream" switch and a list picker. Items can be added and removed here too:
+ * "add" opens a field that stays open for several in a row, and "edit" swaps the tick
+ * targets for remove buttons, so a stray tap mid-game ticks rather than deletes.
+ * Renaming lists and reordering stay in Settings → Checklists and the dashboard.
+ * Nothing is drawn as known before it is: an unread switch is not "off" and an
+ * unread state is not "no list".
  */
 function TabletChecklistCard({ onError }: { onError: (message: string) => void }) {
-  const { state, status, stale, retry, busy, setActive, setShow, setDone } = useChecklistControls(onError);
+  const { state, status, stale, retry, busy, setActive, setShow, setDone, addItem, removeItem } = useChecklistControls(onError);
   const known = status === 'loaded';
   const active = activeChecklist(state);
   const progress = active ? checklistProgress(active) : null;
   const show = checklistShowFace(status, state.showOnStream);
+  const [mode, setMode] = React.useState<'view' | 'add' | 'edit'>('view');
+  const [draft, setDraft] = React.useState('');
+  const activeId = active?.id ?? null;
+  // A different list (or none) starts fresh: an open field or edit mode belonged to the old one.
+  React.useEffect(() => { setMode('view'); setDraft(''); }, [activeId]);
+  const editing = mode === 'edit' && Boolean(active && active.items.length > 0);
+
+  function submitAdd(event: React.FormEvent) {
+    event.preventDefault();
+    const text = draft.trim();
+    if (!active || !text) return;
+    void addItem(active.id, text).then(added => { if (added) setDraft(''); });
+  }
+
   return (
-    <section className="tb-card tb-checklist" aria-label="Checklist">
+    <section className={'tb-card tb-checklist' + (editing ? ' is-editing' : '')} aria-label="Checklist">
       <div className="tb-eyebrow">
         <span>checklist{active ? ` · ${active.title}` : ''}</span>
         <button
@@ -453,26 +471,79 @@ function TabletChecklistCard({ onError }: { onError: (message: string) => void }
         </select>
       ) : null}
       {known && state.lists.length === 0 ? <p className="tb-note">No checklists yet. Make one in <SettingsLink section="checklists" />.</p> : null}
-      {known && active && active.items.length === 0 ? <p className="tb-note">Nothing on this list yet. Add items on the dashboard.</p> : null}
+      {known && active && active.items.length === 0 && mode !== 'add' ? <p className="tb-note">Nothing on this list yet. Tap add.</p> : null}
       {active && active.items.length > 0 ? (
         <ul className="tb-checks" aria-label={`${active.title} items`}>
           {active.items.map(item => (
             <li key={item.id}>
-              <button
-                type="button"
-                className={'tb-check' + (item.done ? ' is-done' : '')}
-                aria-pressed={item.done}
-                disabled={busy}
-                onClick={event => { blurIfPointer(event); void setDone(active.id, item.id, !item.done); }}
-              >
-                <span className="tb-check-box" aria-hidden="true">
-                  {item.done ? <Icon name="check" size={16} aria-hidden="true" focusable="false" /> : null}
-                </span>
-                <span className="tb-check-text">{item.text}</span>
-              </button>
+              {editing ? (
+                <div className={'tb-check tb-check--edit' + (item.done ? ' is-done' : '')}>
+                  <span className="tb-check-text">{item.text}</span>
+                  <button
+                    type="button"
+                    className="tb-check-remove"
+                    aria-label={`Remove ${item.text}`}
+                    disabled={busy}
+                    onClick={event => { blurIfPointer(event); void removeItem(active.id, item.id); }}
+                  >
+                    <Icon name="x" size={16} aria-hidden="true" focusable="false" />
+                  </button>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  className={'tb-check' + (item.done ? ' is-done' : '')}
+                  aria-pressed={item.done}
+                  disabled={busy}
+                  onClick={event => { blurIfPointer(event); void setDone(active.id, item.id, !item.done); }}
+                >
+                  <span className="tb-check-box" aria-hidden="true">
+                    {item.done ? <Icon name="check" size={16} aria-hidden="true" focusable="false" /> : null}
+                  </span>
+                  <span className="tb-check-text">{item.text}</span>
+                </button>
+              )}
             </li>
           ))}
         </ul>
+      ) : null}
+      {known && active ? (
+        mode === 'add' ? (
+          <form className="tb-row tb-inline-form" onSubmit={submitAdd}>
+            <input
+              className="tb-input"
+              aria-label={`New item for ${active.title}`}
+              placeholder="New item"
+              value={draft}
+              maxLength={CHECKLIST_ITEM_TEXT_MAX}
+              autoFocus
+              enterKeyHint="done"
+              onChange={event => setDraft(event.target.value)}
+            />
+            <button type="submit" className="tb-btn tb-btn--gold" disabled={busy || !draft.trim()}>add</button>
+            <button type="button" className="tb-btn" onClick={() => { setMode('view'); setDraft(''); }}>done</button>
+          </form>
+        ) : (
+          <div className="tb-row">
+            {editing ? (
+              <button type="button" className="tb-btn" onClick={event => { blurIfPointer(event); setMode('view'); }}>done</button>
+            ) : (
+              <>
+                <button type="button" className="tb-btn" disabled={busy} onClick={() => setMode('add')}>
+                  add
+                </button>
+                <button
+                  type="button"
+                  className="tb-btn"
+                  disabled={busy || active.items.length === 0}
+                  onClick={event => { blurIfPointer(event); setMode('edit'); }}
+                >
+                  edit
+                </button>
+              </>
+            )}
+          </div>
+        )
       ) : null}
       <ControlProblem
         unreadable={liveValueProblem({ status, stale }, 'the checklists')}
@@ -485,8 +556,9 @@ function TabletChecklistCard({ onError }: { onError: (message: string) => void }
 }
 
 /**
- * What the pinned card shows and a clear button. Pinning a question is a button on a
- * chat row or a Needs-you row; topic entry stays on the dashboard.
+ * What the pinned card shows, with a clear button beside it. Only one thing is ever
+ * pinned, so this stays a slim strip. Pinning a question is a button on a chat row or
+ * a Needs-you row; topic entry stays on the dashboard.
  */
 function TabletPinnedCard({ onError }: { onError: (message: string) => void }) {
   const { card, status, stale, retry, busy, clear } = usePinnedCardControls(onError);
@@ -494,8 +566,8 @@ function TabletPinnedCard({ onError }: { onError: (message: string) => void }) {
   return (
     <section className="tb-card tb-pinned" aria-label="Pinned on screen">
       <div className="tb-eyebrow"><span>pinned on screen</span></div>
-      <p className={'tb-pinned-text' + (readout.empty ? ' is-empty' : '')}>{readout.text}</p>
-      <div className="tb-row">
+      <div className="tb-strip">
+        <p className={'tb-pinned-text' + (readout.empty ? ' is-empty' : '')}>{readout.text}</p>
         <button
           type="button"
           className="tb-btn"
@@ -511,6 +583,51 @@ function TabletPinnedCard({ onError }: { onError: (message: string) => void }) {
         onRetry={retry}
         className="tb-note tb-note--problem"
       />
+    </section>
+  );
+}
+
+/**
+ * The status line: the "now" slot on the bottom bar (and /overlay/status). Type and
+ * set; clear empties it. Edits the raw text, so `{counter:deaths}` stays live.
+ */
+function TabletStatusCard({ onError }: { onError: (message: string) => void }) {
+  const editor = useStreamStatusEditor(onError);
+  const unknown = editor.saved === null;
+  return (
+    <section className="tb-card tb-status" aria-label="Stream status">
+      <div className="tb-eyebrow"><span>status · bottom bar</span></div>
+      <form
+        className="tb-row tb-inline-form"
+        onSubmit={event => { event.preventDefault(); if (editor.dirty) void editor.save(); }}
+      >
+        <input
+          className="tb-input"
+          aria-label="Stream status"
+          placeholder={unknown ? (editor.failed ? 'Could not read the status' : 'Loading…') : 'What you are up to'}
+          value={editor.draft}
+          maxLength={STREAM_STATUS_MAX_LENGTH}
+          disabled={unknown}
+          enterKeyHint="done"
+          onChange={event => editor.setDraft(event.target.value)}
+        />
+        <button type="submit" className={'tb-btn' + (editor.dirty ? ' tb-btn--gold' : '')} disabled={editor.busy || !editor.dirty}>
+          set
+        </button>
+        <button
+          type="button"
+          className="tb-btn"
+          disabled={editor.busy || unknown || (editor.saved === '' && editor.draft === '')}
+          onClick={event => { blurIfPointer(event); void editor.clear(); }}
+        >
+          clear
+        </button>
+      </form>
+      {editor.failed ? (
+        <p className="tb-note tb-note--problem">
+          Could not read the status. <button type="button" className="tb-btn" onClick={editor.retry}>Retry</button>
+        </p>
+      ) : null}
     </section>
   );
 }
@@ -766,7 +883,10 @@ export function TabletPage() {
           <TabletPads portrait={portrait} dimmed={onBreak && mutedNow === true} onError={reportProblem} />
           <div className="tb-dock">
             <TabletChecklistCard onError={reportProblem} />
-            <TabletPinnedCard onError={reportProblem} />
+            <div className="tb-dock-side">
+              <TabletPinnedCard onError={reportProblem} />
+              <TabletStatusCard onError={reportProblem} />
+            </div>
           </div>
         </div>
         <div className="tb-right">
