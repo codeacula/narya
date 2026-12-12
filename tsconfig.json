@@ -24,6 +24,6 @@
     // Vite's client types (import.meta.env and the side-effect CSS imports).
     "types": ["bun", "node", "vite/client"]
   },
-  "include": ["src", "vite.config.ts"],
+  "include": ["src", "scripts", "vite.config.ts"],
   "references": []
 }

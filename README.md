@@ -166,6 +166,17 @@ because they can't be derived:
 
 ## Build, test, and deploy
 
+To run Narya for a stream, use one command:
+
+```sh
+bun run stream      # git pull, install, typecheck, build, then start (Ctrl+C stops it)
+```
+
+It refuses to start if Narya is already running, carries on with the local code if the
+pull fails (offline, local edits), and stops without starting if the typecheck or build
+fails, leaving the last good `dist/` in place. tsc and Vite run on Bun's runtime, so it
+does not need a working system `node`. See `scripts/stream.ts`.
+
 ```sh
 bun run typecheck   # tsc --noEmit
 bun test            # bun:test suite, *.test.ts colocated with source

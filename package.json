@@ -11,6 +11,7 @@
     "dev:client": "vite",
     "dev:server": "STREAMER_TOOLS_REDIS_PREFIX=dev bun --watch src/server/index.ts",
     "start": "bun src/server/index.ts",
+    "stream": "bun scripts/stream.ts",
     "build": "tsc && vite build",
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
