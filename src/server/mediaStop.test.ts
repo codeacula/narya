@@ -15,6 +15,7 @@ const { default: express } = await import('express');
 const { config } = await import('./config');
 const { getOverlayToken, isOverlayEvent, requireDashboardToken } = await import('./auth');
 const { registerMediaStopRoutes, stopAllMedia } = await import('./mediaStop');
+const { SEEDED_QUEUE_IDS, getPlaybackEngine } = await import('./queues');
 
 beforeEach(() => {
   emitted.length = 0;
@@ -25,6 +26,40 @@ describe('stop all media', () => {
     const payload = stopAllMedia(Date.parse('2026-12-11T20:42:00.000Z'));
     expect(payload).toEqual({ stoppedAt: '2026-12-11T20:42:00.000Z' });
     expect(emitted).toEqual([{ event: 'media:stop', payload: { stoppedAt: '2026-12-11T20:42:00.000Z' } }]);
+  });
+
+  // Stop all means everything: what is playing in every queue ends (and is told to stop),
+  // and nothing waiting starts afterwards.
+  test('ends what is playing and clears what is waiting in every queue', () => {
+    const engine = getPlaybackEngine();
+    const started: string[] = [];
+    const stopped: string[] = [];
+    const item = (label: string, video = false) => ({
+      label,
+      kind: 'clip' as const,
+      video,
+      run: () => { started.push(label); },
+      stop: () => { stopped.push(label); },
+    });
+    engine.enqueue(SEEDED_QUEUE_IDS.alerts, item('raid alert', true));
+    engine.enqueue(SEEDED_QUEUE_IDS.alerts, item('sub alert'));
+    engine.enqueue(SEEDED_QUEUE_IDS.media, item('dinosaur'));
+    engine.enqueue(SEEDED_QUEUE_IDS.media, item('quack'));
+    engine.enqueue(SEEDED_QUEUE_IDS.tts, item('hello chat'));
+    emitted.length = 0;
+
+    stopAllMedia(Date.parse('2026-12-11T20:42:00.000Z'));
+
+    expect(started).toEqual(['raid alert', 'dinosaur', 'hello chat']);
+    expect(stopped.sort()).toEqual(['dinosaur', 'hello chat', 'raid alert']);
+    for (const queue of engine.snapshot().queues) {
+      expect(queue.current).toBeNull();
+      expect(queue.waiting).toEqual([]);
+    }
+    // The overlays still get the stop, and operators see the emptied queues.
+    expect(emitted.map(entry => entry.event).sort()).toEqual(['media:stop', 'queues:updated']);
+    const updated = emitted.find(entry => entry.event === 'queues:updated')!.payload as { queues: unknown[] };
+    expect(updated).toEqual(engine.snapshot());
   });
 
   // Without this the event would never reach /overlay/sounds or /overlay/clips, which
