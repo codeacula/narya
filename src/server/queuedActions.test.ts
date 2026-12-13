@@ -68,7 +68,7 @@ const speech = (template: string) => step('tts_speak', { template });
 const chat = (template: string) => step('send_chat', { template, sender: 'bot' });
 
 function action(id: string, queueId: string | null, steps: ActionStep[], overrides: Partial<Action> = {}): Action {
-  return { id, name: id, description: '', enabled: true, quickDisable: false, queueId, steps, createdAt: '', updatedAt: '', ...overrides };
+  return { id, name: id, description: '', enabled: true, queueId, steps, createdAt: '', updatedAt: '', ...overrides };
 }
 
 let store: ReturnType<typeof memoryStore>;
@@ -81,7 +81,6 @@ let chatSent: string[];
 let actions: Map<string, Action>;
 let timeouts: number[];
 let pendingDelays: Array<{ ms: number; resolve: () => void }>;
-let muted: boolean;
 let ttsEnabled: boolean;
 let changes: PlaybackQueuesState[];
 let counters: Record<string, number>;
@@ -119,7 +118,6 @@ beforeEach(() => {
   chatSent = [];
   timeouts = [];
   pendingDelays = [];
-  muted = false;
   ttsEnabled = true;
   changes = [];
   counters = { deaths: 41 };
@@ -166,7 +164,6 @@ beforeEach(() => {
       chatSent.push(message);
     },
     delay: ms => new Promise<void>(resolve => { pendingDelays.push({ ms, resolve }); }),
-    isMuted: () => muted,
     adjustCounter: (id, mode, amount) => {
       const key = id.replace(/^counter-/, '');
       counters[key] = mode === 'add' ? (counters[key] ?? 0) + amount : amount;
@@ -327,17 +324,22 @@ describe('an Action with a queue is one queue item', () => {
     expect(out.map(entry => entry.what)).toEqual(['Test!']);
   });
 
-  test('a media command (quickDisable) held in a queue does not play if the mute is on when it comes up', async () => {
-    add(action('Busy', 'media', [media('quack')]));
-    add(action('Fart', 'media', [media('cheer')], { quickDisable: true }));
-    await executor.runAction('Busy', {});
-    await executor.runAction('Fart', {});
+  test('a paused Media queue holds a clip redeem, and it plays when Media is resumed', async () => {
+    // Pause Media queue replaced the media mute: hold, never drop.
+    add(action('Play: dinosaur', 'media', [media('dinosaur')]));
+    engine.pause('media');
+    const result = await executor.runAction('Play: dinosaur', { actor: 'Ada', login: 'ada' }, { source: 'Dinosaur (reward)' });
     await settle();
-    muted = true;
-    ackAll();
-    await settle();
-    expect(out.map(entry => entry.what)).toEqual(['/sounds/quack.mp3']);
+    expect(result.queued).toMatchObject({ queueId: 'media', queueName: 'Media' });
+    expect(out).toEqual([]);
     expect(playing('media')).toBeNull();
+    expect(waiting('media').map(item => item.label)).toEqual(['Play: dinosaur · ada']);
+
+    engine.resume('media');
+    await settle();
+    expect(out.map(entry => entry.what)).toEqual(['/clips/dinosaur.mp4']);
+    expect(playing('media')?.label).toBe('Play: dinosaur · ada');
+    expect(waiting('media')).toHaveLength(0);
   });
 });
 

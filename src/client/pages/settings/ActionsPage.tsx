@@ -74,7 +74,7 @@ import {
 import { actionBarState, changedFieldCount, groupRows } from './workbenchLogic';
 import { MediaAssetPicker } from './MediaAssetPicker';
 
-const EMPTY_DRAFT: ActionUpsert = { name: '', description: '', enabled: true, quickDisable: false, steps: [] };
+const EMPTY_DRAFT: ActionUpsert = { name: '', description: '', enabled: true, steps: [] };
 
 /** The tokens a template may interpolate. Absent ones render empty, never as literals. */
 const TEMPLATE_HINT = 'Tokens: {actor} {login} {message} {input} {args} {arg1} {rest} {rewardTitle} {amount} {tier} {months} {category} {module}';

@@ -109,7 +109,6 @@ type ActionRow = {
   name: string;
   description: string;
   enabled: number;
-  quickDisable: number;
   queueId: string | null;
   createdAt: string;
   updatedAt: string;
@@ -124,14 +123,17 @@ type StepRow = {
   position: number;
 };
 
+// actions.quick_disable (the retired media mute's "Media command" flag) is no longer read
+// or written here. The column stays, readable, for the one-time move of those Actions
+// into the Media queue (mapActionsToQueues in queues.ts) and for inspection.
 const listActionRows = db.prepare(`
-  select id, name, description, enabled, quick_disable as quickDisable, queue_id as queueId, created_at as createdAt, updated_at as updatedAt
+  select id, name, description, enabled, queue_id as queueId, created_at as createdAt, updated_at as updatedAt
   from actions
   order by name collate nocase
 `);
 
 const getActionRow = db.prepare(`
-  select id, name, description, enabled, quick_disable as quickDisable, queue_id as queueId, created_at as createdAt, updated_at as updatedAt
+  select id, name, description, enabled, queue_id as queueId, created_at as createdAt, updated_at as updatedAt
   from actions
   where id = ?
 `);
@@ -150,13 +152,13 @@ const listStepRows = db.prepare(`
 `);
 
 const insertActionRow = db.prepare(`
-  insert into actions (id, name, description, enabled, quick_disable, queue_id, created_at, updated_at)
-  values (?, ?, ?, ?, ?, ?, ?, ?)
+  insert into actions (id, name, description, enabled, queue_id, created_at, updated_at)
+  values (?, ?, ?, ?, ?, ?, ?)
 `);
 
 const updateActionRow = db.prepare(`
   update actions
-  set name = ?, description = ?, enabled = ?, quick_disable = ?, queue_id = ?, updated_at = ?
+  set name = ?, description = ?, enabled = ?, queue_id = ?, updated_at = ?
   where id = ?
 `);
 
@@ -447,7 +449,6 @@ export function normalizeActionUpsert(body: unknown): ActionUpsert {
     name,
     description,
     enabled: typeof value.enabled === 'boolean' ? value.enabled : true,
-    quickDisable: typeof value.quickDisable === 'boolean' ? value.quickDisable : false,
     ...normalizeQueueId(value.queueId),
     steps: normalizeSteps(value.steps),
   };
@@ -477,8 +478,8 @@ const createActionRecord = db.transaction((settings: ActionUpsert) => {
   // "Play: X" lands in Media and a new alert in Alerts.
   const queueId = settings.queueId !== undefined
     ? settings.queueId
-    : defaultQueueIdForAction(settings.steps, settings.quickDisable);
-  insertActionRow.run(id, settings.name, settings.description, settings.enabled ? 1 : 0, settings.quickDisable ? 1 : 0, queueId, now, now);
+    : defaultQueueIdForAction(settings.steps);
+  insertActionRow.run(id, settings.name, settings.description, settings.enabled ? 1 : 0, queueId, now, now);
   saveSteps(id, settings.steps, now);
   return id;
 });
@@ -487,7 +488,7 @@ const updateActionRecord = db.transaction((id: string, settings: ActionUpsert, c
   const now = new Date().toISOString();
   // Absent = keep: an editor that does not send the field must not clear it on save.
   const queueId = settings.queueId !== undefined ? settings.queueId : currentQueueId;
-  updateActionRow.run(settings.name, settings.description, settings.enabled ? 1 : 0, settings.quickDisable ? 1 : 0, queueId, now, id);
+  updateActionRow.run(settings.name, settings.description, settings.enabled ? 1 : 0, queueId, now, id);
   saveSteps(id, settings.steps, now);
 });
 
@@ -521,7 +522,6 @@ function rowToAction(row: ActionRow): Action {
     name: row.name,
     description: row.description,
     enabled: row.enabled === 1,
-    quickDisable: row.quickDisable === 1,
     queueId: row.queueId ?? null,
     steps: (listStepRows.all(row.id) as StepRow[]).map(rowToStep),
     createdAt: row.createdAt,

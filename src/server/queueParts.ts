@@ -9,8 +9,8 @@ import { queuePartId } from '../shared/queueIds';
  * broadcast. The item finishes when every part has been reported done AND every step
  * has been dispatched (a delayed sound has not gone out yet while the banner is up).
  *
- * A part that never reaches an overlay (TTS turned off, the engine failed, the run was
- * muted) is settled here by the server, so it cannot hold the queue until the timeout.
+ * A part that never reaches an overlay (TTS turned off, the engine failed, the text
+ * rendered empty) is settled here by the server, so it cannot hold the queue until the timeout.
  * Acks are idempotent: a second page (or a replayed ack) for a part already reported is
  * a no-op, so it cannot count toward another part.
  */

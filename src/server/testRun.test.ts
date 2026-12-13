@@ -102,7 +102,7 @@ function stepOf(type: ActionStepType, index = 0): ActionStep {
 
 function actionOf(steps: ActionStep[]): Action {
   return {
-    id: 'action-1', name: 'Everything', description: '', enabled: true, quickDisable: false, queueId: null, steps,
+    id: 'action-1', name: 'Everything', description: '', enabled: true, queueId: null, steps,
     createdAt: '2026-12-10T00:00:00.000Z', updatedAt: '2026-12-10T00:00:00.000Z',
   };
 }
@@ -343,7 +343,7 @@ describe('a trigger test run', () => {
   let actionId = '';
   beforeAll(() => {
     actionId = createAction({
-      name: 'testRun.test raid thanks', description: '', enabled: true, quickDisable: false,
+      name: 'testRun.test raid thanks', description: '', enabled: true,
       steps: [{ type: 'send_chat', enabled: true, delayMs: 0, payload: { template: 'thanks {actor}', sender: 'bot' } }],
     }).id;
   });
@@ -445,7 +445,7 @@ describe('routes', () => {
     });
 
     timeoutActionId = createAction({
-      name: 'testRun.test timeout', description: '', enabled: true, quickDisable: false,
+      name: 'testRun.test timeout', description: '', enabled: true,
       steps: [{
         type: 'twitch_timeout', enabled: true, delayMs: 0,
         payload: { loginTemplate: '{arg1}', secondsTemplate: '{arg2}', reasonTemplate: '{rest2}' },

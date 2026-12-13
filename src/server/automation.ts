@@ -2,7 +2,6 @@ import type { ActionExecutor } from './actionExecutor';
 import { createActionExecutor } from './actionExecutor';
 import { getCategoryModule, getCategoryModulesResponse } from './categoryModules';
 import { resolveMediaAssetForPlayback } from './mediaAssets';
-import { getMediaMuted } from './mediaMute';
 import { playbackQueuePort } from './queues';
 import type { RuntimeState } from './runtime';
 import type { TriggerDispatcher } from './triggerDispatcher';
@@ -28,9 +27,10 @@ export function initAutomation(state: RuntimeState): void {
   executor = createActionExecutor({
     resolveMedia: resolveMediaAssetForPlayback,
     state,
-    isMuted: () => getMediaMuted(),
-    // An Action with a queue waits in it as one item (Q·2). Tablet sound and clip pads
-    // do not come through here: they are the operator pressing a button live.
+    // An Action with a queue waits in it as one item (Q·2). Pausing a queue holds its
+    // items until it is resumed; that is what the retired media mute became (Pause
+    // Media queue). Tablet sound and clip pads do not come through here: they are the
+    // operator pressing a button live.
     queue: playbackQueuePort(),
   });
   dispatcher = createTriggerDispatcher({

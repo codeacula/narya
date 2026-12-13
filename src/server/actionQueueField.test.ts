@@ -1,5 +1,5 @@
 import { afterAll, beforeEach, describe, expect, test } from 'bun:test';
-import type { ActionStepInput } from '../shared/api';
+import type { ActionStepInput, ActionUpsert } from '../shared/api';
 import { playActionUpsert } from '../client/pages/settings/quickMedia';
 import { createAction, getActionById, normalizeActionUpsert, updateAction } from './actions';
 import { db } from './db';
@@ -181,7 +181,8 @@ describe('Action.queueId', () => {
     expect(createAction({ name: 'Redeem', description: '', enabled: true, steps: [media()] }).queueId).toBe('media');
     expect(createAction({ name: 'Speak', description: '', enabled: true, steps: [tts()] }).queueId).toBe('tts');
     expect(createAction({ name: 'Reply', description: '', enabled: true, steps: [chat(), obs(), ban()] }).queueId).toBeNull();
-    expect(createAction({ name: 'Muted reply', description: '', enabled: true, quickDisable: true, steps: [chat()] }).queueId).toBe('media');
+    // The retired media-mute flag no longer picks a queue: a stale client sending it is ignored.
+    expect(createAction({ name: 'Muted reply', description: '', enabled: true, quickDisable: true, steps: [chat()] } as ActionUpsert).queueId).toBeNull();
   });
 
   test('a "Play: X" Action from the trigger editor lands in Media', () => {

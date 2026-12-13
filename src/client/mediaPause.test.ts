@@ -62,9 +62,9 @@ describe('Pause/Resume Media queue', () => {
 });
 
 /**
- * The master media mute ("Mute media commands", which dropped "media commands") is
- * gone; the control is Pause/Resume Media queue, which holds them. No source shows the
- * old words any more. Comments may still say where the control came from.
+ * The master media mute (its old label, and the "media commands" it dropped) is gone;
+ * the control is Pause/Resume Media queue, which holds them. No source shows the old
+ * words any more. Comments may still say where the control came from.
  */
 const SRC = join(import.meta.dir, '..');
 
@@ -81,7 +81,7 @@ function copyLines(text: string): string[] {
   return text.split('\n').filter(line => !/^\s*(\/\/|\*|\/\*|\{\/\*|--)/.test(line));
 }
 
-const OLD_WORDING = [/mute media/i, /media commands? (are )?muted/i, /\bmedia commands?\b/i, /MEDIA_MUTE_LABEL|MEDIA_COMMAND_LABEL/, /Quick[- ]Disable/i];
+const OLD_WORDING = [/mute\s+media/i, /media commands? (are )?muted/i, /\bmedia commands?\b/i, /MEDIA_MUTE_LABEL|MEDIA_COMMAND_LABEL/, /Quick[- ]Disable/i];
 
 describe('the old media mute wording is gone', () => {
   test('no client, server or shared source shows it', () => {

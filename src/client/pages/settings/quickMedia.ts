@@ -79,7 +79,6 @@ export function playActionUpsert(asset: Pick<MediaAsset, 'id' | 'label'>, action
     name: playActionName(asset.label, actions),
     description: '',
     enabled: true,
-    quickDisable: false,
     steps: [{ type: 'play_media', enabled: true, delayMs: 0, payload: { assetIds: [asset.id], selection: 'first' } }],
   };
 }

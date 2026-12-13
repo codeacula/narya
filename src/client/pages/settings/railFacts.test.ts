@@ -3,7 +3,7 @@ import type { Action, AutomationTrigger, CategoryModule, MediaAsset } from '../.
 import { railFacts } from './railFacts';
 
 const action = (id: string): Action => ({
-  id, name: id, description: '', enabled: true, quickDisable: false, queueId: null, steps: [], createdAt: '', updatedAt: '',
+  id, name: id, description: '', enabled: true, queueId: null, steps: [], createdAt: '', updatedAt: '',
 });
 
 const trigger = (id: string, actionIds: string[]): AutomationTrigger => ({

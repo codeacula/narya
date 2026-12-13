@@ -122,8 +122,6 @@ export type ActionExecutorDeps = {
   randomIndex?: (length: number) => number;
   newId?: () => string;
   now?: () => Date;
-  /** The master media mute. When true, a quickDisable Action is skipped silently. */
-  isMuted?: () => boolean;
   /** Seam for tests: applies (or removes) the wind-down title suffix. */
   applyWindDownTitle?: (port: WindDownTitlePort, active: boolean) => Promise<void>;
   /** `sourceLogin` is the invoking viewer, so moderation can take a viewer-derived topic down. */
@@ -221,7 +219,6 @@ export function createActionExecutor(deps: ActionExecutorDeps): ActionExecutor {
     randomIndex = (length: number) => Math.floor(Math.random() * length),
     newId = () => crypto.randomUUID(),
     now = () => new Date(),
-    isMuted = () => false,
     applyWindDownTitle = applyWindDownTitleImpl,
     setPinnedTopic = (text, sourceLogin, messageId) => { setPinnedTopicImpl(text, Date.now(), sourceLogin, messageId); },
     clearPinnedCard = clearPinnedCardImpl,
@@ -814,14 +811,7 @@ export function createActionExecutor(deps: ActionExecutorDeps): ActionExecutor {
     };
 
     const start = (itemId: string) => {
-      // The master media mute is checked again when the item plays: a Media item held
-      // while the operator muted must not play over the mute.
-      const muted = action.quickDisable && isMuted();
-      const partIds = port.parts.open(itemId, muted ? 0 : outputs.length);
-      if (muted) {
-        port.parts.dispatched(itemId);
-        return;
-      }
+      const partIds = port.parts.open(itemId, outputs.length);
       let nextPart = 0;
       const fail = (entry: QueuedStep, detail: string) => {
         console.error(`Actions: queued step ${entry.step.id} (${entry.step.type}) failed: ${detail}`);
@@ -902,15 +892,9 @@ export function createActionExecutor(deps: ActionExecutorDeps): ActionExecutor {
       return { actionId, status: 'skipped', steps: [], ranAt };
     }
 
-    // Master media mute: an opted-in Action is skipped silently while muted. This is
-    // the single choke point, so every source — command, reward, manual, module —
-    // honors it uniformly, and a skipped run broadcasts nothing (no media:play, no
-    // overlay:text), so overlays stay quiet with no new play path.
-    if (action.quickDisable && isMuted()) {
-      return { actionId, status: 'skipped', steps: [], ranAt };
-    }
-
     // A Settings test is the operator previewing the overlay output: it plays at once.
+    // Otherwise a queued Action waits its turn, and a paused queue (Pause Media queue)
+    // holds it until resumed. Nothing here drops a run for being "muted" any more.
     if (action.queueId && queue && !options?.test) {
       const queued = runQueued(action, action.queueId, queue, context, options ?? {}, ranAt);
       if (queued) return queued;

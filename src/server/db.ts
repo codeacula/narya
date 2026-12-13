@@ -613,9 +613,11 @@ db.exec(`
     updated_at text not null
   );
 
-  -- Single-row master switch: while muted = 1, the executor skips any Action whose
-  -- quick_disable flag is set. Persisted (survives restart) unlike the in-memory
-  -- overlay-placeholder flag, because a mid-stream restart must not silently un-mute.
+  -- Retired (2026-12): the master media mute's single row. Nothing writes it any more;
+  -- Pause Media queue replaced it. Kept, readable, for migrateMediaMuteIntoPause
+  -- (queues.ts), which starts the Media queue paused once if this was muted = 1 at
+  -- upgrade. While it was live, muted = 1 made the executor skip every Action whose
+  -- quick_disable flag was set.
   create table if not exists media_mute (
     id integer primary key check (id = 1),
     muted integer not null default 0
@@ -623,8 +625,8 @@ db.exec(`
 
   -- Playback queues (queues.ts, playbackQueue.ts): what takes the screen or speakers
   -- waits its turn in one. Only the queues live here; the items waiting in them are in
-  -- memory and a restart forgets them. The paused flag is persisted for the same reason as
-  -- media_mute: a mid-stream restart must not silently start a held queue playing.
+  -- memory and a restart forgets them. The paused flag is persisted so a mid-stream
+  -- restart never silently starts a held queue playing (Pause Media queue relies on it).
   -- Names are unique ignoring case, so "Media" and "media" cannot both exist.
   create table if not exists queues (
     id text primary key,
@@ -1135,6 +1137,9 @@ addColumnIfMissing('app_config', 'obs_scene_prefix', "text not null default 'Sce
 addColumnIfMissing('app_config', 'sound_button_volume', 'real not null default 0.2');
 // Redis stream target for the automation event bus (see redis.ts).
 addColumnIfMissing('app_config', 'redis_url', "text not null default ''");
+// Retired with the media mute (2026-12): no longer read or written by actions.ts. Kept
+// (and readable) for mapActionsToQueues, which moved these Actions into Media, and so
+// an old database keeps its data. Never dropped.
 addColumnIfMissing('actions', 'quick_disable', 'integer not null default 0');
 addColumnIfMissing('actions', 'queue_id', 'text');
 addColumnIfMissing('stream_sessions', 'discord_announce_error', 'text');

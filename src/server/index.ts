@@ -21,9 +21,8 @@ import {
   migrateQuackCommandIntoAction,
 } from './legacyMigration';
 import { registerMediaAssetRoutes } from './mediaAssets';
-import { registerMediaMuteRoutes } from './mediaMute';
 import { registerMediaStopRoutes } from './mediaStop';
-import { migrateActionsIntoQueues, registerQueueRoutes } from './queues';
+import { migrateActionsIntoQueues, migrateMediaMuteIntoPause, registerQueueRoutes } from './queues';
 import { registerHoldingSceneRoutes } from './holdingScenes';
 import { registerPinnedCardRoutes } from './pinnedCard';
 import { registerScreenChatRoutes } from './screenChat';
@@ -78,6 +77,9 @@ migrateQuackCommandIntoAction();
 // then (once) every existing Action into its default queue. After every migration above
 // that creates Actions, so a fresh install's !quack lands in Media too.
 migrateActionsIntoQueues();
+// The retired master media mute: if it was on at upgrade, Media starts paused (once).
+// After the queues exist, before anything can enqueue.
+migrateMediaMuteIntoPause();
 initAutomation(runtimeState);
 // The four commands the dashboard chat bar used to parse client-side, seeded as
 // ordinary editable Action + trigger rows rather than special-cased code paths.
@@ -187,7 +189,6 @@ registerHoldingSceneRoutes(app);
 registerPinnedCardRoutes(app);
 registerChecklistRoutes(app);
 registerScreenChatRoutes(app);
-registerMediaMuteRoutes(app);
 registerMediaStopRoutes(app);
 registerQueueRoutes(app);
 registerWindDownRoutes(app);

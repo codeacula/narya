@@ -13,7 +13,6 @@ const raid: Action = {
   name: 'Raid alert',
   description: '',
   enabled: true,
-  quickDisable: false,
   queueId: null,
   createdAt: '',
   updatedAt: '',

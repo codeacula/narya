@@ -1112,11 +1112,6 @@ export type OverlayAdBreak = {
   endsAt: string | null;
 };
 
-/** `media:mute` WebSocket payload and the GET/PUT /api/automation/media-mute body. */
-export type MediaMuteState = {
-  muted: boolean;
-};
-
 /**
  * Freeform stream status line. Doubles as the GET /api/stream-status response and
  * the `status:updated` WebSocket payload.
@@ -1463,11 +1458,10 @@ export type Action = {
   name: string;
   description: string;
   enabled: boolean;
-  /** When true, the master media mute ("Mute media commands") silences this Action. */
-  quickDisable: boolean;
   /**
    * The playback queue the whole run waits in, as one item (see playbackQueue.ts).
-   * Null = no queue: the run starts at once, as it always did.
+   * Null = no queue: the run starts at once, as it always did. A paused queue holds
+   * the run until it is resumed (the Media queue's pause replaced the media mute).
    */
   queueId: string | null;
   steps: ActionStep[];
@@ -1479,11 +1473,10 @@ export type ActionUpsert = {
   name: string;
   description: string;
   enabled: boolean;
-  quickDisable: boolean;
   /**
    * Absent on create = the default for its steps (show_text → Alerts, else play_media
-   * → Media, else tts_speak → TTS, else none; quickDisable → Media). Absent on update =
-   * keep the current queue. Null = no queue. An unknown id is a 400.
+   * → Media, else tts_speak → TTS, else none). Absent on update = keep the current
+   * queue. Null = no queue. An unknown id is a 400.
    */
   queueId?: string | null;
   steps: ActionStepInput[];

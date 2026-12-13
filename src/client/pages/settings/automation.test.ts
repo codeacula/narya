@@ -212,7 +212,6 @@ describe('actionToUpsert', () => {
       name: 'Hype',
       description: '',
       enabled: true,
-      quickDisable: false,
       queueId: null,
       steps: [
         { id: 's1', position: 0, enabled: true, delayMs: 0, type: 'obs_transition', payload: {} },
@@ -228,26 +227,11 @@ describe('actionToUpsert', () => {
     ]);
   });
 
-  test('actionToUpsert carries quickDisable through', () => {
-    const action: Action = {
-      id: 'a1',
-      name: 'Fart',
-      description: '',
-      enabled: true,
-      quickDisable: true,
-      queueId: null,
-      steps: [],
-      createdAt: '2026-01-01T00:00:00.000Z',
-      updatedAt: '2026-01-01T00:00:00.000Z',
-    };
-    expect(actionToUpsert(action).quickDisable).toBe(true);
-  });
-
   // The editor's Queue picker starts from it, and a save sends it back unchanged, so
   // editing an Action's name never moves it out of (or into) a queue.
   test('carries the queue through, including "no queue"', () => {
     const base: Action = {
-      id: 'a1', name: 'Clip', description: '', enabled: true, quickDisable: false, queueId: 'media',
+      id: 'a1', name: 'Clip', description: '', enabled: true, queueId: 'media',
       steps: [], createdAt: '', updatedAt: '',
     };
     expect(actionToUpsert(base).queueId).toBe('media');
@@ -363,7 +347,6 @@ describe('validateAction', () => {
     name: 'Hype',
     description: '',
     enabled: true,
-    quickDisable: false,
     steps: [newStep('obs_transition')],
   };
 
@@ -1298,7 +1281,6 @@ describe('REDIS_SAFE_STEP_TYPES / redisUnsafeStepWarning', () => {
       name: 'Boss killed',
       description: '',
       enabled: true,
-      quickDisable: false,
       queueId: null,
       steps: [],
       createdAt: '2026-01-01T00:00:00.000Z',

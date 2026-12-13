@@ -99,17 +99,19 @@ export function seedPlaybackQueues(): void {
 
 /**
  * The queue an Action lands in when nobody picked one (Code's rule, 2026-12):
- * `quickDisable` → Media (that flag meant "silenced by the media mute"); else any
- * show_text → Alerts (a banner and its sound play together as one item); else any
- * play_media → Media; else any tts_speak → TTS; else none (chat replies, OBS, Twitch
- * moderation run at once). Disabled steps count: they are still what the Action is.
+ * `quickDisable` → Media (that flag meant "silenced by the media mute", which is now
+ * "held while Media is paused"); else any show_text → Alerts (a banner and its sound
+ * play together as one item); else any play_media → Media; else any tts_speak → TTS;
+ * else none (chat replies, OBS, Twitch moderation run at once). Disabled steps count:
+ * they are still what the Action is. Only the migration still has a quickDisable to
+ * pass; a new Action has none.
  *
  * A seeded queue the operator has since deleted is not recreated: the Action gets no
  * queue instead of pointing at one that is gone.
  */
 export function defaultQueueIdForAction(
   steps: ReadonlyArray<{ type: string }>,
-  quickDisable: boolean,
+  quickDisable = false,
   exists: (queueId: string) => boolean = queueId => queueStore.get(queueId) !== null,
 ): string | null {
   const has = (type: string) => steps.some(step => step.type === type);
@@ -152,6 +154,38 @@ export function mapActionsToQueues(database: Database = db): number {
 export function migrateActionsIntoQueues(): void {
   seedPlaybackQueues();
   runOnce(ACTIONS_INTO_QUEUES_MIGRATION, () => { mapActionsToQueues(db); });
+}
+
+export const MEDIA_MUTE_INTO_PAUSE_MIGRATION = '2026-12-media-mute-into-media-pause';
+
+/**
+ * Whether the retired master media mute was on. Its single-row table (media_mute) is
+ * left in place, unwritten, so this upgrade can read it; a database without the row (or
+ * the table) reads as off.
+ */
+export function legacyMediaMuted(database: Database = db): boolean {
+  const table = database.prepare("select 1 from sqlite_master where type = 'table' and name = 'media_mute'").get();
+  if (!table) return false;
+  const row = database.prepare('select muted from media_mute where id = 1').get() as { muted: number } | null;
+  return row?.muted === 1;
+}
+
+/**
+ * The master media mute ("Mute media commands") became pausing the Media queue. If the
+ * mute was on when Narya was upgraded, Media starts paused, so nothing the operator had
+ * silenced starts playing on its own. Once per database: after this, the Media queue's
+ * own paused flag is the only switch, and resuming it is never undone by a restart. A
+ * Media queue the operator deleted is not recreated. Returns whether it paused Media.
+ */
+export function migrateMediaMuteIntoPause(database: Database = db): boolean {
+  let paused = false;
+  runOnce(MEDIA_MUTE_INTO_PAUSE_MIGRATION, () => {
+    if (!legacyMediaMuted(database)) return;
+    const result = database.prepare('update queues set paused = 1, updated_at = ? where id = ? and paused = 0')
+      .run(new Date().toISOString(), SEEDED_QUEUE_IDS.media) as { changes: number };
+    paused = result.changes > 0;
+  });
+  return paused;
 }
 
 export function createQueue(rawName: unknown): QueueRow {

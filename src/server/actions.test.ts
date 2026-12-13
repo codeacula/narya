@@ -324,20 +324,19 @@ describe('actions persistence', () => {
   });
 });
 
-describe('quickDisable persistence', () => {
-  test('defaults to false and round-trips through create/read', () => {
-    const created = createAction(upsert());
-    expect(created.quickDisable).toBe(false);
-    expect(getActionById(created.id)!.quickDisable).toBe(false);
+describe('the retired quickDisable flag (the media mute\'s "Media command")', () => {
+  test('is neither returned nor taken by the API', () => {
+    const created = createAction(upsert([step()], { name: 'Fart', quickDisable: true }));
+    expect('quickDisable' in created).toBe(false);
+    expect('quickDisable' in getActionById(created.id)!).toBe(false);
+    expect(db.prepare('select quick_disable as flag from actions where id = ?').get(created.id)).toEqual({ flag: 0 });
   });
 
-  test('persists quickDisable = true and can be toggled back off', () => {
-    const created = createAction(upsert([step()], { name: 'Fart', quickDisable: true }));
-    expect(created.quickDisable).toBe(true);
-
-    const updated = updateAction(created.id, upsert([step()], { name: 'Fart', quickDisable: false }));
-    expect(updated.quickDisable).toBe(false);
-    expect(getActionById(created.id)!.quickDisable).toBe(false);
+  test('a stored flag stays readable in the column, and a save leaves it alone', () => {
+    const created = createAction(upsert([step()], { name: 'Old media command' }));
+    db.prepare('update actions set quick_disable = 1 where id = ?').run(created.id);
+    updateAction(created.id, upsert([step()], { name: 'Old media command, renamed' }));
+    expect(db.prepare('select quick_disable as flag from actions where id = ?').get(created.id)).toEqual({ flag: 1 });
   });
 });
 
