@@ -1,0 +1,259 @@
+import type { Database } from 'bun:sqlite';
+import type express from 'express';
+import type { PlaybackQueuesState } from '../shared/api';
+import { db, isUniqueConstraintError, runOnce } from './db';
+import { HttpRouteError, handle } from './http';
+import { createPlaybackEngine, type PlaybackEngine, type QueueRow, type QueueStore } from './playbackQueue';
+import { broadcast } from './realtime';
+
+/**
+ * The playback queues themselves: the `queues` table, the operator's REST surface, and
+ * the overlay's one write (the ack). The engine that plays items is playbackQueue.ts.
+ *
+ * Only the queues are stored. The items waiting in them live in the engine's memory, so
+ * a restart forgets them (like an Action's pending delays) but keeps every queue's
+ * paused switch.
+ */
+
+/** The three first-run queues. Fixed ids, so later migrations can point Actions at them. */
+export const SEEDED_QUEUE_IDS = { alerts: 'alerts', media: 'media', tts: 'tts' } as const;
+
+export const QUEUE_NAME_MAX = 40;
+
+type Row = {
+  id: string;
+  name: string;
+  position: number;
+  paused: number;
+  createdAt: string;
+  updatedAt: string;
+};
+
+const SELECT = 'select id, name, position, paused, created_at as createdAt, updated_at as updatedAt from queues';
+const selectAll = db.prepare(`${SELECT} order by position, created_at, id`);
+const selectOne = db.prepare(`${SELECT} where id = ?`);
+const selectByName = db.prepare(`${SELECT} where name = ? collate nocase`);
+const selectMaxPosition = db.prepare('select max(position) as position from queues');
+const selectCount = db.prepare('select count(*) as count from queues');
+const insertRow = db.prepare('insert into queues (id, name, position, paused, created_at, updated_at) values (?, ?, ?, 0, ?, ?)');
+const updatePaused = db.prepare('update queues set paused = ?, updated_at = ? where id = ?');
+const updateName = db.prepare('update queues set name = ?, updated_at = ? where id = ?');
+const updatePosition = db.prepare('update queues set position = ?, updated_at = ? where id = ?');
+const deleteRow = db.prepare('delete from queues where id = ?');
+
+function toQueue(row: Row): QueueRow {
+  return { ...row, paused: row.paused === 1 };
+}
+
+function requireQueue(id: string): QueueRow {
+  const row = selectOne.get(id) as Row | null;
+  if (!row) throw new HttpRouteError(404, 'Queue not found.');
+  return toQueue(row);
+}
+
+function parseName(value: unknown): string {
+  if (typeof value !== 'string') throw new HttpRouteError(400, 'Queue name must be text.');
+  const name = value.trim();
+  if (!name) throw new HttpRouteError(400, 'Queue name is required.');
+  if (name.length > QUEUE_NAME_MAX) throw new HttpRouteError(400, `Queue name must be ${QUEUE_NAME_MAX} characters or fewer.`);
+  return name;
+}
+
+function nameTaken(name: string): never {
+  throw new HttpRouteError(409, `There is already a queue called "${name}".`);
+}
+
+/** The SQLite store the engine reads. Paused is read on every pass, never cached. */
+export const queueStore: QueueStore = {
+  list: () => (selectAll.all() as Row[]).map(toQueue),
+  get: id => {
+    const row = selectOne.get(id) as Row | null;
+    return row ? toQueue(row) : null;
+  },
+  setPaused: (id, paused) => {
+    updatePaused.run(paused ? 1 : 0, new Date().toISOString(), id);
+    return queueStore.get(id);
+  },
+};
+
+/**
+ * Alerts, Media and TTS, once per database. runOnce rather than "insert if missing" so a
+ * queue the operator deleted stays deleted. Safe to call more than once and from any
+ * boot step that needs the queues to exist first.
+ */
+export function seedPlaybackQueues(): void {
+  runOnce('seed-playback-queues', () => {
+    const now = new Date().toISOString();
+    const seeds: Array<[string, string]> = [
+      [SEEDED_QUEUE_IDS.alerts, 'Alerts'],
+      [SEEDED_QUEUE_IDS.media, 'Media'],
+      [SEEDED_QUEUE_IDS.tts, 'TTS'],
+    ];
+    seeds.forEach(([id, name], position) => {
+      db.prepare('insert or ignore into queues (id, name, position, paused, created_at, updated_at) values (?, ?, ?, 0, ?, ?)')
+        .run(id, name, position, now, now);
+    });
+  });
+}
+
+export function createQueue(rawName: unknown): QueueRow {
+  const name = parseName(rawName);
+  if (selectByName.get(name)) nameTaken(name);
+  const id = crypto.randomUUID();
+  const now = new Date().toISOString();
+  const max = (selectMaxPosition.get() as { position: number | null }).position;
+  try {
+    insertRow.run(id, name, max === null ? 0 : max + 1, now, now);
+  } catch (error) {
+    if (isUniqueConstraintError(error) && error.message.includes('queues.name')) nameTaken(name);
+    throw error;
+  }
+  return requireQueue(id);
+}
+
+export function renameQueue(id: string, rawName: unknown): QueueRow {
+  requireQueue(id);
+  const name = parseName(rawName);
+  const clash = selectByName.get(name) as Row | null;
+  if (clash && clash.id !== id) nameTaken(name);
+  try {
+    updateName.run(name, new Date().toISOString(), id);
+  } catch (error) {
+    if (isUniqueConstraintError(error) && error.message.includes('queues.name')) nameTaken(name);
+    throw error;
+  }
+  return requireQueue(id);
+}
+
+/** The new order must name every queue exactly once. */
+export function reorderQueues(value: unknown): QueueRow[] {
+  if (!Array.isArray(value) || !value.every(id => typeof id === 'string')) {
+    throw new HttpRouteError(400, 'The order must be a list of queue ids.');
+  }
+  const ids = value as string[];
+  const existing = queueStore.list().map(row => row.id);
+  const unique = new Set(ids);
+  if (unique.size !== ids.length || ids.length !== existing.length || !existing.every(id => unique.has(id))) {
+    throw new HttpRouteError(400, 'The order must list every queue exactly once.');
+  }
+  const now = new Date().toISOString();
+  db.transaction(() => {
+    ids.forEach((id, position) => { updatePosition.run(position, now, id); });
+  })();
+  return queueStore.list();
+}
+
+/**
+ * How many Actions send their run through this queue. Actions get their queue column in
+ * a later change; until that column exists no Action can use a queue, so this is 0.
+ */
+export function countActionsUsingQueue(queueId: string, database: Database = db): number {
+  const columns = database.prepare('pragma table_info(actions)').all() as Array<{ name: string }>;
+  if (!columns.some(column => column.name === 'queue_id')) return 0;
+  const row = database.prepare('select count(*) as count from actions where queue_id = ?').get(queueId) as { count: number };
+  return row.count;
+}
+
+/** Refuses the last queue (everything needs somewhere to wait) and one Actions use. */
+export function deleteQueue(id: string, queueInUse: (queueId: string) => number = countActionsUsingQueue): void {
+  const queue = requireQueue(id);
+  const count = (selectCount.get() as { count: number }).count;
+  if (count <= 1) throw new HttpRouteError(409, 'This is the last queue. Add another before deleting it.');
+  const users = queueInUse(id);
+  if (users > 0) {
+    throw new HttpRouteError(409, `"${queue.name}" is used by ${users} Action${users === 1 ? '' : 's'}. Move ${users === 1 ? 'it' : 'them'} to another queue first.`);
+  }
+  deleteRow.run(id);
+}
+
+let engine: PlaybackEngine | null = null;
+
+/** The one engine every producer enqueues into. Announces each change to operators. */
+export function getPlaybackEngine(): PlaybackEngine {
+  if (!engine) {
+    seedPlaybackQueues();
+    engine = createPlaybackEngine({
+      store: queueStore,
+      // Operator-only: queues:updated is deliberately not on OVERLAY_EVENTS (auth.ts).
+      // Labels carry viewer logins and trigger names.
+      onChange: state => { broadcast('queues:updated', state); },
+    });
+  }
+  return engine;
+}
+
+export type QueueRouteOptions = {
+  /** Seam for tests; defaults to the shared engine. */
+  engine?: () => PlaybackEngine;
+  queueInUse?: (queueId: string) => number;
+};
+
+/**
+ * Every /api/queues route is operator-only: requireDashboardToken gates /api, and none of
+ * them is on the overlay token's allowlists.
+ */
+export function registerQueueRoutes(app: express.Express, options: QueueRouteOptions = {}) {
+  const current = options.engine ?? getPlaybackEngine;
+  const queueInUse = options.queueInUse ?? countActionsUsingQueue;
+  const reply = (response: express.Response, status = 200) => {
+    response.status(status).json(current().snapshot() satisfies PlaybackQueuesState);
+  };
+  const body = (request: express.Request) => (request.body ?? {}) as Record<string, unknown>;
+
+  app.get('/api/queues', (_request, response) => { reply(response); });
+
+  app.post('/api/queues', handle((request, response) => {
+    createQueue(body(request).name);
+    current().notify();
+    reply(response, 201);
+  }));
+
+  // Registered before /api/queues/:id so "order" is never read as a queue id.
+  app.put('/api/queues/order', handle((request, response) => {
+    reorderQueues(body(request).ids);
+    current().notify();
+    reply(response);
+  }));
+
+  app.patch('/api/queues/:id', handle<{ id: string }>((request, response) => {
+    renameQueue(request.params.id, body(request).name);
+    current().notify();
+    reply(response);
+  }));
+
+  app.delete('/api/queues/:id', handle<{ id: string }>((request, response) => {
+    deleteQueue(request.params.id, queueInUse);
+    current().forgetQueue(request.params.id);
+    reply(response);
+  }));
+
+  app.post('/api/queues/:id/pause', handle<{ id: string }>((request, response) => {
+    if (!current().pause(request.params.id)) throw new HttpRouteError(404, 'Queue not found.');
+    reply(response);
+  }));
+
+  app.post('/api/queues/:id/resume', handle<{ id: string }>((request, response) => {
+    if (!current().resume(request.params.id)) throw new HttpRouteError(404, 'Queue not found.');
+    reply(response);
+  }));
+
+  app.post('/api/queues/:id/skip', handle<{ id: string }>((request, response) => {
+    requireQueue(request.params.id);
+    current().skip(request.params.id);
+    reply(response);
+  }));
+
+  app.post('/api/queues/:id/clear', handle<{ id: string }>((request, response) => {
+    requireQueue(request.params.id);
+    current().clear(request.params.id);
+    reply(response);
+  }));
+
+  app.delete('/api/queues/:id/items/:itemId', handle<{ id: string; itemId: string }>((request, response) => {
+    requireQueue(request.params.id);
+    const result = current().remove(request.params.id, request.params.itemId);
+    if (result === 'playing') throw new HttpRouteError(409, 'That item is playing. Skip it instead.');
+    if (result === 'not_found') throw new HttpRouteError(404, 'That item is not waiting in this queue.');
+    reply(response);
+  }));
+}

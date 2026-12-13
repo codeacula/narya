@@ -621,6 +621,20 @@ db.exec(`
     muted integer not null default 0
   );
 
+  -- Playback queues (queues.ts, playbackQueue.ts): what takes the screen or speakers
+  -- waits its turn in one. Only the queues live here; the items waiting in them are in
+  -- memory and a restart forgets them. The paused flag is persisted for the same reason as
+  -- media_mute: a mid-stream restart must not silently start a held queue playing.
+  -- Names are unique ignoring case, so "Media" and "media" cannot both exist.
+  create table if not exists queues (
+    id text primary key,
+    name text not null collate nocase unique,
+    position integer not null,
+    paused integer not null default 0,
+    created_at text not null,
+    updated_at text not null
+  );
+
   -- Wind-down configuration. Its own table rather than app_config: these are
   -- feature settings, not credentials, and saving them must never reconnect Twitch
   -- or OBS. Same shape as go_live_settings.
