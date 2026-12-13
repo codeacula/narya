@@ -7,6 +7,7 @@ import {
   estimateSpeechMs,
   ITEM_TIMEOUT_GRACE_MS,
   type PlaybackEngine,
+  type PlaybackItem,
   type QueueRow,
   type QueueStore,
 } from './playbackQueue';
@@ -83,6 +84,8 @@ let pendingDelays: Array<{ ms: number; resolve: () => void }>;
 let muted: boolean;
 let ttsEnabled: boolean;
 let changes: PlaybackQueuesState[];
+let counters: Record<string, number>;
+let enqueued: PlaybackItem[];
 
 /** Lets every queued microtask (step dispatch, Promise.all) run. */
 async function settle() {
@@ -115,6 +118,8 @@ beforeEach(() => {
   muted = false;
   ttsEnabled = true;
   changes = [];
+  counters = { deaths: 41 };
+  enqueued = [];
   actions = new Map();
   store = memoryStore();
   engine = createPlaybackEngine({
@@ -124,7 +129,7 @@ beforeEach(() => {
   });
   parts = createQueueParts(itemId => { engine.finish(itemId); });
   port = {
-    enqueue: (queueId, item) => engine.enqueue(queueId, item),
+    enqueue: (queueId, item) => { enqueued.push(item); return engine.enqueue(queueId, item); },
     queueName: queueId => store.get(queueId)?.name ?? null,
     parts,
   };
@@ -148,6 +153,12 @@ beforeEach(() => {
     sendChat: async (_state, message) => { chatSent.push(message); },
     delay: ms => new Promise<void>(resolve => { pendingDelays.push({ ms, resolve }); }),
     isMuted: () => muted,
+    adjustCounter: (id, mode, amount) => {
+      const key = id.replace(/^counter-/, '');
+      counters[key] = mode === 'add' ? (counters[key] ?? 0) + amount : amount;
+      return { id, key, label: key, value: counters[key]!, createdAt: '', updatedAt: '' };
+    },
+    resolveCounter: key => counters[key],
   });
 });
 
@@ -349,6 +360,74 @@ describe('pause', () => {
     await settle();
     expect(out.map(entry => entry.what)).toEqual(['Ada subscribed!', '/sounds/cheer.mp3', '/clips/dinosaur.mp4']);
     expect(playing('media')!.label).toBe('Play: dinosaur · sorlus');
+  });
+});
+
+/**
+ * A queued item renders its text when it PLAYS, not when it is queued, so it keeps the
+ * immediate path's guarantee (actionExecutor.test.ts): a display step after an
+ * increment at the same delay sees the new value, and the banner and the chat line of
+ * one run agree.
+ */
+describe('templates render when the item plays', () => {
+  const deathSteps = () => [
+    step('adjust_counter', { counterId: 'counter-deaths', mode: 'add', amountTemplate: '1' }),
+    text('Deaths: {counter:deaths}'),
+    chat('Deaths: {counter:deaths}'),
+  ];
+
+  test('on an idle queue, the banner and the chat line show the same new value', async () => {
+    add(action('Death', 'alerts', deathSteps()));
+    await executor.runAction('Death', {});
+    await settle();
+
+    expect(out.map(entry => entry.what)).toEqual(['Deaths: 42']);
+    expect(chatSent).toEqual(['Deaths: 42']);
+  });
+
+  test('held behind a paused queue, every run\'s banner agrees with its own chat line', async () => {
+    add(action('Death', 'alerts', deathSteps()));
+    engine.pause('alerts');
+    await executor.runAction('Death', { login: 'ada' });
+    await executor.runAction('Death', { login: 'bo' });
+    await settle();
+    expect(out).toEqual([]);
+    expect(chatSent).toEqual([]);
+
+    engine.resume('alerts');
+    await settle();
+    expect(out.map(entry => entry.what)).toEqual(['Deaths: 42']);
+    expect(chatSent).toEqual(['Deaths: 42']);
+
+    ackAll();
+    await settle();
+    expect(out.map(entry => entry.what)).toEqual(['Deaths: 42', 'Deaths: 43']);
+    expect(chatSent).toEqual(['Deaths: 42', 'Deaths: 43']);
+  });
+
+  test('a spoken line renders when it plays too', async () => {
+    add(action('Death line', 'tts', [
+      step('adjust_counter', { counterId: 'counter-deaths', mode: 'add', amountTemplate: '1' }),
+      speech('That is death number {counter:deaths}'),
+    ]));
+    engine.pause('tts');
+    await executor.runAction('Death line', {});
+    counters.deaths = 99;
+    engine.resume('tts');
+    await settle();
+
+    expect(out).toEqual([expect.objectContaining({ event: 'tts:speak', what: 'That is death number 100' })]);
+  });
+
+  test('the item keeps a queue-time preview for display; the overlay gets the play-time render', async () => {
+    add(action('Death', 'alerts', deathSteps()));
+    engine.pause('alerts');
+    await executor.runAction('Death', {});
+
+    expect(enqueued[0]!.preview).toBe('Deaths: 41');
+    engine.resume('alerts');
+    await settle();
+    expect(out.map(entry => entry.what)).toEqual(['Deaths: 42']);
   });
 });
 

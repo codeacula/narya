@@ -277,6 +277,7 @@ export function createActionExecutor(deps: ActionExecutorDeps): ActionExecutor {
    * its text rendered, its asset picked. A queued run does this when it is queued, so
    * the queue knows whether the item is a video and how long it should take, and a step
    * that cannot play is reported skipped at once rather than holding a queue for nothing.
+   * It renders the text again when the item plays (runQueued); the asset pick stands.
    */
   type LiveOutput =
     | { kind: 'text'; playback: Omit<OverlayTextPlayback, 'id'> }
@@ -672,7 +673,13 @@ export function createActionExecutor(deps: ActionExecutorDeps): ActionExecutor {
     return 'partial';
   }
 
-  /** What a queued step will do: a known outcome now, overlay output, or a step run then. */
+  /**
+   * What a queued step will do: a known outcome now, overlay output, or a step run then.
+   * `live` is resolved when the run is queued. Its asset pick is final (the engine needs
+   * it for the video slot and the timeout), but its text is only a queue-time preview:
+   * show_text and tts_speak render again when the item plays, so counters and the like
+   * show their value at play time, as on the immediate path.
+   */
   type QueuedStep =
     | { step: ActionStep; outcome: StepOutcome }
     | { step: ActionStep; live: LiveOutput }
@@ -702,6 +709,19 @@ export function createActionExecutor(deps: ActionExecutorDeps): ActionExecutor {
     }
   }
 
+  /**
+   * What the item will say, as text for the queue panel: its banners and spoken lines
+   * rendered at queue time. A preview only; the overlay gets the play-time render.
+   */
+  function previewText(outputs: LiveOutput[]): string | null {
+    const texts = outputs.flatMap(output => {
+      if (output.kind === 'text') return [output.playback.text];
+      if (output.kind === 'tts') return [output.text];
+      return [];
+    });
+    return texts.length > 0 ? texts.join(' / ') : null;
+  }
+
   function itemKind(outputs: LiveOutput[]): PlaybackItem['kind'] {
     const text = outputs.some(output => output.kind === 'text');
     const media = outputs.filter((output): output is Extract<LiveOutput, { kind: 'media' }> => output.kind === 'media');
@@ -715,8 +735,9 @@ export function createActionExecutor(deps: ActionExecutorDeps): ActionExecutor {
    * An Action with a queue: its whole run is ONE queue item. Steps keep their order and
    * their delayMs (from the item's start, as everywhere), so a sub alert's banner and
    * sound play together and the next sub waits for both. Live steps are resolved now
-   * (prepareQueued); the rest run when the item plays. The item finishes when every
-   * overlay part has been acked and every step dispatched, or on the engine's timeout.
+   * (prepareQueued) to pick the asset and size the item; every template, live or not,
+   * renders when the item plays. The item finishes when every overlay part has been
+   * acked and every step dispatched, or on the engine's timeout.
    *
    * Returns null when the queue is gone, so the caller runs the Action at once instead
    * of dropping it.
@@ -743,6 +764,18 @@ export function createActionExecutor(deps: ActionExecutorDeps): ActionExecutor {
     const outputs = playable.flatMap(entry => ('live' in entry ? [entry.live] : []));
     let cancelled = false;
 
+    /**
+     * The step's overlay output at play time: the queue-time asset pick, and text
+     * rendered now. Null when the text renders empty now; nothing goes out then.
+     */
+    const playTimeOutput = (entry: Extract<QueuedStep, { live: LiveOutput }>): LiveOutput | null => {
+      if (entry.live.kind === 'media' || !isLiveStep(entry.step)) return entry.live;
+      const output = prepareLive(entry.step, context);
+      if (!isOutcome(output)) return output;
+      console.error(`Actions: queued step ${entry.step.id} (${entry.step.type}) skipped when it played: ${output.detail}`);
+      return null;
+    };
+
     const start = (itemId: string) => {
       // The master media mute is checked again when the item plays: a Media item held
       // while the operator muted must not play over the mute.
@@ -760,7 +793,8 @@ export function createActionExecutor(deps: ActionExecutorDeps): ActionExecutor {
           if (entry.step.delayMs > 0) await delay(entry.step.delayMs);
           if (cancelled) return;
           if ('live' in entry) {
-            sent = await playLive(entry.live, context, partId);
+            const output = playTimeOutput(entry);
+            if (output) sent = await playLive(output, context, partId);
           } else {
             const outcome = await dispatch(entry.step, context);
             if (outcome.status === 'failed') console.error(`Actions: queued step ${entry.step.id} (${entry.step.type}) failed: ${outcome.detail}`);
@@ -787,6 +821,7 @@ export function createActionExecutor(deps: ActionExecutorDeps): ActionExecutor {
       label: context.login ? `${action.name} · ${context.login}` : action.name,
       kind: itemKind(outputs),
       source: options.source ?? null,
+      preview: previewText(outputs),
     };
 
     let itemId: string;

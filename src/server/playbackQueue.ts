@@ -43,6 +43,12 @@ export type PlaybackItem = {
   label: string;
   kind: PlaybackQueueItemKind;
   source?: string | null;
+  /**
+   * What the item will show or say, rendered when it was queued, for display in the
+   * queue panel only. The overlay gets the play-time render, which can differ (a counter
+   * that moved while the item waited).
+   */
+  preview?: string | null;
 };
 
 export type QueueRow = {
