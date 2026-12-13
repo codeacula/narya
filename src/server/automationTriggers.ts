@@ -12,6 +12,7 @@ import type {
   ManualTriggerConfig,
   RedisEventTriggerConfig,
   RewardTriggerConfig,
+  SendChatPayload,
   SlashCommandRequest,
   TemplateContext,
   TriggerAction,
@@ -663,6 +664,78 @@ export function seedBuiltInSlashCommands(): void {
     // same word would only shadow one or the other.
     if (slashWordTaken(SEED_CLEAR_COMMAND.command)) return;
     insertSeedCommand(SEED_CLEAR_COMMAND, new Date().toISOString());
+  });
+}
+
+// --- Built-in viewer !commands --------------------------------------------------
+
+/**
+ * `!commands`: tells the viewer who typed it which chat commands they can run, through
+ * the {commands} token (commandList.ts). An ordinary Action + trigger, so the operator
+ * can reword the reply, change the cooldowns or delete it like anything else.
+ *
+ * Its own cooldowns, unlike the slash commands' zero: viewers type this, and a room
+ * all asking at once must not flood chat. Per viewer 30 s, across the channel 5 s.
+ * The Action has no queue: defaultQueueIdForAction gives a send_chat-only Action none,
+ * and the seed writes queue_id null directly, so the reply goes out at once.
+ */
+export const SEED_COMMANDS_LIST = {
+  actionName: 'Command list',
+  description: 'Tell a viewer which chat commands they can use. Usage: !commands',
+  triggerName: 'Commands',
+  command: '!commands',
+  template: '@{actor} you can use: {commands}',
+  globalCooldownMs: 5_000,
+  userCooldownMs: 30_000,
+} as const;
+
+export const SEED_COMMANDS_LIST_MIGRATION = 'seed-builtin-viewer-commands-list';
+
+const selectViewerCommandConfigs = db.prepare("select config_json as configJson from automation_triggers where kind = 'viewer_command'");
+
+/** Whether any viewer command (enabled or not) already answers to `word`, as its command or an alias. */
+function viewerCommandWordTaken(word: string): boolean {
+  return (selectViewerCommandConfigs.all() as { configJson: string }[]).some(row => {
+    try {
+      const config = JSON.parse(row.configJson) as { command?: unknown; aliases?: unknown };
+      return config.command === word || (Array.isArray(config.aliases) && config.aliases.includes(word));
+    } catch {
+      return false;
+    }
+  });
+}
+
+/**
+ * Idempotent via runOnce, and skipped when a trigger already answers to `!commands`:
+ * an operator who built their own keeps it, and a second trigger on the same word
+ * would answer every `!commands` twice.
+ */
+export function seedBuiltInViewerCommands(): void {
+  runOnce(SEED_COMMANDS_LIST_MIGRATION, () => {
+    const seed = SEED_COMMANDS_LIST;
+    if (viewerCommandWordTaken(seed.command)) return;
+    const now = new Date().toISOString();
+    const actionId = crypto.randomUUID();
+    insertSeedAction.run(actionId, availableActionName(seed.actionName), seed.description, now, now);
+    const payload: SendChatPayload = { template: seed.template, sender: 'bot' };
+    insertSeedStep.run(crypto.randomUUID(), actionId, 'send_chat', JSON.stringify(payload), now, now);
+    const triggerId = crypto.randomUUID();
+    insertTriggerRow.run(
+      triggerId,
+      'viewer_command',
+      seed.triggerName,
+      actionId,
+      null,
+      1,
+      JSON.stringify({ command: seed.command, aliases: [], roles: [] } satisfies ViewerCommandTriggerConfig),
+      JSON.stringify([]),
+      seed.globalCooldownMs,
+      seed.userCooldownMs,
+      1,
+      now,
+      now,
+    );
+    insertTriggerActionRow.run(triggerId, actionId, 0, 1);
   });
 }
 

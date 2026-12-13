@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, test } from 'bun:test';
 import { DEFAULT_GLOBAL_COOLDOWN_MS, DEFAULT_USER_COOLDOWN_MS } from '../shared/api';
-import { createAction } from './actions';
+import { createAction, getActionById, listActions } from './actions';
 import { createApp, declareAppEvent } from './apps';
 import {
   createAutomationTrigger,
@@ -9,7 +9,9 @@ import {
   listAutomationTriggers,
   listEnabledTriggersOfKind,
   normalizeAutomationTriggerInput,
+  SEED_COMMANDS_LIST_MIGRATION,
   seedBuiltInSlashCommands,
+  seedBuiltInViewerCommands,
   updateAutomationTrigger,
 } from './automationTriggers';
 import { db } from './db';
@@ -739,5 +741,82 @@ describe('showInCommands', () => {
     const loaded = getAutomationTrigger('legacy-lurk');
     if (loaded?.kind !== 'viewer_command') throw new Error('unreachable');
     expect(loaded.showInCommands).toBe(true);
+  });
+});
+
+describe('seedBuiltInViewerCommands', () => {
+  beforeEach(() => {
+    db.exec(`delete from schema_migrations where id = '${SEED_COMMANDS_LIST_MIGRATION}'`);
+  });
+
+  function commandsTriggers() {
+    return listAutomationTriggers().filter(item => item.kind === 'viewer_command'
+      && (item.config.command === '!commands' || item.config.aliases.includes('!commands')));
+  }
+
+  test('seeds "Command list" (one bot send_chat) behind a "Commands" trigger on !commands', () => {
+    seedBuiltInViewerCommands();
+
+    const [trigger, ...rest] = commandsTriggers();
+    expect(rest).toHaveLength(0);
+    if (trigger?.kind !== 'viewer_command') throw new Error('expected the seeded !commands trigger');
+    expect(trigger).toMatchObject({
+      name: 'Commands',
+      enabled: true,
+      moduleId: null,
+      conditions: [],
+      globalCooldownMs: 5_000,
+      userCooldownMs: 30_000,
+      showInCommands: true,
+      config: { command: '!commands', aliases: [], roles: [] },
+    });
+    expect(trigger.actions).toHaveLength(1);
+    expect(trigger.actions[0]).toMatchObject({ position: 0, enabled: true });
+
+    const action = getActionById(trigger.actions[0]!.actionId)!;
+    expect(action.name).toBe('Command list');
+    expect(action.description.length).toBeGreaterThan(0);
+    expect(action.enabled).toBe(true);
+    // Chat-only: no playback queue, so the reply goes out at once.
+    expect(action.queueId).toBeNull();
+    expect(action.steps).toHaveLength(1);
+    expect(action.steps[0]).toMatchObject({
+      type: 'send_chat',
+      enabled: true,
+      delayMs: 0,
+      payload: { template: '@{actor} you can use: {commands}', sender: 'bot' },
+    });
+  });
+
+  test('is idempotent: a second boot seeds nothing new', () => {
+    seedBuiltInViewerCommands();
+    seedBuiltInViewerCommands();
+    expect(commandsTriggers()).toHaveLength(1);
+    expect(listActions().filter(action => action.name.startsWith('Command list'))).toHaveLength(1);
+  });
+
+  test('a deleted !commands stays deleted', () => {
+    seedBuiltInViewerCommands();
+    deleteAutomationTrigger(commandsTriggers()[0]!.id);
+    seedBuiltInViewerCommands();
+    expect(commandsTriggers()).toHaveLength(0);
+  });
+
+  test('skips when a trigger already answers to !commands, as its command or an alias', () => {
+    createAutomationTrigger(input({ kind: 'viewer_command', name: 'Mine', config: { command: '!commands', aliases: [], roles: [] } }));
+    seedBuiltInViewerCommands();
+    expect(commandsTriggers().map(item => item.name)).toEqual(['Mine']);
+
+    db.exec('delete from automation_triggers');
+    db.exec(`delete from schema_migrations where id = '${SEED_COMMANDS_LIST_MIGRATION}'`);
+    createAutomationTrigger(input({ kind: 'viewer_command', name: 'Help', enabled: false, config: { command: '!help', aliases: ['!commands'], roles: [] } }));
+    seedBuiltInViewerCommands();
+    expect(commandsTriggers().map(item => item.name)).toEqual(['Help']);
+  });
+
+  test('does not collide with an Action the operator already named "Command list"', () => {
+    createAction({ name: 'Command list', description: '', enabled: true, steps: [{ type: 'obs_transition', enabled: true, delayMs: 0, payload: {} }] });
+    expect(() => seedBuiltInViewerCommands()).not.toThrow();
+    expect(getActionById(commandsTriggers()[0]!.actions[0]!.actionId)!.name).toBe('Command list (2)');
   });
 });

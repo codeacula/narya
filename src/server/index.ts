@@ -4,7 +4,7 @@ import { registerAppRewardRoutes } from './appRewards';
 import { registerAppsRoutes } from './apps';
 import { getOverlayToken, requireAppToken, requireDashboardToken } from './auth';
 import { getActionExecutor, getTriggerDispatcher, initAutomation } from './automation';
-import { registerAutomationTriggerRoutes, seedBuiltInSlashCommands } from './automationTriggers';
+import { registerAutomationTriggerRoutes, seedBuiltInSlashCommands, seedBuiltInViewerCommands } from './automationTriggers';
 import { registerTriggerOverrideRoutes } from './triggerOverrides';
 import { registerTestValueRoutes } from './testValues';
 import { startAutomaticAds } from './automaticAds';
@@ -84,6 +84,9 @@ initAutomation(runtimeState);
 // The four commands the dashboard chat bar used to parse client-side, seeded as
 // ordinary editable Action + trigger rows rather than special-cased code paths.
 seedBuiltInSlashCommands();
+// !commands: a viewer asks which chat commands they can run (the {commands} token).
+// Once per database, and not at all when a trigger already answers to !commands.
+seedBuiltInViewerCommands();
 
 // Apply a settings change by reconnecting only the services whose config changed,
 // so the operator never has to restart the process after editing Settings.
