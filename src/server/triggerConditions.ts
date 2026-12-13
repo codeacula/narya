@@ -1,4 +1,5 @@
-import type { TemplateContext, TriggerCondition } from '../shared/api';
+import type { TemplateContext, TriggerCondition, TriggerRole } from '../shared/api';
+import type { ViewerRole } from '../shared/roles';
 import { normalizeProfileTag } from '../shared/viewerTags';
 
 /** A conditions array whose JSON could not be parsed. Reference-compared; makes the
@@ -62,4 +63,17 @@ export function evaluateConditions(conditions: TriggerCondition[], context: Temp
   // here keeps this pure function total no matter what the caller hands it.
   if (conditions === CONDITIONS_UNREADABLE || !Array.isArray(conditions)) return false;
   return conditions.every(condition => passes(condition, context));
+}
+
+/**
+ * A chat trigger's "Who can fire it" allowlist against the viewer's Twitch roles.
+ * Empty = everyone, and everyone is a viewer, so a `viewer` entry admits the whole
+ * channel. The one rule both the dispatcher (from badges) and {commands} (from the
+ * invocation's `roles`) apply, so the list never offers a command the dispatcher
+ * would refuse.
+ */
+export function roleAllowlistAdmits(allowed: readonly TriggerRole[], roles: readonly ViewerRole[]): boolean {
+  if (allowed.length === 0) return true;
+  if (allowed.includes('viewer')) return true;
+  return roles.some(role => allowed.includes(role));
 }

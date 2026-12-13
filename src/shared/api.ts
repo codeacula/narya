@@ -1533,6 +1533,8 @@ export type TemplateContext = {
   args?: string[];
   // Templates may also use {arg1}, {arg2}… to index `args`, and {rest} for
   // everything after the first argument — both are derived from `args`, not stored.
+  // {commands} is derived too: the viewer `!commands` this context's viewer (`roles`,
+  // `tags`, `login`, `actor`) can fire, listed by commandList.ts at render time.
   rewardTitle?: string;
   amount?: number;
   tier?: string;

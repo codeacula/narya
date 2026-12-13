@@ -1,6 +1,7 @@
 import type { ActionExecutor } from './actionExecutor';
 import { createActionExecutor } from './actionExecutor';
 import { getCategoryModule, getCategoryModulesResponse } from './categoryModules';
+import { createCommandsResolver } from './commandList';
 import { resolveMediaAssetForPlayback } from './mediaAssets';
 import { playbackQueuePort } from './queues';
 import type { RuntimeState } from './runtime';
@@ -24,6 +25,7 @@ let executor: ActionExecutor | null = null;
 let dispatcher: TriggerDispatcher | null = null;
 
 export function initAutomation(state: RuntimeState): void {
+  const getActiveModuleId = () => getCategoryModulesResponse().activeModuleId;
   executor = createActionExecutor({
     resolveMedia: resolveMediaAssetForPlayback,
     state,
@@ -32,10 +34,13 @@ export function initAutomation(state: RuntimeState): void {
     // Media queue). Tablet sound and clip pads do not come through here: they are the
     // operator pressing a button live.
     queue: playbackQueuePort(),
+    // {commands}: read at render time against the same active module the dispatcher
+    // arms triggers by, so the list matches what the viewer could fire.
+    resolveCommands: createCommandsResolver({ getActiveModuleId }),
   });
   dispatcher = createTriggerDispatcher({
     runAction: (actionId, context, options) => executor!.runAction(actionId, context, options),
-    getActiveModuleId: () => getCategoryModulesResponse().activeModuleId,
+    getActiveModuleId,
     getModuleName: moduleId => getCategoryModule(moduleId)?.name ?? null,
     // Loop prevention: without this, a send_chat step whose text matches its own
     // chat_phrase trigger would re-fire itself forever.

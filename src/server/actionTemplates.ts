@@ -93,6 +93,35 @@ function resolveToken(token: string, context: TemplateContext): string | undefin
 export type CounterResolver = (key: string) => number | undefined;
 
 /**
+ * Lists the viewer `!commands` the invoking viewer could fire right now, for
+ * {commands} (commandList.ts). Injected for the same reason as CounterResolver, and
+ * synchronous for the same reason. Called with the invocation's context, so a queued
+ * item that plays later still lists the commands of the viewer who invoked it.
+ */
+export type CommandsResolver = (context: TemplateContext) => string[];
+
+/** Twitch's ceiling on one chat message; {commands} is cut to keep a message under it. */
+export const TWITCH_MESSAGE_MAX_LENGTH = 500;
+
+/**
+ * `!a, !b, !c` in at most `budget` characters. When the whole list does not fit, whole
+ * entries are cut from the end and the rest is counted: `!a, !b … and 3 more`. An empty
+ * list is an empty string. If not even one entry fits, only the count is left.
+ */
+export function fitCommandList(commands: readonly string[], budget: number): string {
+  const full = commands.join(', ');
+  if (full.length <= budget) return full;
+  for (let keep = commands.length - 1; keep > 0; keep -= 1) {
+    const text = `${commands.slice(0, keep).join(', ')} … and ${commands.length - keep} more`;
+    if (text.length <= budget) return text;
+  }
+  return `… and ${commands.length} more`;
+}
+
+/** Where {commands} goes in a render, filled once the rest of the message is known. */
+const COMMANDS_SLOT = Symbol('commands');
+
+/**
  * Expand ONLY {counter:key}, leaving every other brace expression exactly as
  * typed.
  *
@@ -128,26 +157,51 @@ export function renderCounterTokens(text: string, resolveCounter: CounterResolve
  *
  * Single-pass: an interpolated value that itself contains "{actor}" — chat text is
  * attacker-controlled — is never re-expanded.
+ *
+ * {commands} renders after everything else, because it is the one token sized to the
+ * message around it: the list is cut by whole entries so the whole rendered text stays
+ * within TWITCH_MESSAGE_MAX_LENGTH (shared evenly if a template uses it twice). With no
+ * resolver it renders empty, like any known-but-absent token.
  */
 export function renderActionTemplate(
   template: string,
   context: TemplateContext,
   resolveCounter?: CounterResolver,
+  resolveCommands?: CommandsResolver,
 ): string {
   if (!template) return '';
-  return template.replace(TOKEN_PATTERN, (match, token: string) => {
-    const counterMatch = COUNTER_TOKEN_PATTERN.exec(token);
-    if (counterMatch) {
-      // Compared against undefined, not tested for truthiness: a counter legitimately
-      // sits at 0 or below, and `value ? … : match` would put a literal
-      // "{counter:deaths}" on the live stream at exactly zero deaths.
-      const value = resolveCounter?.(counterMatch[1]!);
-      return value === undefined ? match : String(value);
-    }
-    const known = isKnownToken(token);
-    if (!known) return match;
-    return resolveToken(token, context) ?? '';
+  // Rendered text, with a slot wherever {commands} goes. Slots are filled after the
+  // pass, so nothing interpolated is ever scanned for tokens again.
+  const parts: Array<string | typeof COMMANDS_SLOT> = [];
+  let last = 0;
+  template.replace(TOKEN_PATTERN, (match, token: string, offset: number) => {
+    parts.push(template.slice(last, offset));
+    parts.push(token === 'commands' ? COMMANDS_SLOT : renderToken(match, token, context, resolveCounter));
+    last = offset + match.length;
+    return match;
   });
+  parts.push(template.slice(last));
+
+  const slots = parts.filter(part => part === COMMANDS_SLOT).length;
+  if (slots === 0) return parts.join('');
+  const fixed = parts.reduce<number>((length, part) => length + (part === COMMANDS_SLOT ? 0 : part.length), 0);
+  const commands = resolveCommands?.(context) ?? [];
+  const list = fitCommandList(commands, Math.floor((TWITCH_MESSAGE_MAX_LENGTH - fixed) / slots));
+  return parts.map(part => (part === COMMANDS_SLOT ? list : part)).join('');
+}
+
+function renderToken(match: string, token: string, context: TemplateContext, resolveCounter?: CounterResolver): string {
+  const counterMatch = COUNTER_TOKEN_PATTERN.exec(token);
+  if (counterMatch) {
+    // Compared against undefined, not tested for truthiness: a counter legitimately
+    // sits at 0 or below, and `value ? … : match` would put a literal
+    // "{counter:deaths}" on the live stream at exactly zero deaths.
+    const value = resolveCounter?.(counterMatch[1]!);
+    return value === undefined ? match : String(value);
+  }
+  const known = isKnownToken(token);
+  if (!known) return match;
+  return resolveToken(token, context) ?? '';
 }
 
 function isKnownToken(token: string): boolean {
@@ -176,6 +230,9 @@ function isKnownToken(token: string): boolean {
     case 'quoteSubmitter':
     case 'quoteShownCount':
     case 'quoteDate':
+    // Rendered by renderActionTemplate itself (sized to the message), never by
+    // resolveToken. Listed so the known/unknown split stays in one place.
+    case 'commands':
       return true;
     default:
       return ARG_TOKEN_PATTERN.test(token) || REST_TOKEN_PATTERN.test(token) || DATA_TOKEN_PATTERN.test(token);

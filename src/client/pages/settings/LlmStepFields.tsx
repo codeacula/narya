@@ -104,7 +104,7 @@ export function LlmStepFields({
           onChange={event => patch({ template: event.target.value })}
         />
         <small className="action-hint">
-          Tokens: {'{actor} {login} {input} {role} {tags} {arg1} {rest}'}
+          Tokens: {'{actor} {login} {input} {role} {tags} {arg1} {rest} {commands}'}
         </small>
       </label>
 

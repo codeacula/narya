@@ -76,8 +76,11 @@ import { MediaAssetPicker } from './MediaAssetPicker';
 
 const EMPTY_DRAFT: ActionUpsert = { name: '', description: '', enabled: true, steps: [] };
 
-/** The tokens a template may interpolate. Absent ones render empty, never as literals. */
-const TEMPLATE_HINT = 'Tokens: {actor} {login} {message} {input} {args} {arg1} {rest} {rewardTitle} {amount} {tier} {months} {category} {module}';
+/**
+ * The tokens a template may interpolate. Absent ones render empty, never as literals.
+ * {commands} is the `!commands` the invoking viewer can run, cut to fit one chat message.
+ */
+const TEMPLATE_HINT = 'Tokens: {actor} {login} {message} {input} {args} {arg1} {rest} {rewardTitle} {amount} {tier} {months} {category} {module} {commands}';
 
 /** Quote tokens exist only inside a quote step, so they get their own hint. */
 const QUOTE_TEMPLATE_HINT = `${TEMPLATE_HINT} — plus {quoteNumber} {quoteText} {quoteSlug} {quoteSubmitter} {quoteShownCount} {quoteDate}`;

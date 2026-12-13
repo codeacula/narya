@@ -16,7 +16,7 @@ import type {
 } from '../shared/api';
 import { getRoleFromBadges, getViewerRolesFromBadges } from '../shared/roles';
 import { getAutomationTrigger, listEnabledTriggersOfKind } from './automationTriggers';
-import { evaluateConditions } from './triggerConditions';
+import { evaluateConditions, roleAllowlistAdmits } from './triggerConditions';
 import { resolveOverrideActionId } from './triggerOverrides';
 import {
   adjustCounterByKey as adjustCounterByKeyRow,
@@ -229,10 +229,7 @@ function stripAt(value: string): string {
 
 /** Everyone is a viewer, so a `viewer` allowlist admits the whole channel. */
 function passesRoleFilter(allowed: TriggerRole[], badges: Record<string, string> | null): boolean {
-  if (allowed.length === 0) return true;
-  if (allowed.includes('viewer')) return true;
-  const roles = getViewerRolesFromBadges(badges);
-  return roles.some(role => allowed.includes(role));
+  return roleAllowlistAdmits(allowed, getViewerRolesFromBadges(badges));
 }
 
 function phraseMatch(config: ChatPhraseTriggerConfig, message: string): { hit: boolean; remainder: string } {

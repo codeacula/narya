@@ -18,7 +18,7 @@ import type {
 } from '../shared/api';
 import { DEFAULT_TIMEOUT_SECONDS, MAX_TIMEOUT_SECONDS } from '../shared/api';
 import { getActionById } from './actions';
-import type { CounterResolver } from './actionTemplates';
+import type { CommandsResolver, CounterResolver } from './actionTemplates';
 import { renderActionTemplate } from './actionTemplates';
 import { STEP_TEST_BEHAVIOR, TEST_SKIP_PREFIX } from '../shared/testRun';
 import { adjustCounter as adjustCounterRow, findCounter as findCounterRow, getCounterValue, parseCounterAmount } from './counters';
@@ -140,6 +140,12 @@ export type ActionExecutorDeps = {
   findCounter?: (id: string) => Counter | null;
   /** Live per-render lookup for {counter:key}. See CounterResolver. */
   resolveCounter?: CounterResolver;
+  /**
+   * The invoking viewer's `!commands`, for {commands} (commandList.ts). The composition
+   * root (automation.ts) wires the real one; absent, {commands} renders empty, which is
+   * what the executor's unit tests that never use it rely on.
+   */
+  resolveCommands?: CommandsResolver;
 };
 
 /**
@@ -227,6 +233,7 @@ export function createActionExecutor(deps: ActionExecutorDeps): ActionExecutor {
     adjustCounter = adjustCounterRow,
     findCounter = findCounterRow,
     resolveCounter = getCounterValue,
+    resolveCommands = () => [],
   } = deps;
 
   /**
@@ -236,7 +243,7 @@ export function createActionExecutor(deps: ActionExecutorDeps): ActionExecutor {
    * command that lands with the wrong duration beats one that does not land at all.
    */
   function renderTimeoutSeconds(template: string, context: TemplateContext): number {
-    const rendered = renderActionTemplate(template, context, resolveCounter).trim();
+    const rendered = renderActionTemplate(template, context, resolveCounter, resolveCommands).trim();
     const seconds = Math.round(Number(rendered));
     if (!Number.isFinite(seconds) || seconds < 1 || seconds > MAX_TIMEOUT_SECONDS) {
       return DEFAULT_TIMEOUT_SECONDS;
@@ -296,7 +303,7 @@ export function createActionExecutor(deps: ActionExecutorDeps): ActionExecutor {
   }
 
   function prepareLive(step: LiveStep, context: TemplateContext): LiveOutput | StepOutcome {
-    const render = (template: string) => renderActionTemplate(template, context, resolveCounter);
+    const render = (template: string) => renderActionTemplate(template, context, resolveCounter, resolveCommands);
     switch (step.type) {
       case 'show_text': {
         const text = render(step.payload.template);
@@ -364,7 +371,7 @@ export function createActionExecutor(deps: ActionExecutorDeps): ActionExecutor {
   async function dispatch(step: ActionStep, context: TemplateContext): Promise<StepOutcome> {
     // The funnel for every template render in this switch, so counter tokens work
     // in text, chat, TTS, whispers, and LLM prompts from this one place.
-    const render = (template: string) => renderActionTemplate(template, context, resolveCounter);
+    const render = (template: string) => renderActionTemplate(template, context, resolveCounter, resolveCommands);
 
     switch (step.type) {
       case 'show_text':
@@ -526,7 +533,7 @@ export function createActionExecutor(deps: ActionExecutorDeps): ActionExecutor {
           submittedBy: context.actor ?? context.login ?? 'unknown',
           submittedByLogin: context.login ?? '',
         });
-        const reply = renderActionTemplate(step.payload.replyTemplate, withQuote(context, quote), resolveCounter);
+        const reply = renderActionTemplate(step.payload.replyTemplate, withQuote(context, quote), resolveCounter, resolveCommands);
         // An empty reply template is a deliberate "add it quietly", not a failure —
         // the quote is already saved either way.
         if (reply.trim()) {
@@ -540,7 +547,7 @@ export function createActionExecutor(deps: ActionExecutorDeps): ActionExecutor {
         // A viewer asking for a quote that does not exist is normal traffic, so this
         // skips rather than failing — a failed run reads as "Narya is broken".
         if (!quote) return skipped('No quote matched that number, slug, or keyword.');
-        const message = renderActionTemplate(step.payload.messageTemplate, withQuote(context, quote), resolveCounter);
+        const message = renderActionTemplate(step.payload.messageTemplate, withQuote(context, quote), resolveCounter, resolveCommands);
         if (!message.trim()) return skipped('The quote message template rendered empty.');
         await announce(message);
         // Only after delivery: a Discord outage must not inflate the counter for a
@@ -557,7 +564,7 @@ export function createActionExecutor(deps: ActionExecutorDeps): ActionExecutor {
    * database. Reads only: renders templates and looks a counter up by id.
    */
   function describeDryRun(step: ActionStep, context: TemplateContext): string {
-    const render = (template: string) => renderActionTemplate(template, context, resolveCounter);
+    const render = (template: string) => renderActionTemplate(template, context, resolveCounter, resolveCommands);
     const quoted = (text: string) => {
       const trimmed = text.trim().replace(/\s+/g, ' ');
       if (!trimmed) return '(empty)';
