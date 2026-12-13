@@ -60,7 +60,8 @@ export function BreakSheet({
   const firstRef = React.useRef<HTMLButtonElement>(null);
   React.useEffect(() => { firstRef.current?.focus(); }, []);
   React.useEffect(() => {
-    const onKey = (event: KeyboardEvent) => { if (event.key === 'Escape') onCancel(); };
+    // preventDefault: this Escape cancels the break sheet only, not an open queue sheet too.
+    const onKey = (event: KeyboardEvent) => { if (event.key === 'Escape') { event.preventDefault(); onCancel(); } };
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
   }, [onCancel]);

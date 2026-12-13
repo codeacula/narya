@@ -12,9 +12,40 @@ import {
   overlaySources,
   playingClock,
   queueChip,
+  sheetOwnsEscape,
   totalWaiting,
   triggerText,
 } from './playbackQueues';
+
+describe('the tablet queue sheet and Escape', () => {
+  // Stand-ins for DOM nodes: identity is all sheetOwnsEscape compares.
+  const body = { id: 'body' } as unknown as Element;
+  const chip = { id: 'chip' } as unknown as Element;
+  const sheetButton = { id: 'skip' } as unknown as Element;
+  const breakButton = { id: 'break-5-min' } as unknown as Element;
+  const statusField = { id: 'status' } as unknown as Element;
+  const panel = { contains: (node: Node | null) => node === (chip as unknown) || node === (sheetButton as unknown) };
+  const escape = { key: 'Escape', defaultPrevented: false };
+
+  test('closes on Escape from the page, the chip strip or the sheet itself', () => {
+    expect(sheetOwnsEscape(escape, panel, body, body)).toBe(true);
+    expect(sheetOwnsEscape(escape, panel, null, body)).toBe(true);
+    expect(sheetOwnsEscape(escape, panel, chip, body)).toBe(true);
+    expect(sheetOwnsEscape(escape, panel, sheetButton, body)).toBe(true);
+  });
+
+  test('leaves an Escape that is the break sheet\'s or a text field\'s alone', () => {
+    // Focus is in the break sheet (it focuses its first length) or the status field.
+    expect(sheetOwnsEscape(escape, panel, breakButton, body)).toBe(false);
+    expect(sheetOwnsEscape(escape, panel, statusField, body)).toBe(false);
+    // Already handled (the status field blurs itself on Escape, then focus is the body).
+    expect(sheetOwnsEscape({ key: 'Escape', defaultPrevented: true }, panel, body, body)).toBe(false);
+  });
+
+  test('other keys never close it', () => {
+    expect(sheetOwnsEscape({ key: 'Enter', defaultPrevented: false }, panel, body, body)).toBe(false);
+  });
+});
 
 function item(overrides: Partial<PlaybackQueueItemView> = {}): PlaybackQueueItemView {
   return {

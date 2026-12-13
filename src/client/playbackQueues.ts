@@ -286,3 +286,21 @@ export function useSecondTick(active: boolean): number {
 export function totalWaiting(state: PlaybackQueuesState): number {
   return state.queues.reduce((sum, queue) => sum + queue.waiting.length, 0);
 }
+
+/**
+ * Whether Escape is the tablet's open queue sheet's to take. Its listener is on the
+ * document, so without this an Escape meant for something else (the break sheet's
+ * cancel, the status field's revert) also closed the queue sheet. It takes Escape only
+ * when nothing has handled it yet and focus is nowhere in particular (the page body)
+ * or inside the queues panel itself (the chip strip or the sheet).
+ */
+export function sheetOwnsEscape(
+  event: { key: string; defaultPrevented: boolean },
+  panel: { contains: (node: Node | null) => boolean } | null,
+  active: Element | null,
+  body: Element | null,
+): boolean {
+  if (event.key !== 'Escape' || event.defaultPrevented) return false;
+  if (active === null || active === body) return true;
+  return panel !== null && panel.contains(active);
+}

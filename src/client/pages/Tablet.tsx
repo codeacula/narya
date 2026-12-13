@@ -589,7 +589,8 @@ function TabletChecklistEditRow({ text, done, busy, onRename, onRemove }: {
         onBlur={commit}
         onKeyDown={event => {
           if (event.key === 'Enter') { event.preventDefault(); event.currentTarget.blur(); }
-          if (event.key === 'Escape') { touched.current = false; setDraft(text); event.currentTarget.blur(); }
+          // preventDefault: this Escape is the field's (sheetOwnsEscape leaves an open queue sheet be).
+          if (event.key === 'Escape') { event.preventDefault(); touched.current = false; setDraft(text); event.currentTarget.blur(); }
         }}
       />
       <button

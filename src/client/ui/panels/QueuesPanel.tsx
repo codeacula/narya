@@ -11,6 +11,7 @@ import {
   OUTCOME_TONES,
   playingClock,
   queueChip,
+  sheetOwnsEscape,
   triggerText,
   useSecondTick,
   type PlaybackQueuesController,
@@ -170,21 +171,24 @@ function QueueChips({
 /**
  * The open queue on the tablet, laid over the column under the chips (tablet.css places
  * it) so chat keeps its layout height. It scrolls inside itself; its ✕, its chip or
- * Escape closes it.
+ * Escape closes it. Escape only when it is the sheet's (sheetOwnsEscape): not while the
+ * break sheet or a text field has focus and handles its own.
  */
 function QueueSheet({ onClose, children }: { onClose: () => void; children: React.ReactNode }) {
   // The latest onClose without re-subscribing on every render (the clock ticks each second).
   const closeRef = React.useRef(onClose);
   closeRef.current = onClose;
+  const sheetRef = React.useRef<HTMLDivElement>(null);
   React.useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') closeRef.current();
+      const panel = sheetRef.current?.closest('.qp--tablet') ?? sheetRef.current;
+      if (sheetOwnsEscape(event, panel ?? null, document.activeElement, document.body)) closeRef.current();
     };
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
   }, []);
   return (
-    <div id={QUEUE_SHEET_ID} className="qp-sheet">
+    <div id={QUEUE_SHEET_ID} className="qp-sheet" ref={sheetRef}>
       {children}
     </div>
   );
