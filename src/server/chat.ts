@@ -5,6 +5,8 @@ import { getTriggerDispatcher } from './automation';
 import { db } from './db';
 import { clearPinnedCardForAuthor, clearPinnedCardForMessage, clearPinnedQuestion } from './pinnedCard';
 import { broadcast } from './realtime';
+import { speakInTtsQueue } from './queuedSpeech';
+import { playbackQueuePort } from './queues';
 import type { RuntimeState } from './runtime';
 import {
   getCurrentStreamSessionId,
@@ -265,9 +267,8 @@ export function handleChatMessage(
   if (ttsMatch?.[1]) {
     const role = getRoleFromBadges(badgesRecord);
     if (role === 'broadcaster' || role === 'moderator' || role === 'vip') {
-      void speakText(ttsMatch[1]).catch((err: unknown) => {
-        console.error('TTS: !tts command failed:', err);
-      });
+      // Waits its turn in the TTS queue (pausing TTS holds it), like a tts_speak step.
+      speakInTtsQueue(ttsMatch[1], { login: username }, { port: playbackQueuePort(), speak: speakText });
     }
   }
 

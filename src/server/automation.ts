@@ -3,7 +3,7 @@ import { createActionExecutor } from './actionExecutor';
 import { getCategoryModule, getCategoryModulesResponse } from './categoryModules';
 import { resolveMediaAssetForPlayback } from './mediaAssets';
 import { getMediaMuted } from './mediaMute';
-import { getPlaybackEngine, getQueueParts, queueStore } from './queues';
+import { playbackQueuePort } from './queues';
 import type { RuntimeState } from './runtime';
 import type { TriggerDispatcher } from './triggerDispatcher';
 import { createTriggerDispatcher } from './triggerDispatcher';
@@ -31,11 +31,7 @@ export function initAutomation(state: RuntimeState): void {
     isMuted: () => getMediaMuted(),
     // An Action with a queue waits in it as one item (Q·2). Tablet sound and clip pads
     // do not come through here: they are the operator pressing a button live.
-    queue: {
-      enqueue: (queueId, item) => getPlaybackEngine().enqueue(queueId, item),
-      queueName: queueId => queueStore.get(queueId)?.name ?? null,
-      parts: getQueueParts(),
-    },
+    queue: playbackQueuePort(),
   });
   dispatcher = createTriggerDispatcher({
     runAction: (actionId, context, options) => executor!.runAction(actionId, context, options),

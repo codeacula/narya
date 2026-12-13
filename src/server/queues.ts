@@ -252,6 +252,19 @@ export function getQueueParts(): QueueParts {
   return parts;
 }
 
+/** The real queues, in the shape producers (the executor, !tts) enqueue through. */
+export function playbackQueuePort(): {
+  enqueue: PlaybackEngine['enqueue'];
+  queueName: (queueId: string) => string | null;
+  parts: QueueParts;
+} {
+  return {
+    enqueue: (queueId, item) => getPlaybackEngine().enqueue(queueId, item),
+    queueName: queueId => queueStore.get(queueId)?.name ?? null,
+    parts: getQueueParts(),
+  };
+}
+
 /** An overlay reports the item it was handed. A UUID from the engine, nothing else. */
 const ITEM_ID = /^[A-Za-z0-9-]{1,64}$/;
 
