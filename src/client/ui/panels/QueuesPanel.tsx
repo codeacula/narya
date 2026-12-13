@@ -10,6 +10,7 @@ import {
   OUTCOME_LABELS,
   OUTCOME_TONES,
   playingClock,
+  queueChip,
   triggerText,
   useSecondTick,
   type PlaybackQueuesController,
@@ -22,9 +23,10 @@ import { SettingsLink } from '../settingsLink';
  * The playback queues, live (playbackQueues.ts): per queue its name, a paused badge and
  * Pause/Resume, what is playing with Skip, what is waiting (oldest first) with Remove
  * and Clear, and a History view with each finished item's outcome. Any item opens to
- * its detail. The dashboard's Queues tab shows every queue open; the tablet's card
- * (`variant="tablet"`) shows one summary row per queue and opens one at a time, so it
- * stays small beside chat.
+ * its detail. The dashboard's Queues tab shows every queue open. The tablet
+ * (`variant="tablet"`) shows one slim row of chips, one per queue (state, name, how
+ * many wait); a chip opens that queue as a sheet laid over the column below the strip,
+ * so opening a queue never takes layout height from chat (TabletQueuesCard).
  */
 export function QueuesPanel({
   controller,
@@ -72,28 +74,118 @@ export function QueuesPanel({
     );
   }
 
-  return (
-    <div className={'qp' + (tablet ? ' qp--tablet' : '')}>
-      {error ? (
-        <p className="qp-error" role="alert">
-          <span>{error}</span>
-          <button className="modbtn qp-btn" type="button" onClick={clearError}>dismiss</button>
-        </p>
-      ) : null}
-      {state.queues.map(queue => (
-        <QueueBlock
-          key={queue.id}
-          queue={queue}
-          controller={controller}
-          now={now}
-          compact={tablet && focused !== queue.id}
-          onFocus={tablet ? () => setFocused(current => (current === queue.id ? null : queue.id)) : undefined}
-          showHistory={historyOf.has(queue.id)}
-          onToggleHistory={() => toggle(setHistoryOf, queue.id)}
-          open={open}
-          onToggleItem={id => toggle(setOpen, id)}
+  const errorLine = error ? (
+    <p className="qp-error" role="alert">
+      <span>{error}</span>
+      <button className="modbtn qp-btn" type="button" onClick={clearError}>dismiss</button>
+    </p>
+  ) : null;
+
+  const block = (queue: PlaybackQueueView, onClose?: () => void) => (
+    <QueueBlock
+      key={queue.id}
+      queue={queue}
+      controller={controller}
+      now={now}
+      onClose={onClose}
+      showHistory={historyOf.has(queue.id)}
+      onToggleHistory={() => toggle(setHistoryOf, queue.id)}
+      open={open}
+      onToggleItem={id => toggle(setOpen, id)}
+    />
+  );
+
+  if (tablet) {
+    const shown = state.queues.find(queue => queue.id === focused) ?? null;
+    const close = () => setFocused(null);
+    return (
+      <div className="qp qp--tablet">
+        <QueueChips
+          queues={state.queues}
+          openId={shown?.id ?? null}
+          onToggle={id => setFocused(current => (current === id ? null : id))}
         />
-      ))}
+        {shown ? (
+          <QueueSheet onClose={close}>
+            {errorLine}
+            {block(shown, close)}
+          </QueueSheet>
+        ) : errorLine ? <div className="qp-sheet qp-sheet--error">{errorLine}</div> : null}
+      </div>
+    );
+  }
+
+  return (
+    <div className="qp">
+      {errorLine}
+      {state.queues.map(queue => block(queue))}
+    </div>
+  );
+}
+
+const QUEUE_SHEET_ID = 'tb-queue-sheet';
+
+/**
+ * The tablet's collapsed queues: one 44px chip per queue (playing ▶ / paused ⏸ / idle,
+ * the name, how many wait, and a ! when its items time out), in a row that scrolls
+ * sideways inside itself when they don't fit. A chip opens its queue's sheet; tapping
+ * the open chip again closes it.
+ */
+function QueueChips({
+  queues,
+  openId,
+  onToggle,
+}: {
+  queues: ReadonlyArray<PlaybackQueueView>;
+  openId: string | null;
+  onToggle: (id: string) => void;
+}) {
+  return (
+    <div className="qp-chips">
+      {queues.map(queue => {
+        const chip = queueChip(queue);
+        const isOpen = openId === queue.id;
+        return (
+          <button
+            key={queue.id}
+            type="button"
+            className={`qp-chip is-${chip.state}` + (isOpen ? ' is-open' : '') + (chip.timingOut ? ' has-problem' : '')}
+            aria-expanded={isOpen}
+            aria-controls={isOpen ? QUEUE_SHEET_ID : undefined}
+            aria-label={chip.label}
+            title={chip.label}
+            onClick={() => onToggle(queue.id)}
+          >
+            <span className="qp-chip-state" aria-hidden="true">{chip.state === 'paused' ? '⏸' : chip.state === 'playing' ? '▶' : '·'}</span>
+            <span className="qp-chip-name" aria-hidden="true">{queue.name}</span>
+            {chip.waiting > 0 ? <span className="qp-chip-count" aria-hidden="true">{chip.waiting}</span> : null}
+            {chip.timingOut ? <span className="qp-chip-warn" aria-hidden="true">!</span> : null}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+/**
+ * The open queue on the tablet, laid over the column under the chips (tablet.css places
+ * it) so chat keeps its layout height. It scrolls inside itself; its ✕, its chip or
+ * Escape closes it.
+ */
+function QueueSheet({ onClose, children }: { onClose: () => void; children: React.ReactNode }) {
+  // The latest onClose without re-subscribing on every render (the clock ticks each second).
+  const closeRef = React.useRef(onClose);
+  closeRef.current = onClose;
+  React.useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') closeRef.current();
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, []);
+  return (
+    <div id={QUEUE_SHEET_ID} className="qp-sheet">
+      {children}
     </div>
   );
 }
@@ -102,8 +194,7 @@ function QueueBlock({
   queue,
   controller,
   now,
-  compact,
-  onFocus,
+  onClose,
   showHistory,
   onToggleHistory,
   open,
@@ -112,10 +203,8 @@ function QueueBlock({
   queue: PlaybackQueueView;
   controller: PlaybackQueuesController;
   now: number;
-  /** Tablet summary: the header row only. */
-  compact: boolean;
-  /** Tablet: the name opens and closes this queue. */
-  onFocus?: () => void;
+  /** Tablet sheet: a ✕ that closes it. */
+  onClose?: () => void;
   showHistory: boolean;
   onToggleHistory: () => void;
   open: ReadonlySet<string>;
@@ -129,41 +218,22 @@ function QueueBlock({
   const pauseCommand: QueueCommand = { kind: queue.paused ? 'resume' : 'pause', queueId: queue.id };
   const pauseBusy = busy({ kind: 'pause', queueId: queue.id }) || busy({ kind: 'resume', queueId: queue.id });
 
-  const name = onFocus ? (
-    <button
-      type="button"
-      className="qp-name qp-name--toggle"
-      aria-expanded={!compact}
-      onClick={onFocus}
-    >
-      <span className="qp-caret" aria-hidden="true">{compact ? '▸' : '▾'}</span>
-      {queue.name}
-    </button>
-  ) : <h3 className="qp-name">{queue.name}</h3>;
-
   return (
-    <section className={'qp-queue' + (queue.paused ? ' is-paused' : '') + (compact ? ' is-compact' : '')} aria-label={`${queue.name} queue`}>
+    <section className={'qp-queue' + (queue.paused ? ' is-paused' : '')} aria-label={`${queue.name} queue`}>
       <header className="qp-head">
-        {name}
+        <h3 className="qp-name">{queue.name}</h3>
         {queue.paused ? <span className="qp-badge qp-badge--paused">paused</span> : null}
         {held ? <span className="qp-held">{held}</span> : null}
         {!queue.paused && queue.waitingForVideo ? <span className="qp-badge" title="Another queue's video is on screen; this one's next video waits for it.">waiting for the screen</span> : null}
-        {compact ? (
-          <span className="qp-summary">
-            {queue.current ? <>▶ {itemTitle(queue.current)}</> : 'idle'}
-            {!held && queue.waiting.length > 0 ? ` · ${queue.waiting.length} next` : ''}
-          </span>
-        ) : <span className="qp-spacer" />}
-        {!compact ? (
-          <button
-            type="button"
-            className={'modbtn qp-btn' + (showHistory ? ' is-on' : '')}
-            aria-pressed={showHistory}
-            onClick={onToggleHistory}
-          >
-            History{queue.history.length > 0 ? ` (${queue.history.length})` : ''}
-          </button>
-        ) : null}
+        <span className="qp-spacer" />
+        <button
+          type="button"
+          className={'modbtn qp-btn' + (showHistory ? ' is-on' : '')}
+          aria-pressed={showHistory}
+          onClick={onToggleHistory}
+        >
+          History{queue.history.length > 0 ? ` (${queue.history.length})` : ''}
+        </button>
         <button
           type="button"
           className={'modbtn qp-btn qp-pause' + (queue.paused ? ' gold' : '')}
@@ -172,11 +242,14 @@ function QueueBlock({
         >
           {queue.paused ? 'Resume' : 'Pause'}
         </button>
+        {onClose ? (
+          <button type="button" className="modbtn qp-btn qp-close" aria-label={`Close ${queue.name}`} onClick={onClose}>✕</button>
+        ) : null}
       </header>
 
       {problem ? <p className="qp-warn" role="status">{problem}</p> : null}
 
-      {compact ? null : showHistory ? (
+      {showHistory ? (
         <QueueHistory history={queue.history} open={open} onToggleItem={onToggleItem} />
       ) : (
         <>

@@ -674,39 +674,124 @@ input:checked + .tb-switch::after { left: 18px; background: var(--ivory-50); }
   vertical-align: middle;
 }
 
-/* ---------- Queues: QueuesPanel at touch size, between Needs you and chat ----------
-   Collapsed it is one 44px row per queue; an opened queue (the name is the toggle)
-   scrolls inside the card, which never takes more than about a third of the column so
-   chat stays usable. Every button here is restated under `.tablet-shell.tb-shell`,
-   with :hover and :active, because styles.css's `.tablet-shell button` chrome (48px,
-   a hover fill, a pressed scale) would otherwise repaint them. */
+/* ---------- Queues: QueuesPanel at touch size, a strip at the top of the right column ----------
+   Collapsed it is one row of 44px chips, one per queue, that scrolls sideways inside
+   itself. An opened queue is a sheet positioned over the column under the strip (Needs
+   you and the top of chat): it is out of the flow, so chat keeps its height, and it
+   stops --tb-queue-keep above the column's bottom so the newest chat lines stay in
+   view. Every button here is restated under `.tablet-shell.tb-shell`, with :hover and
+   :active, because styles.css's `.tablet-shell button` chrome (48px, a hover fill, a
+   pressed scale) would otherwise repaint them. */
+.tb-shell {
+  --tb-queues-h: 55px;
+  --tb-queue-keep: 176px;
+}
+.tb-right { position: relative; }
 .tb-queues {
-  display: flex;
-  flex-direction: column;
-  flex: 0 1 auto;
-  min-height: 0;
-  max-height: 36%;
+  flex: none;
+  box-sizing: border-box;
+  min-height: var(--tb-queues-h);
   border-bottom: 1px solid var(--border-2);
 }
-.tb-shell .tb-queues-head { min-height: 40px; }
-.tb-queues-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
-.tb-queues .qp-queue { gap: 8px; padding: 6px 14px 8px; }
-.tb-queues .qp-queue.is-compact { padding-block: 4px; }
+.tb-queues .qp-chips {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 14px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+}
+.tb-queues .qp-chips::-webkit-scrollbar { display: none; }
+.tablet-shell.tb-shell .tb-queues .qp-chip,
+.tablet-shell.tb-shell .tb-queues .qp-chip:hover:not(:disabled),
+.tablet-shell.tb-shell .tb-queues .qp-chip:active:not(:disabled) {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 7px;
+  height: 44px;
+  min-height: 44px;
+  padding: 0 12px;
+  border: 1px solid var(--border-2);
+  border-radius: var(--radius-2);
+  background: var(--bg-2);
+  color: var(--fg-1);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  transform: none;
+}
+.tablet-shell.tb-shell .tb-queues .qp-chip:active:not(:disabled) { background: rgba(var(--gold-rgb), 0.12); }
+.tablet-shell.tb-shell .tb-queues .qp-chip.is-paused,
+.tablet-shell.tb-shell .tb-queues .qp-chip.is-paused:hover:not(:disabled) {
+  border-color: var(--warning-border);
+  background: var(--warning-bg);
+  color: var(--warning-fg);
+}
+.tablet-shell.tb-shell .tb-queues .qp-chip.is-open,
+.tablet-shell.tb-shell .tb-queues .qp-chip.is-open:hover:not(:disabled),
+.tablet-shell.tb-shell .tb-queues .qp-chip.is-open:active:not(:disabled) {
+  border-color: var(--gold-500);
+  box-shadow: inset 0 -3px 0 var(--gold-500);
+}
+.tb-queues .qp-chip-state { color: var(--fg-3); font-size: 11px; }
+.tb-queues .qp-chip.is-playing .qp-chip-state { color: var(--gold-300); }
+.tb-queues .qp-chip.is-paused .qp-chip-state { color: var(--warning-fg); }
+.tb-queues .qp-chip-count {
+  min-width: 20px;
+  padding: 1px 6px;
+  border-radius: 10px;
+  background: rgba(var(--gold-rgb), 0.14);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0;
+  text-align: center;
+}
+.tb-queues .qp-chip-warn {
+  display: inline-grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: var(--danger-bg);
+  color: var(--danger-fg);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0;
+}
+/* The open queue (or a command error with none open), over the column under the strip. */
+.tb-queues .qp-sheet {
+  position: absolute;
+  top: var(--tb-queues-h);
+  right: 0;
+  left: 0;
+  z-index: 5;
+  max-height: calc(100% - var(--tb-queues-h) - var(--tb-queue-keep));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border-bottom: 1px solid var(--border-3);
+  background: var(--bg-1);
+  box-shadow: 0 14px 28px rgba(0, 0, 0, 0.45);
+}
+.tb-queues .qp-sheet--error { padding: 8px 14px; }
+.tb-queues .qp-sheet > .qp-error { margin: 8px 14px 0; }
+.tb-queues .qp-queue { gap: 8px; padding: 6px 14px 10px; border-bottom: 0; }
 .tb-queues .qp-head { gap: 10px; min-height: 44px; }
-/* An open queue scrolls inside the card; its head (name, Pause/Resume) stays on top. */
-.tb-queues .qp-queue:not(.is-compact) > .qp-head {
+/* The sheet scrolls; the queue's head (name, Pause/Resume, ✕) stays on top. */
+.tb-queues .qp-queue > .qp-head {
   position: sticky;
   top: 0;
   z-index: 1;
   margin: -6px -14px 0;
-  padding: 0 14px;
+  padding: 5px 14px;
   background: var(--bg-1);
   box-shadow: 0 1px 0 var(--border-1);
 }
-/* Inspecting a queue is worth more room than chat for that moment. */
-.tb-queues:has(.qp-queue:not(.is-compact)) { max-height: 55%; }
 .tb-queues .qp-name { font-size: 13px; }
-.tb-queues .qp-summary { font-size: 14px; }
 .tb-queues .qp-held { font-size: 14px; }
 .tb-queues .qp-badge { font-size: 10px; padding: 3px 7px; }
 .tb-queues .qp-warn,
@@ -716,19 +801,6 @@ input:checked + .tb-switch::after { left: 18px; background: var(--ivory-50); }
 .tb-queues .qp-item-sub { font-size: 11px; }
 .tb-queues .qp-detail { font-size: 13px; }
 .tb-queues .qp-list { gap: 6px; }
-/* The name opens the queue: a 44px target that still reads as a heading. */
-.tablet-shell.tb-shell .tb-queues .qp-name--toggle,
-.tablet-shell.tb-shell .tb-queues .qp-name--toggle:hover:not(:disabled),
-.tablet-shell.tb-shell .tb-queues .qp-name--toggle:active:not(:disabled) {
-  min-height: 44px;
-  padding: 0 6px 0 0;
-  border: 0;
-  background: transparent;
-  color: var(--fg-1);
-  font-family: var(--font-mono);
-  font-size: 13px;
-  transform: none;
-}
 /* A row opens its detail: the whole row is the 44px target, with no button chrome. */
 .tablet-shell.tb-shell .tb-queues .qp-item-main,
 .tablet-shell.tb-shell .tb-queues .qp-item-main:hover:not(:disabled),
@@ -742,7 +814,7 @@ input:checked + .tb-switch::after { left: 18px; background: var(--ivory-50); }
   transform: none;
 }
 .tablet-shell.tb-shell .tb-queues .qp-item-main:active:not(:disabled) { background: rgba(var(--gold-rgb), 0.08); }
-/* Pause/Resume, Skip, Remove, Clear, History, dismiss: 44px, the compact tablet button. */
+/* Pause/Resume, Skip, Remove, Clear, History, ✕, dismiss: 44px, the compact tablet button. */
 .tablet-shell.tb-shell .tb-queues .qp-btn,
 .tablet-shell.tb-shell .tb-queues .qp-btn:hover:not(:disabled) {
   height: 44px;
@@ -755,6 +827,12 @@ input:checked + .tb-switch::after { left: 18px; background: var(--ivory-50); }
   font-family: var(--font-mono);
   font-size: 12px;
   letter-spacing: 0.04em;
+}
+.tablet-shell.tb-shell .tb-queues .qp-btn.qp-close,
+.tablet-shell.tb-shell .tb-queues .qp-btn.qp-close:hover:not(:disabled) {
+  width: 44px;
+  padding: 0;
+  font-size: 15px;
 }
 .tablet-shell.tb-shell .tb-queues .qp-btn:active:not(:disabled) { background: rgba(var(--gold-rgb), 0.12); }
 .tablet-shell.tb-shell .tb-queues .qp-btn.gold,
@@ -877,8 +955,6 @@ input:checked + .tb-switch::after { left: 18px; background: var(--ivory-50); }
 .tb-shell.is-portrait .tb-dock { flex: none; min-height: 0; height: 220px; margin-top: 0; }
 .tb-shell.is-portrait > .tb-top { gap: 12px; }
 .tb-shell.is-portrait .tb-needs { max-height: 50%; }
-.tb-shell.is-portrait .tb-queues { max-height: 30%; }
-.tb-shell.is-portrait .tb-queues:has(.qp-queue:not(.is-compact)) { max-height: 50%; }
 .tb-shell.is-portrait .tb-break { grid-template-columns: auto minmax(0, 1fr); }
 .tb-shell.is-portrait .tb-break-actions { grid-column: 1 / -1; flex-direction: row; }
 .tb-shell.is-portrait .tb-break-actions .tb-row { flex: 1; }

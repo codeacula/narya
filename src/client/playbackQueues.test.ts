@@ -11,6 +11,7 @@ import {
   itemViewer,
   overlaySources,
   playingClock,
+  queueChip,
   totalWaiting,
   triggerText,
 } from './playbackQueues';
@@ -139,6 +140,30 @@ describe('ackProblem: nothing is acking', () => {
   test('skips, removals, Stop all and failures say nothing about the overlay', () => {
     expect(ackProblem({ history: [finished('skipped'), finished('removed'), finished('stopped'), finished('failed'), finished('cleared')] })).toBeNull();
     expect(ackProblem({ history: [] })).toBeNull();
+  });
+});
+
+describe('queueChip: the tablet strip', () => {
+  test('idle, playing and paused, with what waits', () => {
+    expect(queueChip(queue())).toEqual({ state: 'idle', waiting: 0, timingOut: false, label: 'Media, idle' });
+    const playing = queueChip(queue({ current: item({ label: 'Clip · bo' }), waiting: [item({ id: 'b' })] }));
+    expect(playing.state).toBe('playing');
+    expect(playing.waiting).toBe(1);
+    expect(playing.label).toBe('Media, playing Clip · bo, 1 waiting');
+  });
+
+  test('paused wins over a current item that is still playing out', () => {
+    const chip = queueChip(queue({ paused: true, current: item(), waiting: [item({ id: 'b' }), item({ id: 'c' })] }));
+    expect(chip.state).toBe('paused');
+    expect(chip.waiting).toBe(2);
+    expect(chip.label).toBe('Media, paused, playing Sub alert · ada, 2 waiting');
+    expect(queueChip(queue({ paused: true })).label).toBe('Media, paused');
+  });
+
+  test('a queue whose items time out says so', () => {
+    const chip = queueChip(queue({ history: [finished('timed_out', { kind: 'clip' })] }));
+    expect(chip.timingOut).toBe(true);
+    expect(chip.label).toBe('Media, idle, items are timing out');
   });
 });
 

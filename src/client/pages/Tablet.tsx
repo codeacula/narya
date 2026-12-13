@@ -42,7 +42,7 @@ import { categoryReading, tabletAdLine, UNKNOWN_VALUE } from '../ui/statBarText'
 import { QuickActionsGrid } from '../ui/panels/QuickActionsGrid';
 import { AttentionDismissAll, AttentionPanel } from '../ui/panels/AttentionPanel';
 import { QueuesPanel } from '../ui/panels/QueuesPanel';
-import { totalWaiting, usePlaybackQueues } from '../playbackQueues';
+import { usePlaybackQueues } from '../playbackQueues';
 import { useAttention, useAttentionSettings } from '../attention';
 import type { AttentionActionDeps } from '../attentionRows';
 import { useAutomodQueue, type AutomodQueueController } from '../automod';
@@ -744,22 +744,17 @@ function TabletNeedsYou({ live, automod }: { live: TabletLive; automod: AutomodQ
 /* ---------------- Right column: playback queues ---------------- */
 
 /**
- * The queues at touch size, between Needs you and chat: one summary row per queue
- * (name, what is playing, Pause/Resume); tapping a queue's name opens it to its line,
- * Skip, Remove, Clear and History. Capped so chat keeps most of the column.
+ * The queues at touch size, a slim strip at the top of the right column: one 44px chip
+ * per queue (▶ playing / ⏸ paused, its name, how many wait). A chip opens that queue
+ * (now playing with Skip, the line with Remove and Clear, Pause/Resume, History) as a
+ * sheet laid over Needs you and the top of chat. The sheet is positioned, not in the
+ * flow, so chat keeps its height and the newest lines stay visible under it.
  */
 function TabletQueuesCard() {
   const queues = usePlaybackQueues();
-  const waiting = totalWaiting(queues.state);
   return (
     <section className="tb-queues" aria-label="Playback queues">
-      <div className="tb-rhead tb-queues-head">
-        <h2 className="tb-rhead-title">Queues</h2>
-        {waiting > 0 ? <span className="tb-count">{waiting} waiting</span> : null}
-      </div>
-      <div className="tb-queues-body">
-        <QueuesPanel controller={queues} variant="tablet" />
-      </div>
+      <QueuesPanel controller={queues} variant="tablet" />
     </section>
   );
 }
@@ -963,8 +958,8 @@ export function TabletPage() {
           </div>
         </div>
         <div className="tb-right">
-          <TabletNeedsYou live={live} automod={automod} />
           <TabletQueuesCard />
+          <TabletNeedsYou live={live} automod={automod} />
           <TabletChatPanel live={live} />
         </div>
       </div>

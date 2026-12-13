@@ -100,6 +100,28 @@ export function heldCount(queue: PlaybackQueueView): string | null {
   return `${queue.waiting.length} waiting`;
 }
 
+/** What a queue's tablet chip shows, and its spoken label (the chip's glyphs are hidden). */
+export type QueueChip = {
+  state: 'playing' | 'paused' | 'idle';
+  waiting: number;
+  timingOut: boolean;
+  label: string;
+};
+
+/** Paused wins over playing: a paused queue's current item still plays out, but nothing follows it. */
+export function queueChip(queue: PlaybackQueueView): QueueChip {
+  const state = queue.paused ? 'paused' : queue.current ? 'playing' : 'idle';
+  const timingOut = ackProblem(queue) !== null;
+  const label = [
+    queue.name,
+    queue.paused ? 'paused' : null,
+    queue.current ? `playing ${itemTitle(queue.current)}` : queue.paused ? null : 'idle',
+    queue.waiting.length > 0 ? `${queue.waiting.length} waiting` : null,
+    timingOut ? 'items are timing out' : null,
+  ].filter(Boolean).join(', ');
+  return { state, waiting: queue.waiting.length, timingOut, label };
+}
+
 /** Which OBS browser source plays what: media → Clips, banners → Text, speech → Sounds. */
 export type OverlaySource = 'Clips' | 'Text' | 'Sounds';
 
