@@ -52,6 +52,7 @@ import { useDirtyGuard, useDraft, useLeaveGuard } from '../../ui/dirtyGuard';
 import { errorMessage } from '../../errors';
 import { newClientId } from '../../clientId';
 import { quickMediaOptions, resolveQuickMedia, type QuickMediaOption } from './quickMedia';
+import { pendingOverrideRows, removePendingOverride, upsertPendingOverride } from './pendingOverrides';
 import {
   Chip,
   EditorActionBar,
@@ -1146,6 +1147,7 @@ function TriggerOverridesSection({
   disabled,
   onSave,
   onDelete,
+  pending = false,
 }: {
   triggerId: string;
   overrides: TriggerOverride[];
@@ -1153,6 +1155,9 @@ function TriggerOverridesSection({
   disabled: boolean;
   onSave: (triggerId: string, input: TriggerOverrideInput) => Promise<boolean>;
   onDelete: (id: string) => Promise<boolean>;
+  /** A trigger not saved yet: rows are held in the draft and saved with it, so Remove
+   *  just drops a row instead of deleting anything, and does not ask. */
+  pending?: boolean;
 }) {
   const confirm = useConfirm();
   const [newLogin, setNewLogin] = useState('');
@@ -1186,6 +1191,7 @@ function TriggerOverridesSection({
   // An override is a choice the operator made about one viewer, and Remove deletes it
   // at once with no undo — the same one-click risk as deleting a trigger, so it asks.
   const remove = async (override: TriggerOverride) => {
+    if (pending) { await onDelete(override.id); return; }
     const actionName = actions.find(action => action.id === override.actionId)?.name;
     const ok = await confirm({
       title: `Remove the override for ${override.login}?`,
@@ -1260,6 +1266,7 @@ function TriggerOverridesSection({
       </div>
       {addProblem && <small className="action-hint">{addProblem}</small>}
       <small className="action-hint">
+        {pending ? 'Saved together with the trigger. ' : ''}
         If the override's action can't run (skipped), the trigger's normal action plays
         instead. Cooldowns are shared with this trigger.
       </small>
@@ -1296,6 +1303,8 @@ function TriggerEditor({
   mediaOptions,
   mediaBusy,
   onPickMedia,
+  pendingOverrides,
+  onPendingOverrides,
 }: {
   /** The id the action bar's Save submits by. */
   formId: string;
@@ -1340,6 +1349,9 @@ function TriggerEditor({
   mediaOptions?: QuickMediaOption[];
   mediaBusy?: boolean;
   onPickMedia?: (option: QuickMediaOption) => void;
+  /** Overrides typed into a trigger that has not been saved yet (pendingOverrides.ts). */
+  pendingOverrides: TriggerOverrideInput[];
+  onPendingOverrides: (next: TriggerOverrideInput[]) => void;
 }) {
   const problem = validateTrigger(draft);
   const lifecycle = isLifecycleKind(draft.kind);
@@ -1476,7 +1488,16 @@ function TriggerEditor({
               onDelete={onDeleteOverride}
             />
           ) : (
-            <small className="action-hint">Save the trigger first, then add per-viewer overrides.</small>
+            <TriggerOverridesSection
+              key={`new:${openCount}`}
+              triggerId=""
+              overrides={pendingOverrideRows(pendingOverrides)}
+              actions={actions}
+              disabled={saving}
+              pending
+              onSave={async (_triggerId, input) => { onPendingOverrides(upsertPendingOverride(pendingOverrides, input)); return true; }}
+              onDelete={async id => { onPendingOverrides(removePendingOverride(pendingOverrides, id)); return true; }}
+            />
           )
         )}
       </div>
@@ -1496,6 +1517,9 @@ export function AutomationSettingsPage() {
   const { draft, setDraft, baseline, resetDraft, dirty } = useDraft<AutomationTriggerInput | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [openCount, setOpenCount] = useState(0);
+  // Overrides for a trigger that does not exist yet, saved right after it is created.
+  const [pendingOverrides, setPendingOverrides] = useState<TriggerOverrideInput[]>([]);
+  useEffect(() => { setPendingOverrides([]); }, [openCount]);
   const [runs, setRuns] = useState<Record<string, TriggerRunResult>>({});
   // The saved test-value overrides, fed by TestValuesSection, for the Test preview line.
   const [testOverrides, setTestOverrides] = useState<TestValueOverrides>({});
@@ -1712,7 +1736,7 @@ export function AutomationSettingsPage() {
   const triggerFace = listFace({ loading, loadFailed, count: triggers.length });
 
   useDirtyGuard(
-    dirty,
+    dirty || (!editingId && pendingOverrides.length > 0),
     editingId ? `the trigger "${baseline?.name || 'Untitled trigger'}"` : 'the new trigger',
   );
   // Switching or closing the editor also throws away the viewer-override add row, which
@@ -1751,6 +1775,17 @@ export function AutomationSettingsPage() {
     const request = editingId ? updateAutomationTrigger(editingId, draft) : createAutomationTrigger(draft);
     void request
       .then(async saved => {
+        // A new trigger's overrides can only be saved once it has an id. One failing
+        // does not undo the trigger; it is named so it can be added again.
+        const failed: string[] = [];
+        if (!editingId) {
+          for (const override of pendingOverrides) {
+            try { await saveTriggerOverride(saved.id, override); } catch { failed.push(override.login); }
+          }
+          setPendingOverrides([]);
+          setOverrides(await getTriggerOverrides().catch(() => overrides));
+        }
+        if (failed.length > 0) setError(`Trigger saved, but the override for ${failed.join(', ')} could not be saved. Add it again below.`);
         await load();
         // Stay on what was just saved rather than closing: the editor is the right pane
         // now, so closing it would blank the half of the screen you are working in — and
@@ -2073,6 +2108,8 @@ export function AutomationSettingsPage() {
               mediaOptions={mediaOptions}
               mediaBusy={mediaBusy}
               onPickMedia={option => { void pickQuickMedia(option); }}
+              pendingOverrides={pendingOverrides}
+              onPendingOverrides={setPendingOverrides}
             />
             <TestValuesSection onConfirmed={setTestOverrides} />
           </WorkbenchEditor>
