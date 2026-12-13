@@ -43,9 +43,10 @@ describe('stop all media', () => {
     });
     engine.enqueue(SEEDED_QUEUE_IDS.alerts, item('raid alert', true));
     engine.enqueue(SEEDED_QUEUE_IDS.alerts, item('sub alert'));
-    engine.enqueue(SEEDED_QUEUE_IDS.media, item('dinosaur'));
+    const dinosaur = engine.enqueue(SEEDED_QUEUE_IDS.media, item('dinosaur'));
     engine.enqueue(SEEDED_QUEUE_IDS.media, item('quack'));
-    engine.enqueue(SEEDED_QUEUE_IDS.tts, item('hello chat'));
+    const hello = engine.enqueue(SEEDED_QUEUE_IDS.tts, item('hello chat'));
+    const raid = engine.snapshot().queues.find(queue => queue.id === SEEDED_QUEUE_IDS.alerts)!.current!.id;
     emitted.length = 0;
 
     stopAllMedia(Date.parse('2026-12-11T20:42:00.000Z'));
@@ -56,8 +57,12 @@ describe('stop all media', () => {
       expect(queue.current).toBeNull();
       expect(queue.waiting).toEqual([]);
     }
-    // The overlays still get the stop, and operators see the emptied queues.
-    expect(emitted.map(entry => entry.event).sort()).toEqual(['media:stop', 'queues:updated']);
+    // The overlays still get the stop, and operators see the emptied queues. Each item
+    // that was playing is also stopped by id (playback:stop), the same event a Skip sends.
+    expect(emitted.map(entry => entry.event).sort()).toEqual(['media:stop', 'playback:stop', 'playback:stop', 'playback:stop', 'queues:updated']);
+    expect(emitted.filter(entry => entry.event === 'playback:stop').map(entry => (entry.payload as { itemId: string }).itemId).sort())
+      .toEqual([raid, dinosaur, hello].sort());
+    expect(emitted.filter(entry => entry.event === 'playback:stop').every(entry => Object.keys(entry.payload as object).join() === 'itemId')).toBe(true);
     const updated = emitted.find(entry => entry.event === 'queues:updated')!.payload as { queues: unknown[] };
     expect(updated).toEqual(engine.snapshot());
   });
@@ -66,6 +71,7 @@ describe('stop all media', () => {
   // connect with the overlay token.
   test('its event is one an overlay connection may receive', () => {
     expect(isOverlayEvent('media:stop')).toBe(true);
+    expect(isOverlayEvent('playback:stop')).toBe(true);
   });
 });
 

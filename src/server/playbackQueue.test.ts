@@ -201,6 +201,65 @@ describe('playback queue engine', () => {
     expect(engine.skip('media')).toBe(false);
   });
 
+  // The overlays obey playback:stop, which the composition root sends from onCut. Only a
+  // cut item is named: one that finished or timed out is already off the overlay (or is
+  // a long clip the overlay is still allowed to finish).
+  test('onCut names each item cut short (skip, Stop all, queue deleted), and nothing else', () => {
+    const cut: string[] = [];
+    const store = memoryStore(['Alerts', 'Media', 'TTS']);
+    const timers = fakeTimers();
+    let seq = 0;
+    const engine = createPlaybackEngine({
+      store,
+      timers: timers.port,
+      newId: () => `item-${++seq}`,
+      onCut: itemId => { cut.push(itemId); },
+      log: () => {},
+    });
+    const item = (label: string, options: Partial<PlaybackItem> = {}): PlaybackItem => ({ label, kind: 'clip', video: false, run: () => {}, ...options });
+
+    const skipped = engine.enqueue('media', item('skipped clip'));
+    const alert = engine.enqueue('alerts', item('alert'));
+    engine.skip('media');
+    expect(cut).toEqual([skipped]);
+
+    engine.finish(alert);
+    const timedOut = engine.enqueue('alerts', item('wedged', { durationMs: 1_000 }));
+    timers.advance(1_000 + ITEM_TIMEOUT_GRACE_MS);
+    expect(engine.snapshot().queues.find(queue => queue.id === 'alerts')!.current).toBeNull();
+    expect(cut).toEqual([skipped]);
+    expect(timedOut).toBe('item-3');
+
+    const tts = engine.enqueue('tts', item('line'));
+    const media = engine.enqueue('media', item('clip'));
+    engine.enqueue('media', item('waiting clip'));
+    engine.stopAll();
+    expect(cut.slice(1).sort()).toEqual([media, tts].sort());
+
+    const doomed = engine.enqueue('alerts', item('in a deleted queue'));
+    store.rows.splice(store.rows.findIndex(row => row.id === 'alerts'), 1);
+    engine.forgetQueue('alerts');
+    expect(cut.at(-1)).toBe(doomed);
+    expect(cut).toHaveLength(4);
+  });
+
+  test('a throwing onCut is logged and does not stop the queue moving on', () => {
+    const logged: string[] = [];
+    const started: string[] = [];
+    const engine = createPlaybackEngine({
+      store: memoryStore(['Media']),
+      timers: fakeTimers().port,
+      onCut: () => { throw new Error('socket down'); },
+      log: message => { logged.push(message); },
+    });
+    const item = (label: string): PlaybackItem => ({ label, kind: 'clip', video: false, run: () => { started.push(label); } });
+    engine.enqueue('media', item('one'));
+    engine.enqueue('media', item('two'));
+    expect(engine.skip('media')).toBe(true);
+    expect(started).toEqual(['one', 'two']);
+    expect(logged.some(message => message.includes('overlays to stop "one"'))).toBe(true);
+  });
+
   test('remove drops a waiting item and refuses the playing one', () => {
     const { engine, started, item, queue } = setup();
     const playing = engine.enqueue('media', item('one'));

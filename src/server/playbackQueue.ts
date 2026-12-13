@@ -82,6 +82,13 @@ export type PlaybackEngineDeps = {
   newId?: () => string;
   /** Called once per operation that changed something, with the full state. */
   onChange?: (state: PlaybackQueuesState) => void;
+  /**
+   * Called for every item cut short (skip, Stop all, its queue deleted), after the item's
+   * own `stop`. The composition root tells the overlays (`playback:stop`), so what is on
+   * screen or in the speakers for that item stops too. Not called when an item finishes
+   * or times out.
+   */
+  onCut?: (itemId: string) => void;
   log?: (message: string, error: unknown) => void;
 };
 
@@ -183,6 +190,7 @@ export function createPlaybackEngine(deps: PlaybackEngineDeps): PlaybackEngine {
     now = () => new Date(),
     newId = () => crypto.randomUUID(),
     onChange = () => {},
+    onCut = () => {},
     log = (message, error) => { console.error(message, error); },
   } = deps;
 
@@ -241,12 +249,18 @@ export function createPlaybackEngine(deps: PlaybackEngineDeps): PlaybackEngine {
     dirty = true;
     // Ending frees a queue (and maybe the video slot): if a pump is running, go round again.
     if (pumping) pumpAgain = true;
-    if (cut && entry.item.stop) {
+    if (!cut) return;
+    if (entry.item.stop) {
       try {
         entry.item.stop(entry.id);
       } catch (error) {
         log(`Playback queues: stopping "${entry.item.label}" failed:`, error);
       }
+    }
+    try {
+      onCut(entry.id);
+    } catch (error) {
+      log(`Playback queues: telling the overlays to stop "${entry.item.label}" failed:`, error);
     }
   }
 

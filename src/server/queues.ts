@@ -1,6 +1,6 @@
 import type { Database } from 'bun:sqlite';
 import type express from 'express';
-import type { PlaybackQueuesState } from '../shared/api';
+import type { PlaybackQueuesState, PlaybackStop } from '../shared/api';
 import { db, isUniqueConstraintError, runOnce } from './db';
 import { HttpRouteError, handle } from './http';
 import { createPlaybackEngine, type PlaybackEngine, type QueueRow, type QueueStore } from './playbackQueue';
@@ -240,6 +240,11 @@ export function getPlaybackEngine(): PlaybackEngine {
         // Operator-only: queues:updated is deliberately not on OVERLAY_EVENTS (auth.ts).
         // Labels carry viewer logins and trigger names.
         broadcast('queues:updated', state);
+      },
+      // Skip, Stop all, a deleted queue: the overlays stop what they are playing for
+      // that item (and only that item). On OVERLAY_EVENTS; the payload is the random id.
+      onCut: itemId => {
+        broadcast('playback:stop', { itemId } satisfies PlaybackStop);
       },
     });
   }

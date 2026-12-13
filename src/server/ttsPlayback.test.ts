@@ -44,7 +44,7 @@ describe('tts:speak carries the audio type the engine sent', () => {
     await speakText('hello');
     expect(emitted).toEqual([{
       event: 'tts:speak',
-      payload: { audioBase64: 'AQID', mimeType: 'audio/mpeg', volume: 0.5 },
+      payload: { id: expect.any(String), audioBase64: 'AQID', mimeType: 'audio/mpeg', volume: 0.5 },
     }]);
   });
 

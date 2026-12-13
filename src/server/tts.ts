@@ -551,6 +551,7 @@ export async function speakText(text: string, options: { queueItemId?: string } 
   const sanitized = text.trim().slice(0, MAX_TEXT_LENGTH);
   const { audio, mimeType } = await ENGINES[settings.engine].synthesize(sanitized, settings);
   const payload: TtsPlayback = {
+    id: crypto.randomUUID(),
     audioBase64: audio.toString('base64'),
     mimeType,
     volume: settings.volume,

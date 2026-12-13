@@ -95,6 +95,10 @@ const OVERLAY_EVENTS = new Set([
   // One timestamp: stop the sounds and clips already playing. The POST that sends it is
   // operator-only (/api/media/stop is not on OVERLAY_PATHS).
   'media:stop',
+  // One random queue item id: the queue cut that item short (Skip, Stop all, its queue
+  // deleted), so the overlay playing it stops it. No label, viewer or trigger, and the
+  // POSTs that cause it are all operator-only under /api/queues and /api/media/stop.
+  'playback:stop',
   'tts:speak',
   'overlay:text',
   'stream:event',

@@ -1,3 +1,5 @@
+import { queuePartId } from '../shared/queueIds';
+
 /**
  * The parts of one playback-queue item.
  *
@@ -50,7 +52,7 @@ export function createQueueParts(finish: (itemId: string) => void): QueueParts {
   return {
     open(itemId, count) {
       drop(itemId);
-      const ids = Array.from({ length: Math.max(0, count) }, (_, index) => `${itemId}-p${index + 1}`);
+      const ids = Array.from({ length: Math.max(0, count) }, (_, index) => queuePartId(itemId, index + 1));
       items.set(itemId, { pending: new Set(ids), dispatched: false });
       for (const id of ids) owners.set(id, itemId);
       return ids;

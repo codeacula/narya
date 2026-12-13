@@ -84,6 +84,15 @@ export type MediaStop = {
 };
 
 /**
+ * `playback:stop` (an overlay event): a playback queue cut this item short (Skip, Stop
+ * all, its queue deleted). Each overlay stops only what it is playing for that item,
+ * matched against the `queueItemId` it was handed (the item id or one of its part ids,
+ * `belongsToQueueItem` in shared/queueIds.ts), and leaves everything else playing. The
+ * random item id is the whole payload: no label, viewer or trigger.
+ */
+export type PlaybackStop = { itemId: string };
+
+/**
  * Playback queues (server/playbackQueue.ts, server/queues.ts). Everything that takes the
  * screen or the speakers waits its turn in one: each queue plays one item at a time, in
  * order; queues play side by side; and only one video is on screen at a time across all
@@ -749,6 +758,8 @@ export type TtsSettingsUpdate = {
 };
 
 export type TtsPlayback = {
+  /** One per broadcast, so a replayed socket event cannot speak the line twice. */
+  id: string;
   audioBase64: string;
   mimeType: string;
   volume: number;
