@@ -330,7 +330,9 @@ export function createTriggerDispatcher(deps: TriggerDispatcherDeps): TriggerDis
     const { eventId = null, actorLogin = null, enforceGates = true, allowedStepTypes, test = false } = options;
     // The source a queued item shows in the queue panel: which trigger, of what kind.
     const source = trigger.name ? `${trigger.name} (${trigger.kind})` : trigger.kind;
-    const runOptions: RunActionOptions = test ? { allowedStepTypes, test } : { allowedStepTypes, source };
+    const runOptions: RunActionOptions = test
+      ? { allowedStepTypes, test }
+      : { allowedStepTypes, source, trigger: { name: trigger.name || trigger.kind, kind: trigger.kind } };
     const at = now();
 
     if (enforceGates && !isArmed(trigger)) return null;

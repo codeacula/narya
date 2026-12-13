@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import type { PlaybackQueueItemKind, PlaybackQueuesState } from '../shared/api';
+import { PLAYBACK_QUEUE_HISTORY_LIMIT, type PlaybackQueueItemKind, type PlaybackQueuesState } from '../shared/api';
 import {
   DEFAULT_ITEM_TIMEOUT_MS,
   ITEM_TIMEOUT_GRACE_MS,
@@ -421,6 +421,150 @@ describe('playback queue engine', () => {
     const { engine, changes } = setup();
     engine.stopAll();
     expect(changes).toEqual([]);
+  });
+});
+
+/**
+ * Every item that leaves a queue lands in that queue's history, newest first, with how
+ * it left. This is what the operator inspects when something did not play.
+ */
+describe('queue history', () => {
+  const history = (engine: ReturnType<typeof setup>['engine'], id: string) =>
+    engine.snapshot().queues.find(entry => entry.id === id)!.history;
+  const outcomes = (engine: ReturnType<typeof setup>['engine'], id: string) =>
+    history(engine, id).map(entry => [entry.label, entry.outcome]);
+
+  test('an acked item is played', () => {
+    const { engine, item } = setup();
+    const id = engine.enqueue('media', item('clip'));
+    engine.finish(id);
+    expect(outcomes(engine, 'media')).toEqual([['clip', 'played']]);
+    const [entry] = history(engine, 'media');
+    expect(entry!.id).toBe(id);
+    expect(typeof entry!.startedAt).toBe('string');
+    expect(typeof entry!.finishedAt).toBe('string');
+    expect(entry!.error).toBeNull();
+  });
+
+  test('an item nothing acked is timed_out', () => {
+    const { engine, timers, item } = setup();
+    engine.enqueue('media', item('clip', { durationMs: 1_000 }));
+    timers.advance(1_000 + ITEM_TIMEOUT_GRACE_MS);
+    expect(outcomes(engine, 'media')).toEqual([['clip', 'timed_out']]);
+  });
+
+  test('a skipped item is skipped', () => {
+    const { engine, item } = setup();
+    engine.enqueue('media', item('clip'));
+    engine.skip('media');
+    expect(outcomes(engine, 'media')).toEqual([['clip', 'skipped']]);
+  });
+
+  test('a removed waiting item is removed, and never started', () => {
+    const { engine, item } = setup();
+    engine.enqueue('media', item('playing'));
+    const waiting = engine.enqueue('media', item('waiting'));
+    engine.remove('media', waiting);
+    expect(outcomes(engine, 'media')).toEqual([['waiting', 'removed']]);
+    expect(history(engine, 'media')[0]!.startedAt).toBeNull();
+  });
+
+  test('cleared items are cleared, oldest pushed first so the newest leads', () => {
+    const { engine, item } = setup();
+    engine.enqueue('media', item('playing'));
+    engine.enqueue('media', item('two'));
+    engine.enqueue('media', item('three'));
+    engine.clear('media');
+    expect(outcomes(engine, 'media')).toEqual([['three', 'cleared'], ['two', 'cleared']]);
+  });
+
+  test('Stop all marks what played and what waited as stopped, in every queue', () => {
+    const { engine, item } = setup();
+    engine.enqueue('media', item('clip'));
+    engine.enqueue('media', item('held clip'));
+    engine.enqueue('tts', item('line'));
+    engine.stopAll();
+    expect(outcomes(engine, 'media')).toEqual([['clip', 'stopped'], ['held clip', 'stopped']]);
+    expect(outcomes(engine, 'tts')).toEqual([['line', 'stopped']]);
+  });
+
+  test('a run that throws or rejects is failed, with the message', async () => {
+    const { engine, item } = setup();
+    engine.enqueue('media', item('throws', { run: () => { throw new Error('no such file'); } }));
+    engine.enqueue('tts', item('rejects', { run: () => Promise.reject(new Error('engine offline')) }));
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(history(engine, 'media')[0]).toMatchObject({ label: 'throws', outcome: 'failed', error: 'no such file' });
+    expect(history(engine, 'tts')[0]).toMatchObject({ label: 'rejects', outcome: 'failed', error: 'engine offline' });
+  });
+
+  test('a reported part error makes an item that then ends on its own failed', () => {
+    const { engine, timers, item } = setup();
+    const acked = engine.enqueue('media', item('acked anyway'));
+    expect(engine.reportError(acked, 'send_chat: Twitch said no')).toBe(true);
+    engine.finish(acked);
+    engine.enqueue('media', item('timed out', { durationMs: 1_000 }));
+    const timedOut = engine.snapshot().queues.find(entry => entry.id === 'media')!.current!.id;
+    engine.reportError(timedOut, 'tts: engine offline');
+    timers.advance(1_000 + ITEM_TIMEOUT_GRACE_MS);
+    expect(history(engine, 'media').map(entry => [entry.label, entry.outcome, entry.error])).toEqual([
+      ['timed out', 'failed', 'tts: engine offline'],
+      ['acked anyway', 'failed', 'send_chat: Twitch said no'],
+    ]);
+    expect(engine.reportError('never-issued', 'x')).toBe(false);
+  });
+
+  test('a skip keeps its outcome even after a part error, and shows the error', () => {
+    const { engine, item } = setup();
+    const id = engine.enqueue('media', item('clip'));
+    engine.reportError(id, 'play_media: refused');
+    engine.skip('media');
+    expect(history(engine, 'media')[0]).toMatchObject({ outcome: 'skipped', error: 'play_media: refused' });
+  });
+
+  test('keeps the last 50, newest first', () => {
+    const { engine, item } = setup();
+    for (let index = 0; index < 55; index += 1) engine.finish(engine.enqueue('media', item(`clip ${index}`)));
+    const entries = history(engine, 'media');
+    expect(entries).toHaveLength(PLAYBACK_QUEUE_HISTORY_LIMIT);
+    expect(entries[0]!.label).toBe('clip 54');
+    expect(entries.at(-1)!.label).toBe('clip 5');
+  });
+
+  test('a history entry is announced like any other change', () => {
+    const { engine, changes, item } = setup();
+    const id = engine.enqueue('media', item('clip'));
+    engine.finish(id);
+    expect(changes.at(-1)!.queues.find(entry => entry.id === 'media')!.history.map(entry => entry.outcome)).toEqual(['played']);
+  });
+
+  test('each item carries its detail: preview, parts, Action, trigger, viewer, lengths', () => {
+    const { engine, item, queue } = setup();
+    engine.enqueue('alerts', item('Sub alert · ada', {
+      kind: 'alert',
+      durationMs: 5_000,
+      expectedMs: 5_000,
+      preview: 'Ada subscribed!',
+      plays: [{ kind: 'text', text: 'Ada subscribed!' }, { kind: 'media', label: 'Cheer', src: '/sounds/cheer.mp3', video: false }],
+      action: { id: 'action-1', name: 'Sub alert' },
+      trigger: { name: 'Subs', kind: 'twitch_event' },
+      viewer: { login: 'ada', displayName: 'Ada' },
+    }));
+    expect(queue('alerts').current).toMatchObject({
+      preview: 'Ada subscribed!',
+      plays: [{ kind: 'text', text: 'Ada subscribed!' }, { kind: 'media', label: 'Cheer', src: '/sounds/cheer.mp3', video: false }],
+      action: { id: 'action-1', name: 'Sub alert' },
+      trigger: { name: 'Subs', kind: 'twitch_event' },
+      viewer: { login: 'ada', displayName: 'Ada' },
+      expectedMs: 5_000,
+      timeoutMs: 5_000 + ITEM_TIMEOUT_GRACE_MS,
+      video: false,
+    });
+    // An item with no detail still has every field, empty.
+    engine.enqueue('media', item('bare'));
+    expect(queue('media').current).toMatchObject({
+      preview: null, plays: [], action: null, trigger: null, viewer: null, expectedMs: null, timeoutMs: DEFAULT_ITEM_TIMEOUT_MS,
+    });
   });
 });
 

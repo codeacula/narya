@@ -50,6 +50,13 @@ describe('!tts through the TTS queue', () => {
     await settle();
     expect(spoken.map(line => line.text)).toEqual(['hello there']);
     expect(tts().current).toMatchObject({ label: '!tts · ada', kind: 'tts', source: '!tts (chat)' });
+    expect(tts().current).toMatchObject({
+      preview: 'hello there',
+      plays: [{ kind: 'tts', text: 'hello there' }],
+      trigger: { name: '!tts', kind: 'chat' },
+      viewer: { login: 'ada', displayName: null },
+      expectedMs: estimateSpeechMs('hello there'),
+    });
     expect(timeouts).toEqual([estimateSpeechMs('hello there') + ITEM_TIMEOUT_GRACE_MS]);
 
     port.parts.ack(spoken[0]!.queueItemId!);

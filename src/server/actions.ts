@@ -625,6 +625,9 @@ export function registerActionRoutes(app: express.Express, executor: ActionExecu
       response.json({ ...result, testContext });
       return;
     }
-    response.json(await executor.runAction(id, normalizeRunContext(request.body), { source: 'Manual run' }));
+    response.json(await executor.runAction(id, normalizeRunContext(request.body), {
+      source: 'Manual run',
+      trigger: { name: 'Manual run', kind: 'manual' },
+    }));
   }));
 }

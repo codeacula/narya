@@ -86,6 +86,10 @@ let ttsEnabled: boolean;
 let changes: PlaybackQueuesState[];
 let counters: Record<string, number>;
 let enqueued: PlaybackItem[];
+/** Every overlay-bound payload, as sent. */
+let raw: Array<{ event: string; payload: unknown }>;
+let reported: Array<[string, string]>;
+let chatFails: boolean;
 
 /** Lets every queued microtask (step dispatch, Promise.all) run. */
 async function settle() {
@@ -120,6 +124,9 @@ beforeEach(() => {
   changes = [];
   counters = { deaths: 41 };
   enqueued = [];
+  raw = [];
+  reported = [];
+  chatFails = false;
   actions = new Map();
   store = memoryStore();
   engine = createPlaybackEngine({
@@ -132,6 +139,7 @@ beforeEach(() => {
     enqueue: (queueId, item) => { enqueued.push(item); return engine.enqueue(queueId, item); },
     queueName: queueId => store.get(queueId)?.name ?? null,
     parts,
+    reportError: (itemId, message) => { reported.push([itemId, message]); engine.reportError(itemId, message); },
   };
   executor = createActionExecutor({
     state: new RuntimeState(),
@@ -139,18 +147,24 @@ beforeEach(() => {
     resolveMedia: id => ASSETS[id] ?? null,
     loadAction: id => actions.get(id) ?? null,
     broadcast: (event, payload) => {
+      raw.push({ event, payload });
       const body = payload as { text: string; queueItemId?: string };
       out.push({ event: event as Out['event'], what: body.text, part: body.queueItemId });
     },
     playMedia: (played: RewardMedia, _actor?: string, queueItemId?: string) => {
+      raw.push({ event: 'media:play', payload: played });
       out.push({ event: 'media:play', what: played.src, part: queueItemId });
     },
     speakText: async (spoken: string, options?: { queueItemId?: string }) => {
       if (!ttsEnabled) return false;
+      raw.push({ event: 'tts:speak', payload: { text: spoken, ...options } });
       out.push({ event: 'tts:speak', what: spoken, part: options?.queueItemId });
       return true;
     },
-    sendChat: async (_state, message) => { chatSent.push(message); },
+    sendChat: async (_state, message) => {
+      if (chatFails) throw new Error('Twitch said no');
+      chatSent.push(message);
+    },
     delay: ms => new Promise<void>(resolve => { pendingDelays.push({ ms, resolve }); }),
     isMuted: () => muted,
     adjustCounter: (id, mode, amount) => {
@@ -428,6 +442,79 @@ describe('templates render when the item plays', () => {
     engine.resume('alerts');
     await settle();
     expect(out.map(entry => entry.what)).toEqual(['Deaths: 42']);
+  });
+});
+
+/**
+ * What the operator inspects in the queue panel. All of it is on the operator snapshot
+ * (queues:updated, GET /api/queues), and none of it on what the overlays get.
+ */
+describe('the item detail', () => {
+  test('a queued alert carries its Action, trigger, viewer, parts and queue-time preview', async () => {
+    const sub = add(action('Sub alert', 'alerts', [text('{actor} subscribed!'), media('cheer')]));
+    await executor.runAction('Sub alert', { actor: 'Ada', login: 'ada' }, {
+      source: 'Subs (twitch_event)',
+      trigger: { name: 'Subs', kind: 'twitch_event' },
+    });
+    await settle();
+    expect(playing('alerts')).toMatchObject({
+      label: 'Sub alert · ada',
+      preview: 'Ada subscribed!',
+      plays: [
+        { kind: 'text', text: 'Ada subscribed!' },
+        { kind: 'media', label: 'cheer', src: '/sounds/cheer.mp3', video: false },
+      ],
+      action: { id: sub.id, name: 'Sub alert' },
+      trigger: { name: 'Subs', kind: 'twitch_event' },
+      viewer: { login: 'ada', displayName: 'Ada' },
+      // The sound's length is unknown, so there is no expected length; the timeout is the cap.
+      expectedMs: null,
+      timeoutMs: DEFAULT_ITEM_TIMEOUT_MS + ITEM_TIMEOUT_GRACE_MS,
+      video: false,
+    });
+    // The socket event carries the same detail.
+    expect(changes.at(-1)!.queues.find(queue => queue.id === 'alerts')!.current!.preview).toBe('Ada subscribed!');
+  });
+
+  test('a clip with a play limit has an expected length; an anonymous run has no viewer', async () => {
+    add(action('Play: dinosaur', 'media', [media('dinosaur')]));
+    await executor.runAction('Play: dinosaur', {});
+    expect(playing('media')).toMatchObject({ expectedMs: 8_000, viewer: null, trigger: null, video: true, preview: null });
+  });
+
+  test('the preview stays on the operator snapshot and never reaches an overlay payload', async () => {
+    add(action('Death', 'alerts', [
+      step('adjust_counter', { counterId: 'counter-deaths', mode: 'add', amountTemplate: '1' }),
+      text('Deaths: {counter:deaths}'),
+      media('cheer'),
+      speech('Death number {counter:deaths}'),
+    ]));
+    await executor.runAction('Death', { login: 'ada', actor: 'Ada' });
+    await settle();
+    // Operator snapshot: the queue-time render.
+    expect(engine.snapshot().queues.find(queue => queue.id === 'alerts')!.current!.preview)
+      .toBe('Deaths: 41 / Death number 41');
+    // Overlays: the play-time render, and not one display-only field.
+    expect(raw.map(entry => entry.event).sort()).toEqual(['media:play', 'overlay:text', 'tts:speak']);
+    for (const { payload } of raw) {
+      for (const key of ['preview', 'plays', 'action', 'trigger', 'viewer', 'label', 'expectedMs', 'history']) {
+        expect(Object.keys(payload as object)).not.toContain(key);
+      }
+    }
+    expect(raw.find(entry => entry.event === 'overlay:text')!.payload).toMatchObject({ text: 'Deaths: 42' });
+  });
+
+  test('a step that fails when the item plays is reported, and the item leaves as failed', async () => {
+    chatFails = true;
+    const thanks = add(action('Thanks', 'alerts', [text('Thanks {actor}!'), chat('ty {actor}')]));
+    const result = await executor.runAction(thanks.id, { actor: 'Ada' });
+    await settle();
+    expect(reported).toEqual([[result.queued!.itemId, expect.stringContaining('send_chat: ')]]);
+    ackAll();
+    await settle();
+    const [entry] = engine.snapshot().queues.find(queue => queue.id === 'alerts')!.history;
+    expect(entry).toMatchObject({ label: 'Thanks', outcome: 'failed' });
+    expect(entry!.error).toContain('send_chat: ');
   });
 });
 

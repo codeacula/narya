@@ -288,11 +288,13 @@ export function playbackQueuePort(): {
   enqueue: PlaybackEngine['enqueue'];
   queueName: (queueId: string) => string | null;
   parts: QueueParts;
+  reportError: (itemId: string, message: string) => void;
 } {
   return {
     enqueue: (queueId, item) => getPlaybackEngine().enqueue(queueId, item),
     queueName: queueId => queueStore.get(queueId)?.name ?? null,
     parts: getQueueParts(),
+    reportError: (itemId, message) => { getPlaybackEngine().reportError(itemId, message); },
   };
 }
 

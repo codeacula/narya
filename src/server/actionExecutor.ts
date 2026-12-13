@@ -10,6 +10,7 @@ import type {
   CounterAdjustMode,
   MediaAsset,
   OverlayTextPlayback,
+  PlaybackQueuePlayPart,
   Quote,
   QuoteInput,
   RewardMedia,
@@ -72,6 +73,11 @@ export type ActionQueuePort = {
   queueName(queueId: string): string | null;
   /** The ack ids of what the item puts on the overlays. */
   parts: QueueParts;
+  /**
+   * A step of a playing (or waiting) item failed: shown in the queue's history, where
+   * the item then ends as `failed`. Optional so a test port can leave it out.
+   */
+  reportError?(itemId: string, message: string): void;
 };
 
 export type ActionExecutorDeps = {
@@ -159,6 +165,8 @@ export type RunActionOptions = {
    * item's source in the queue panel. Ignored when the Action has no queue.
    */
   source?: string;
+  /** The trigger behind the run, for a queued item's detail in the queue panel. */
+  trigger?: { name: string; kind: string };
 };
 
 export type ActionExecutor = {
@@ -281,7 +289,7 @@ export function createActionExecutor(deps: ActionExecutorDeps): ActionExecutor {
    */
   type LiveOutput =
     | { kind: 'text'; playback: Omit<OverlayTextPlayback, 'id'> }
-    | { kind: 'media'; media: RewardMedia }
+    | { kind: 'media'; media: RewardMedia; label: string }
     | { kind: 'tts'; text: string };
 
   type LiveStep = Extract<ActionStep, { type: 'show_text' | 'play_media' | 'tts_speak' }>;
@@ -311,6 +319,8 @@ export function createActionExecutor(deps: ActionExecutorDeps): ActionExecutor {
         if (!asset) return skipped('No media asset for this step is available.');
         return {
           kind: 'media',
+          // The asset's label is for the queue panel only; never on the overlay's wire.
+          label: asset.label,
           media: {
             kind: asset.kind,
             src: asset.src,
@@ -722,6 +732,33 @@ export function createActionExecutor(deps: ActionExecutorDeps): ActionExecutor {
     return texts.length > 0 ? texts.join(' / ') : null;
   }
 
+  /** One part as the queue panel shows it (operator-only). */
+  function playPart(output: LiveOutput): PlaybackQueuePlayPart {
+    switch (output.kind) {
+      case 'text': return { kind: 'text', text: output.playback.text };
+      case 'media': return { kind: 'media', label: output.label, src: output.media.src, video: output.media.kind === 'video' };
+      case 'tts': return { kind: 'tts', text: output.text };
+    }
+  }
+
+  /**
+   * How long the item should play, for "time left" in the queue panel: the longest
+   * part (delay + length). Null when a media part has no known length, unlike the
+   * timeout (liveLengthMs), which must assume the flat cap.
+   */
+  function expectedLengthMs(playable: Array<{ step: ActionStep; live?: LiveOutput }>): number | null {
+    let longest = 0;
+    for (const entry of playable) {
+      let length = 0;
+      if (entry.live) {
+        if (entry.live.kind === 'media' && entry.live.media.maxDurationMs == null) return null;
+        length = liveLengthMs(entry.live);
+      }
+      longest = Math.max(longest, entry.step.delayMs + length);
+    }
+    return longest > 0 ? longest : null;
+  }
+
   function itemKind(outputs: LiveOutput[]): PlaybackItem['kind'] {
     const text = outputs.some(output => output.kind === 'text');
     const media = outputs.filter((output): output is Extract<LiveOutput, { kind: 'media' }> => output.kind === 'media');
@@ -786,6 +823,10 @@ export function createActionExecutor(deps: ActionExecutorDeps): ActionExecutor {
         return;
       }
       let nextPart = 0;
+      const fail = (entry: QueuedStep, detail: string) => {
+        console.error(`Actions: queued step ${entry.step.id} (${entry.step.type}) failed: ${detail}`);
+        port.reportError?.(itemId, `${entry.step.type}: ${detail}`);
+      };
       const runs = playable.map(async entry => {
         const partId = 'live' in entry ? partIds[nextPart++] : undefined;
         let sent = false;
@@ -797,10 +838,10 @@ export function createActionExecutor(deps: ActionExecutorDeps): ActionExecutor {
             if (output) sent = await playLive(output, context, partId);
           } else {
             const outcome = await dispatch(entry.step, context);
-            if (outcome.status === 'failed') console.error(`Actions: queued step ${entry.step.id} (${entry.step.type}) failed: ${outcome.detail}`);
+            if (outcome.status === 'failed') fail(entry, outcome.detail);
           }
         } catch (error) {
-          console.error(`Actions: queued step ${entry.step.id} (${entry.step.type}) failed:`, error);
+          fail(entry, errorDetail(error));
         } finally {
           // A part that never reached an overlay has nothing to ack it.
           if (partId && !sent) port.parts.ack(partId);
@@ -822,6 +863,13 @@ export function createActionExecutor(deps: ActionExecutorDeps): ActionExecutor {
       kind: itemKind(outputs),
       source: options.source ?? null,
       preview: previewText(outputs),
+      plays: outputs.map(playPart),
+      action: { id: action.id, name: action.name },
+      trigger: options.trigger ?? null,
+      viewer: context.login || context.actor
+        ? { login: context.login || null, displayName: context.actor || null }
+        : null,
+      expectedMs: expectedLengthMs(playable),
     };
 
     let itemId: string;

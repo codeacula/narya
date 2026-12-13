@@ -28,11 +28,17 @@ export function speakInTtsQueue(
     source: '!tts (chat)',
     video: false,
     durationMs: estimateSpeechMs(line),
+    expectedMs: estimateSpeechMs(line),
+    preview: line,
+    plays: [{ kind: 'tts', text: line }],
+    trigger: { name: '!tts', kind: 'chat' },
+    viewer: { login: meta.login, displayName: null },
     run: itemId => {
       const [partId] = port.parts.open(itemId, 1);
       void speak(line, { queueItemId: partId })
         .then(sent => { if (!sent) port.parts.ack(partId!); }, (error: unknown) => {
           log('TTS: !tts command failed:', error);
+          port.reportError?.(itemId, `tts: ${error instanceof Error && error.message ? error.message : String(error)}`);
           port.parts.ack(partId!);
         })
         .finally(() => { port.parts.dispatched(itemId); });

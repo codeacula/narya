@@ -101,6 +101,15 @@ export type PlaybackStop = { itemId: string };
  */
 export type PlaybackQueueItemKind = 'alert' | 'clip' | 'sound' | 'text' | 'tts' | 'action';
 
+/**
+ * One thing a queue item will put on the overlays, as of when it was queued: a media
+ * asset (its label and file), a banner's text, or a spoken line. Display only.
+ */
+export type PlaybackQueuePlayPart =
+  | { kind: 'media'; label: string; src: string; video: boolean }
+  | { kind: 'text'; text: string }
+  | { kind: 'tts'; text: string };
+
 export type PlaybackQueueItemView = {
   id: string;
   /** Operator-facing, e.g. "Play: dinosaur · sorlus". */
@@ -114,7 +123,48 @@ export type PlaybackQueueItemView = {
   enqueuedAt: string;
   /** RFC3339 when it started playing; null while it waits. */
   startedAt: string | null;
+  /**
+   * What it will show or say (banners and spoken lines), rendered when it was QUEUED.
+   * Display only: the overlay gets the play-time render, which can differ (a counter
+   * that moved while the item waited). Null when it has no text.
+   */
+  preview: string | null;
+  /** Everything it will play, as of when it was queued. Empty when unknown. */
+  plays: PlaybackQueuePlayPart[];
+  /** The Action this item runs, when it is one. */
+  action: { id: string; name: string } | null;
+  /** The trigger that fired it ("Manual run", a reward, `!tts`), when known. */
+  trigger: { name: string; kind: string } | null;
+  /** The viewer it is for, when known. */
+  viewer: { login: string | null; displayName: string | null } | null;
+  /** How long it should play, in ms; null when a part's length is unknown. */
+  expectedMs: number | null;
+  /** How long the engine waits for the overlay to report it done, from its start. */
+  timeoutMs: number;
 };
+
+/**
+ * How a finished item left its queue:
+ * - `played`: the overlays reported it done
+ * - `timed_out`: nothing reported it done before its timeout (is the overlay loaded?)
+ * - `skipped`: the operator skipped it while it played
+ * - `removed`: the operator removed it while it waited
+ * - `cleared`: the operator cleared the queue while it waited
+ * - `stopped`: Stop all
+ * - `failed`: it could not start, or a part failed to play (`error` says why)
+ */
+export type PlaybackQueueOutcome = 'played' | 'timed_out' | 'skipped' | 'removed' | 'cleared' | 'stopped' | 'failed';
+
+export type PlaybackQueueHistoryItem = PlaybackQueueItemView & {
+  /** RFC3339 when it left the queue. */
+  finishedAt: string;
+  outcome: PlaybackQueueOutcome;
+  /** What went wrong, for `failed` (and any part error on another outcome). */
+  error: string | null;
+};
+
+/** How many finished items each queue remembers (in memory; a restart forgets them). */
+export const PLAYBACK_QUEUE_HISTORY_LIMIT = 50;
 
 export type PlaybackQueueView = {
   id: string;
@@ -127,6 +177,8 @@ export type PlaybackQueueView = {
   waiting: PlaybackQueueItemView[];
   /** The next item is a video, held because another queue's video is on screen. */
   waitingForVideo: boolean;
+  /** Finished items, newest first, at most PLAYBACK_QUEUE_HISTORY_LIMIT. */
+  history: PlaybackQueueHistoryItem[];
   createdAt: string;
   updatedAt: string;
 };

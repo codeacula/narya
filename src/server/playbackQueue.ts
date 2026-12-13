@@ -1,8 +1,12 @@
-import type {
-  PlaybackQueueItemKind,
-  PlaybackQueueItemView,
-  PlaybackQueuesState,
-  PlaybackQueueView,
+import {
+  PLAYBACK_QUEUE_HISTORY_LIMIT,
+  type PlaybackQueueHistoryItem,
+  type PlaybackQueueItemKind,
+  type PlaybackQueueItemView,
+  type PlaybackQueueOutcome,
+  type PlaybackQueuePlayPart,
+  type PlaybackQueuesState,
+  type PlaybackQueueView,
 } from '../shared/api';
 
 /**
@@ -19,6 +23,9 @@ import type {
  *  - An item ends when the overlay acknowledges it (`finish`), when the operator skips
  *    it, on Stop all, or on its timeout. The timeout is what keeps a queue from wedging
  *    when no overlay is loaded to acknowledge anything.
+ *  - Every item that leaves a queue, played or not, goes into that queue's history with
+ *    how it left (PlaybackQueueOutcome), newest first, the last 50. That is what lets the
+ *    operator see that nothing is acking ("3 of the last 5 timed out").
  *
  * Queue metadata (name, order, the paused switch) lives in the store, so the paused flag
  * survives a restart. The items themselves are in memory only: an item is a closure that
@@ -49,6 +56,13 @@ export type PlaybackItem = {
    * that moved while the item waited).
    */
   preview?: string | null;
+  /** The rest is display detail for the queue panel (operator-only, never an overlay's). */
+  plays?: PlaybackQueuePlayPart[];
+  action?: { id: string; name: string } | null;
+  trigger?: { name: string; kind: string } | null;
+  viewer?: { login: string | null; displayName: string | null } | null;
+  /** How long it should play when every part's length is known; null otherwise. */
+  expectedMs?: number | null;
 };
 
 export type QueueRow = {
@@ -99,6 +113,12 @@ export type PlaybackEngine = {
   enqueue(queueId: string, item: PlaybackItem): string;
   /** The overlay reports an item done. False (and no change) unless it is playing. */
   finish(itemId: string): boolean;
+  /**
+   * A part of the item failed to play (a step threw, the engine refused). Kept on the
+   * item; when it then ends on its own (finish or timeout) its outcome is `failed`.
+   * False when the id is not in any queue.
+   */
+  reportError(itemId: string, message: string): boolean;
   pause(queueId: string): boolean;
   resume(queueId: string): boolean;
   /** Ends the playing item and moves on. False when nothing was playing. */
@@ -166,12 +186,18 @@ type Entry = {
   enqueuedAt: string;
   startedAt: string | null;
   timer: unknown;
+  errors: string[];
 };
 
 type Lane = {
   current: Entry | null;
   waiting: Entry[];
+  /** Newest first, at most PLAYBACK_QUEUE_HISTORY_LIMIT. */
+  history: PlaybackQueueHistoryItem[];
 };
+
+/** How a playing item ended, before its errors are taken into account. */
+type Ending = 'finished' | 'timed_out' | 'skipped' | 'stopped' | 'failed';
 
 const realTimers: TimerPort = {
   set: (fn, ms) => {
@@ -204,7 +230,7 @@ export function createPlaybackEngine(deps: PlaybackEngineDeps): PlaybackEngine {
   function lane(queueId: string): Lane {
     let found = lanes.get(queueId);
     if (!found) {
-      found = { current: null, waiting: [] };
+      found = { current: null, waiting: [], history: [] };
       lanes.set(queueId, found);
     }
     return found;
@@ -241,12 +267,36 @@ export function createPlaybackEngine(deps: PlaybackEngineDeps): PlaybackEngine {
     return false;
   }
 
-  function end(target: Lane, cut: boolean) {
+  function remember(target: Lane, entry: Entry, outcome: PlaybackQueueOutcome, error: string | null = null) {
+    const errors = error ? [...entry.errors, error] : entry.errors;
+    target.history.unshift({
+      ...view(entry),
+      finishedAt: now().toISOString(),
+      outcome,
+      error: errors.length > 0 ? errors.join(' · ') : null,
+    });
+    if (target.history.length > PLAYBACK_QUEUE_HISTORY_LIMIT) target.history.length = PLAYBACK_QUEUE_HISTORY_LIMIT;
+    dirty = true;
+  }
+
+  /**
+   * An item that ends on its own (the overlay acked it, or it timed out) after a part
+   * failed is `failed`: the failure is the reason, not the ack or the timeout.
+   */
+  function outcomeOf(entry: Entry, ending: Ending): PlaybackQueueOutcome {
+    if (ending === 'finished') return entry.errors.length > 0 ? 'failed' : 'played';
+    if (ending === 'timed_out') return entry.errors.length > 0 ? 'failed' : 'timed_out';
+    return ending;
+  }
+
+  function end(target: Lane, ending: Ending, error: string | null = null) {
     const entry = target.current;
     if (!entry) return;
     timers.clear(entry.timer);
     target.current = null;
     dirty = true;
+    remember(target, entry, outcomeOf(entry, ending), error);
+    const cut = ending === 'skipped' || ending === 'stopped';
     // Ending frees a queue (and maybe the video slot): if a pump is running, go round again.
     if (pumping) pumpAgain = true;
     if (!cut) return;
@@ -264,14 +314,19 @@ export function createPlaybackEngine(deps: PlaybackEngineDeps): PlaybackEngine {
     }
   }
 
-  function endById(itemId: string): boolean {
+  function endById(itemId: string, ending: Ending, error: string | null = null): boolean {
     for (const target of lanes.values()) {
       if (target.current?.id === itemId) {
-        end(target, false);
+        end(target, ending, error);
         return true;
       }
     }
     return false;
+  }
+
+  function errorText(error: unknown): string {
+    if (error instanceof Error && error.message) return error.message;
+    return typeof error === 'string' && error ? error : 'It failed to start.';
   }
 
   function start(target: Lane, entry: Entry) {
@@ -279,7 +334,7 @@ export function createPlaybackEngine(deps: PlaybackEngineDeps): PlaybackEngine {
     target.current = entry;
     entry.startedAt = now().toISOString();
     entry.timer = timers.set(() => {
-      operate(() => { endById(entry.id); });
+      operate(() => { endById(entry.id, 'timed_out'); });
     }, itemTimeoutMs(entry.item));
     dirty = true;
     let result: void | Promise<void>;
@@ -287,13 +342,13 @@ export function createPlaybackEngine(deps: PlaybackEngineDeps): PlaybackEngine {
       result = entry.item.run(entry.id);
     } catch (error) {
       log(`Playback queues: "${entry.item.label}" failed to start:`, error);
-      endById(entry.id);
+      endById(entry.id, 'failed', errorText(error));
       return;
     }
     if (result && typeof (result as Promise<void>).then === 'function') {
       (result as Promise<void>).then(undefined, (error: unknown) => {
         log(`Playback queues: "${entry.item.label}" failed to start:`, error);
-        operate(() => { endById(entry.id); });
+        operate(() => { endById(entry.id, 'failed', errorText(error)); });
       });
     }
   }
@@ -327,14 +382,22 @@ export function createPlaybackEngine(deps: PlaybackEngineDeps): PlaybackEngine {
   }
 
   function view(entry: Entry): PlaybackQueueItemView {
+    const { item } = entry;
     return {
       id: entry.id,
-      label: entry.item.label,
-      kind: entry.item.kind,
-      source: entry.item.source ?? null,
-      video: entry.item.video,
+      label: item.label,
+      kind: item.kind,
+      source: item.source ?? null,
+      video: item.video,
       enqueuedAt: entry.enqueuedAt,
       startedAt: entry.startedAt,
+      preview: item.preview ?? null,
+      plays: item.plays ? item.plays.map(part => ({ ...part })) : [],
+      action: item.action ? { ...item.action } : null,
+      trigger: item.trigger ? { ...item.trigger } : null,
+      viewer: item.viewer ? { ...item.viewer } : null,
+      expectedMs: positive(item.expectedMs),
+      timeoutMs: itemTimeoutMs(item),
     };
   }
 
@@ -351,6 +414,7 @@ export function createPlaybackEngine(deps: PlaybackEngineDeps): PlaybackEngine {
         current: state?.current ? view(state.current) : null,
         waiting: (state?.waiting ?? []).map(view),
         waitingForVideo: Boolean(!row.paused && head?.item.video && !state?.current && busy),
+        history: state ? state.history.map(entry => ({ ...entry })) : [],
         createdAt: row.createdAt,
         updatedAt: row.updatedAt,
       };
@@ -369,6 +433,7 @@ export function createPlaybackEngine(deps: PlaybackEngineDeps): PlaybackEngine {
           enqueuedAt: now().toISOString(),
           startedAt: null,
           timer: null,
+          errors: [],
         };
         lane(queueId).waiting.push(entry);
         dirty = true;
@@ -377,7 +442,21 @@ export function createPlaybackEngine(deps: PlaybackEngineDeps): PlaybackEngine {
     },
 
     finish(itemId) {
-      return operate(() => endById(itemId));
+      return operate(() => endById(itemId, 'finished'));
+    },
+
+    reportError(itemId, message) {
+      return operate(() => {
+        for (const target of lanes.values()) {
+          const entry = target.current?.id === itemId
+            ? target.current
+            : target.waiting.find(candidate => candidate.id === itemId);
+          if (!entry) continue;
+          entry.errors.push(message.trim() || 'A part failed to play.');
+          return true;
+        }
+        return false;
+      });
     },
 
     pause(queueId) {
@@ -408,7 +487,7 @@ export function createPlaybackEngine(deps: PlaybackEngineDeps): PlaybackEngine {
       return operate(() => {
         const target = lanes.get(queueId);
         if (!target?.current) return false;
-        end(target, true);
+        end(target, 'skipped');
         return true;
       });
     },
@@ -420,8 +499,8 @@ export function createPlaybackEngine(deps: PlaybackEngineDeps): PlaybackEngine {
         if (target.current?.id === itemId) return 'playing';
         const index = target.waiting.findIndex(entry => entry.id === itemId);
         if (index < 0) return 'not_found';
-        target.waiting.splice(index, 1);
-        dirty = true;
+        const [removed] = target.waiting.splice(index, 1);
+        remember(target, removed!, 'removed');
         return 'removed';
       });
     },
@@ -431,8 +510,9 @@ export function createPlaybackEngine(deps: PlaybackEngineDeps): PlaybackEngine {
         const target = lanes.get(queueId);
         const dropped = target?.waiting.length ?? 0;
         if (target && dropped > 0) {
+          const cleared = target.waiting;
           target.waiting = [];
-          dirty = true;
+          for (const entry of cleared) remember(target, entry, 'cleared');
         }
         return dropped;
       });
@@ -444,11 +524,12 @@ export function createPlaybackEngine(deps: PlaybackEngineDeps): PlaybackEngine {
         // next in line.
         for (const target of lanes.values()) {
           if (target.waiting.length > 0) {
+            const dropped = target.waiting;
             target.waiting = [];
-            dirty = true;
+            for (const entry of dropped) remember(target, entry, 'stopped');
           }
         }
-        for (const target of lanes.values()) end(target, true);
+        for (const target of lanes.values()) end(target, 'stopped');
       });
     },
 
@@ -460,7 +541,7 @@ export function createPlaybackEngine(deps: PlaybackEngineDeps): PlaybackEngine {
           return;
         }
         target.waiting = [];
-        end(target, true);
+        end(target, 'stopped');
         lanes.delete(queueId);
         dirty = true;
       });
