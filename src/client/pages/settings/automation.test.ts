@@ -679,6 +679,19 @@ describe('run results (single Action — ActionsPage)', () => {
     }));
     expect(summary).toBe('Ran 2 steps.');
   });
+
+  // Q·2: a run that went into a queue has not played yet, so it must not say "Ran".
+  test('a queued run says where it is waiting', () => {
+    const summary = summarizeActionRunResult(runResult({
+      status: 'succeeded',
+      steps: [
+        { stepId: 's1', type: 'show_text', status: 'succeeded', detail: '' },
+        { stepId: 's2', type: 'play_media', status: 'succeeded', detail: '' },
+      ],
+      queued: { queueId: 'alerts', queueName: 'Alerts', itemId: 'item-1' },
+    }));
+    expect(summary).toBe('Queued in Alerts: 2 steps will play when it comes up.');
+  });
 });
 
 describe('run results (trigger, N actions — AutomationPage / quickActions)', () => {

@@ -770,6 +770,7 @@ export function summarizeActionRunResult(result: ActionRunResult): string {
 
   switch (result.status) {
     case 'succeeded':
+      if (result.queued) return `Queued in ${result.queued.queueName}: ${succeeded} step${succeeded === 1 ? '' : 's'} will play when it comes up.`;
       return `Ran ${succeeded} step${succeeded === 1 ? '' : 's'}.`;
     case 'partial':
       return `Partial: ${succeeded} step${succeeded === 1 ? '' : 's'} ran, ${failed} failed${skipped > 0 ? `, ${skipped} skipped` : ''}.`;
