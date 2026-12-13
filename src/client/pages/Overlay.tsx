@@ -2,7 +2,7 @@ import React from 'react';
 import { useAdBreak } from '../adBreak';
 import { ChatPanel } from '../chat';
 import { ChecklistCard, checklistOverlayView, useChecklistOverlay } from '../checklistOverlay';
-import { ClipStage, useMediaQueue } from '../clips';
+import { ClipStage, useClipPlayer } from '../clips';
 import { useCountdown } from '../countdown';
 import { ChattingColumn } from '../chattingColumn';
 import { CrystalOrb } from '../crystalOrb';
@@ -70,13 +70,11 @@ export function OverlayBottomBarPage() {
 }
 
 export function OverlayClipsPage() {
-  const { current, currentAudio, onFinished } = useMediaQueue();
+  const { playing, onDone } = useClipPlayer();
   return (
     <main className="overlay-widget overlay-clips-widget" aria-label="Redeem clip overlay">
-      {/* Two lanes: only video is visually exclusive, so a sound never waits out a
-          clip. See useMediaQueue. */}
-      <ClipStage item={current} onFinished={onFinished} />
-      <ClipStage item={currentAudio} onFinished={onFinished} />
+      {/* Everything plays as it arrives; the playback queues decide when. See useClipPlayer. */}
+      {playing.map(item => <ClipStage key={item.id} item={item} onDone={onDone} />)}
     </main>
   );
 }

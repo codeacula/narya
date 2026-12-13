@@ -1,5 +1,5 @@
 /**
- * Queue primitives shared by the overlay playback lanes (clips and text).
+ * Queue primitives for the text overlay's one-card-at-a-time line (overlayText.ts).
  *
  * The cap and the warning wording belong to each caller: the operator reads the
  * warning to tell which overlay dropped the item.

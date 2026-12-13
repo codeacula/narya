@@ -25,6 +25,7 @@ import type {
   MediaFile,
   MediaPlayback,
   MediaStop,
+  PlaybackQueueFinished,
   MusicInfo,
   StreamEvent,
   SessionShoutout,
@@ -496,6 +497,20 @@ export async function playClipButton(id: string): Promise<MediaPlayback> {
 /** Stop every sound and clip playing on stream (the overlays obey `media:stop`). */
 export async function stopAllMedia(): Promise<MediaStop> {
   return sendJson<MediaStop>('/api/media/stop', 'POST');
+}
+
+/**
+ * An overlay reports that what it was handed under `queueItemId` has ended, so its
+ * playback queue can move on. The overlay token's one write; answers 204.
+ */
+export async function reportQueueItemFinished(itemId: string): Promise<void> {
+  const body: PlaybackQueueFinished = { itemId };
+  const response = await fetch(`${API_BASE}/api/overlay/queue-finished`, {
+    method: 'POST',
+    headers: authHeaders({ 'Content-Type': 'application/json' }),
+    body: JSON.stringify(body),
+  });
+  if (!response.ok) throw new ApiError(await readApiError(response), response.status);
 }
 
 export async function getAutomodQueue(): Promise<AutomodQueue> {

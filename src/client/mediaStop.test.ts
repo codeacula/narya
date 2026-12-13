@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
-import type { MediaPlayback } from '../shared/api';
-import { EMPTY_MEDIA_LANES, nextMediaLanes, type MediaLanes } from './clips';
+import type { TtsPlayback } from '../shared/api';
 import { createSoundBank, type SoundElement } from './sounds';
+import { createTtsPlayer, type SpeechElement } from './tts';
 
 /** An <audio> stand-in that records what the bank did to it. */
 function fakeElement(src: string) {
@@ -52,40 +52,47 @@ describe('/overlay/sounds obeys media:stop', () => {
   });
 });
 
-function playback(id: string, kind: MediaPlayback['kind']): MediaPlayback {
-  return { id, kind, src: `/clips/${id}.${kind === 'video' ? 'mp4' : 'mp3'}`, volume: 1 };
+// /overlay/clips obeying media:stop is in clips.test.ts, with the rest of its player.
+
+/** A TTS line's <audio> stand-in. */
+function fakeSpeech() {
+  const element: SpeechElement & { paused: boolean } = {
+    paused: true,
+    volume: 1,
+    onended: null,
+    onerror: null,
+    play() { element.paused = false; return Promise.resolve(); },
+    pause() { element.paused = true; },
+  };
+  return element;
 }
 
-describe('/overlay/clips obeys media:stop', () => {
-  test('both lanes empty: the playing clip and sound unmount, and nothing queued plays', () => {
-    let lanes: MediaLanes = EMPTY_MEDIA_LANES;
-    for (const item of [playback('clip-1', 'video'), playback('clip-2', 'video'), playback('alert', 'audio')]) {
-      lanes = nextMediaLanes(lanes, { type: 'play', item });
-    }
-    expect(lanes.video.map(item => item.id)).toEqual(['clip-1', 'clip-2']);
+function line(id: string, queueItemId?: string): TtsPlayback {
+  return { id, audioBase64: '', mimeType: 'audio/wav', volume: 1, ...(queueItemId ? { queueItemId } : {}) };
+}
 
-    lanes = nextMediaLanes(lanes, { type: 'stop' });
-    expect(lanes).toEqual({ audio: [], video: [] });
-  });
+describe('/overlay/sounds obeys media:stop for TTS too', () => {
+  // Stop all used to leave a line already speaking talking over the stream.
+  test('every line still speaking is silenced and released, and nothing is reported', () => {
+    const made: ReturnType<typeof fakeSpeech>[] = [];
+    const released: string[] = [];
+    const acked: Array<string | undefined> = [];
+    const player = createTtsPlayer({
+      open: payload => {
+        const element = fakeSpeech();
+        made.push(element);
+        return { element, release: () => { released.push(payload.id); } };
+      },
+      ack: id => { acked.push(id); },
+    });
+    player.play(line('queued', 'tts-item-p1'));
+    player.play(line('test'));
 
-  test('a late completion from the stopped clip changes nothing', () => {
-    let lanes = nextMediaLanes(EMPTY_MEDIA_LANES, { type: 'play', item: playback('clip-1', 'video') });
-    lanes = nextMediaLanes(lanes, { type: 'stop' });
-    const after = nextMediaLanes(lanes, { type: 'finished', id: 'clip-1' });
-    expect(after).toBe(lanes);
-  });
-
-  test('media after the stop plays as normal', () => {
-    let lanes = nextMediaLanes(EMPTY_MEDIA_LANES, { type: 'play', item: playback('clip-1', 'video') });
-    lanes = nextMediaLanes(lanes, { type: 'stop' });
-    lanes = nextMediaLanes(lanes, { type: 'play', item: playback('clip-2', 'video') });
-    expect(lanes.video.map(item => item.id)).toEqual(['clip-2']);
-  });
-
-  test('the lanes still drain independently', () => {
-    let lanes = nextMediaLanes(EMPTY_MEDIA_LANES, { type: 'play', item: playback('clip-1', 'video') });
-    lanes = nextMediaLanes(lanes, { type: 'play', item: playback('alert', 'audio') });
-    lanes = nextMediaLanes(lanes, { type: 'finished', id: 'alert' });
-    expect(lanes).toEqual({ audio: [], video: [playback('clip-1', 'video')] });
+    expect(player.stopAll()).toBe(2);
+    expect(made.map(element => element.paused)).toEqual([true, true]);
+    expect(released.sort()).toEqual(['queued', 'test']);
+    // The queue already ended those items; a stopped line is not "finished".
+    expect(acked).toEqual([]);
+    expect(player.size()).toBe(0);
   });
 });

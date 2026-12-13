@@ -9,10 +9,11 @@ import { broadcast } from './realtime';
  *
  * Two halves. The playback queues (playbackQueue.ts) end whatever is playing in every
  * queue and drop everything waiting, so nothing queued starts a moment after the stop;
- * each queue's paused switch is left as it was. Then `media:stop` tells `/overlay/sounds`
- * to pause every sound it started and `/overlay/clips` to stop what is playing and drop
- * both of its queues. Nothing is stored: a source that loads after the stop has nothing
- * to stop, and a restart has nothing to restore.
+ * each queue's paused switch is left as it was; every item it cut also gets its own
+ * `playback:stop`. Then `media:stop` tells `/overlay/sounds` to pause every sound and TTS
+ * line it started and `/overlay/clips` to stop everything it is playing, including a
+ * video waiting for the screen. Nothing is stored: a source that loads after the stop has
+ * nothing to stop, and a restart has nothing to restore.
  *
  * Anything an Action schedules after the stop (a step with a later `delayMs`) still runs.
  */

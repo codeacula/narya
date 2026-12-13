@@ -1,6 +1,14 @@
 import { describe, expect, test } from 'bun:test';
 import type { OverlayTextPlayback } from '../shared/api';
-import { advanceOverlayText, enqueueOverlayText, MAX_OVERLAY_TEXT_QUEUE } from './overlayText';
+import { queuePartId } from '../shared/queueIds';
+import {
+  advanceOverlayText,
+  EMPTY_OVERLAY_TEXT,
+  enqueueOverlayText,
+  MAX_OVERLAY_TEXT_QUEUE,
+  nextOverlayText,
+  type OverlayTextEvent,
+} from './overlayText';
 
 function item(id: string): OverlayTextPlayback {
   return { id, text: `text ${id}`, durationMs: 5000, style: 'banner' };
@@ -51,5 +59,26 @@ describe('advanceOverlayText', () => {
   test('ignores a completion for an item that is no longer the head', () => {
     const queue = [item('a'), item('b')];
     expect(advanceOverlayText(queue, 'b')).toBe(queue);
+  });
+});
+
+describe('/overlay/text as a queue player', () => {
+  const show = (entry: OverlayTextPlayback): OverlayTextEvent => ({ type: 'show', item: entry });
+  const run = (...events: OverlayTextEvent[]) => events.reduce(nextOverlayText, EMPTY_OVERLAY_TEXT);
+  const queued = (id: string, queueItemId: string): OverlayTextPlayback => ({ ...item(id), queueItemId });
+
+  test('a banner replayed after it was taken down is not shown again', () => {
+    const state = run(show(item('a')), { type: 'done', id: 'a' });
+    expect(nextOverlayText(state, show(item('a')))).toBe(state);
+  });
+
+  test('a cut item\'s banner comes down, and the next one shows', () => {
+    const state = run(show(queued('alert', queuePartId('alert-item', 1))), show(item('unqueued')), { type: 'stop-item', itemId: 'alert-item' });
+    expect(state.queue.map(entry => entry.id)).toEqual(['unqueued']);
+  });
+
+  test('a stop for another item leaves the banner up', () => {
+    const state = run(show(queued('alert', queuePartId('alert-item', 1))));
+    expect(nextOverlayText(state, { type: 'stop-item', itemId: 'media-item' })).toBe(state);
   });
 });
