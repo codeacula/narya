@@ -1,0 +1,85 @@
+/**
+ * The parts of one playback-queue item.
+ *
+ * A queued Action is one item, but it can put several things on the overlays: a sub
+ * alert's banner goes to /overlay/text and its sound to /overlay/clips. Each of those
+ * is a *part* with its own ack id (`<itemId>-p<n>`), carried as `queueItemId` on the
+ * broadcast. The item finishes when every part has been reported done AND every step
+ * has been dispatched (a delayed sound has not gone out yet while the banner is up).
+ *
+ * A part that never reaches an overlay (TTS turned off, the engine failed, the run was
+ * muted) is settled here by the server, so it cannot hold the queue until the timeout.
+ * Acks are idempotent: a second page (or a replayed ack) for a part already reported is
+ * a no-op, so it cannot count toward another part.
+ */
+export type QueueParts = {
+  /** Opens an item with `count` overlay parts and returns their ack ids, in order. */
+  open(itemId: string, count: number): string[];
+  /** A part ended (overlay ack, or settled server-side). True when the id was a live part. */
+  ack(partId: string): boolean;
+  /** Every step of the item has been dispatched. */
+  dispatched(itemId: string): void;
+  /** The item was cut short (skip, Stop all): drop it without finishing it. */
+  forget(itemId: string): void;
+  /** Drops items that are no longer playing (ended by timeout, say). */
+  retain(playingItemIds: ReadonlySet<string>): void;
+  /** Open items, for tests and diagnostics. */
+  size(): number;
+};
+
+type Open = { pending: Set<string>; dispatched: boolean };
+
+export function createQueueParts(finish: (itemId: string) => void): QueueParts {
+  const items = new Map<string, Open>();
+  const owners = new Map<string, string>();
+
+  function drop(itemId: string) {
+    const entry = items.get(itemId);
+    if (!entry) return;
+    for (const partId of entry.pending) owners.delete(partId);
+    items.delete(itemId);
+  }
+
+  function settleIfDone(itemId: string) {
+    const entry = items.get(itemId);
+    if (!entry || !entry.dispatched || entry.pending.size > 0) return;
+    drop(itemId);
+    finish(itemId);
+  }
+
+  return {
+    open(itemId, count) {
+      drop(itemId);
+      const ids = Array.from({ length: Math.max(0, count) }, (_, index) => `${itemId}-p${index + 1}`);
+      items.set(itemId, { pending: new Set(ids), dispatched: false });
+      for (const id of ids) owners.set(id, itemId);
+      return ids;
+    },
+
+    ack(partId) {
+      const itemId = owners.get(partId);
+      if (!itemId) return false;
+      owners.delete(partId);
+      items.get(itemId)?.pending.delete(partId);
+      settleIfDone(itemId);
+      return true;
+    },
+
+    dispatched(itemId) {
+      const entry = items.get(itemId);
+      if (!entry) return;
+      entry.dispatched = true;
+      settleIfDone(itemId);
+    },
+
+    forget: drop,
+
+    retain(playing) {
+      for (const itemId of [...items.keys()]) {
+        if (!playing.has(itemId)) drop(itemId);
+      }
+    },
+
+    size: () => items.size,
+  };
+}

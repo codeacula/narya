@@ -9,6 +9,7 @@ import { config } from './config';
 import { db } from './db';
 import { HttpRouteError } from './http';
 import { createPlaybackEngine, type PlaybackEngine, type PlaybackItem } from './playbackQueue';
+import { createQueueParts, type QueueParts } from './queueParts';
 import {
   SEEDED_QUEUE_IDS,
   countActionsUsingQueue,
@@ -145,6 +146,7 @@ describe('/api/queues', () => {
   let base = '';
   let savedToken = '';
   let engine: PlaybackEngine;
+  let parts: QueueParts;
   let started: string[] = [];
   const changes: PlaybackQueuesState[] = [];
   let inUse = 0;
@@ -157,6 +159,7 @@ describe('/api/queues', () => {
     app.use('/api', requireDashboardToken);
     registerQueueRoutes(app, {
       engine: () => engine,
+      parts: () => parts,
       queueInUse: () => inUse,
     });
     server = app.listen(0);
@@ -174,6 +177,7 @@ describe('/api/queues', () => {
     changes.length = 0;
     inUse = 0;
     engine = createPlaybackEngine({ store: queueStore, timers: idleTimers, onChange: state => { changes.push(state); } });
+    parts = createQueueParts(itemId => { engine.finish(itemId); });
   });
 
   function call(method: string, path: string, options: { token?: string | null; body?: unknown } = {}) {
@@ -329,6 +333,27 @@ describe('/api/queues', () => {
       const playing = engine.enqueue(SEEDED_QUEUE_IDS.media, item('one', started));
       expect((await call('POST', '/api/overlay/queue-finished', { body: { itemId: playing } })).status).toBe(204);
       expect(media(engine.snapshot()).current).toBeNull();
+    });
+
+    // Q·2: a queued alert puts a banner and a sound on two overlays, each with its own
+    // part id. The item ends when both have been reported, not on the first.
+    test('a queued Action\'s parts each report, and the item ends after the last', async () => {
+      const playing = engine.enqueue(SEEDED_QUEUE_IDS.alerts, item('Sub alert · ada', started, {
+        run: itemId => {
+          started.push('Sub alert · ada');
+          parts.open(itemId, 2);
+          parts.dispatched(itemId);
+        },
+      }));
+      engine.enqueue(SEEDED_QUEUE_IDS.alerts, item('Sub alert · bo', started));
+      const ack = (itemId: string) => call('POST', '/api/overlay/queue-finished', { token: getOverlayToken(), body: { itemId } });
+      const alerts = () => engine.snapshot().queues.find(queue => queue.id === SEEDED_QUEUE_IDS.alerts)!;
+
+      expect((await ack(`${playing}-p1`)).status).toBe(204);
+      expect((await ack(`${playing}-p1`)).status).toBe(204);
+      expect(alerts().current?.id).toBe(playing);
+      expect((await ack(`${playing}-p2`)).status).toBe(204);
+      expect(started).toEqual(['Sub alert · ada', 'Sub alert · bo']);
     });
 
     test('no token cannot ack', async () => {

@@ -128,6 +128,24 @@ export function itemTimeoutMs(item: Pick<PlaybackItem, 'maxDurationMs' | 'durati
   return known === null ? DEFAULT_ITEM_TIMEOUT_MS : known + ITEM_TIMEOUT_GRACE_MS;
 }
 
+/** Speaking rate for the estimate: about 150 words a minute. */
+export const SPEECH_MS_PER_WORD = 400;
+/**
+ * Added to every spoken line: the engine has to synthesize it before a word is heard,
+ * and the overlay has to load the audio. Also the floor for a one-word line.
+ */
+export const SPEECH_LEAD_MS = 3_000;
+
+/**
+ * How long a TTS line should take, for its item's timeout when no overlay acks it. A
+ * flat 60 s would hold the TTS queue a minute after a short line, and cut a long one off
+ * while it is still speaking.
+ */
+export function estimateSpeechMs(text: string): number {
+  const words = text.trim().split(/\s+/).filter(Boolean).length;
+  return SPEECH_LEAD_MS + words * SPEECH_MS_PER_WORD;
+}
+
 type Entry = {
   id: string;
   seq: number;

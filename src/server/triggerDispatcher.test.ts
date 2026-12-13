@@ -1534,3 +1534,23 @@ describe('multi-action triggers', () => {
     expect(row.detail).toStartWith('Override for sorlus skipped; ran the base actions.');
   });
 });
+
+// Q·2: a queued item shows where it came from in the queue panel.
+describe('the run source', () => {
+  test('a fired trigger names itself and its kind as the run source; a Settings test passes none', async () => {
+    const created = trigger({ name: 'Hype phrase', kind: 'chat_phrase', config: { phrase: 'hype', match: 'contains', roles: [] } });
+    const sources: Array<string | undefined> = [];
+    const { dispatcher } = setup({
+      runAction: async (id, _context, options) => {
+        sources.push(options?.source);
+        return { actionId: id, status: 'succeeded', steps: [], ranAt: new Date().toISOString() };
+      },
+    });
+
+    await dispatcher.handleChatMessage(chat({ id: 'msg-source', message: 'hype' }));
+    await dispatcher.runTriggerManually(created.id);
+    await dispatcher.runTriggerManually(created.id, {}, { test: true });
+
+    expect(sources).toEqual(['Hype phrase (chat_phrase)', 'Hype phrase (chat_phrase)', undefined]);
+  });
+});

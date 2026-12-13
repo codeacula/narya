@@ -1,0 +1,387 @@
+import { beforeEach, describe, expect, test } from 'bun:test';
+import type { Action, ActionStep, MediaAsset, PlaybackQueuesState, RewardMedia } from '../shared/api';
+import { createActionExecutor, type ActionExecutor, type ActionQueuePort } from './actionExecutor';
+import {
+  createPlaybackEngine,
+  DEFAULT_ITEM_TIMEOUT_MS,
+  estimateSpeechMs,
+  ITEM_TIMEOUT_GRACE_MS,
+  type PlaybackEngine,
+  type QueueRow,
+  type QueueStore,
+} from './playbackQueue';
+import { createQueueParts, type QueueParts } from './queueParts';
+import { RuntimeState } from './runtime';
+
+/**
+ * Q·2: an Action with a queue runs as ONE playback-queue item. These drive the real
+ * executor into the real engine; only the overlays, the clock and the store are fakes.
+ */
+
+type Out = { event: 'overlay:text' | 'media:play' | 'tts:speak'; what: string; part?: string };
+
+function memoryStore(): QueueStore & { rows: QueueRow[] } {
+  const at = '2026-12-13T00:00:00.000Z';
+  const rows: QueueRow[] = ['alerts', 'media', 'tts'].map((id, position) => ({
+    id, name: id === 'tts' ? 'TTS' : id[0]!.toUpperCase() + id.slice(1), position, paused: false, createdAt: at, updatedAt: at,
+  }));
+  return {
+    rows,
+    list: () => rows.map(row => ({ ...row })),
+    get: id => {
+      const row = rows.find(candidate => candidate.id === id);
+      return row ? { ...row } : null;
+    },
+    setPaused: (id, paused) => {
+      const row = rows.find(candidate => candidate.id === id);
+      if (!row) return null;
+      row.paused = paused;
+      return { ...row };
+    },
+  };
+}
+
+function asset(id: string, kind: 'audio' | 'video', overrides: Partial<MediaAsset> = {}): MediaAsset {
+  return {
+    id, label: id, kind, sourceType: 'local', src: kind === 'video' ? `/clips/${id}.mp4` : `/sounds/${id}.mp3`,
+    volume: 1, maxDurationMs: null, enabled: true, available: true,
+    createdAt: '', updatedAt: '', ...overrides,
+  };
+}
+
+const ASSETS: Record<string, MediaAsset> = {
+  cheer: asset('cheer', 'audio'),
+  dinosaur: asset('dinosaur', 'video', { maxDurationMs: 8_000 }),
+  quack: asset('quack', 'audio'),
+};
+
+let stepSeq = 0;
+function step(type: ActionStep['type'], payload: unknown, delayMs = 0, enabled = true): ActionStep {
+  stepSeq += 1;
+  return { id: `step-${stepSeq}`, position: stepSeq, enabled, delayMs, type, payload } as ActionStep;
+}
+const text = (template: string, delayMs = 0, durationMs = 5_000) =>
+  step('show_text', { template, durationMs, style: 'banner' }, delayMs);
+const media = (assetId: string, delayMs = 0) => step('play_media', { assetIds: [assetId], selection: 'first' }, delayMs);
+const speech = (template: string) => step('tts_speak', { template });
+const chat = (template: string) => step('send_chat', { template, sender: 'bot' });
+
+function action(id: string, queueId: string | null, steps: ActionStep[], overrides: Partial<Action> = {}): Action {
+  return { id, name: id, description: '', enabled: true, quickDisable: false, queueId, steps, createdAt: '', updatedAt: '', ...overrides };
+}
+
+let store: ReturnType<typeof memoryStore>;
+let engine: PlaybackEngine;
+let parts: QueueParts;
+let port: ActionQueuePort;
+let executor: ActionExecutor;
+let out: Out[];
+let chatSent: string[];
+let actions: Map<string, Action>;
+let timeouts: number[];
+let pendingDelays: Array<{ ms: number; resolve: () => void }>;
+let muted: boolean;
+let ttsEnabled: boolean;
+let changes: PlaybackQueuesState[];
+
+/** Lets every queued microtask (step dispatch, Promise.all) run. */
+async function settle() {
+  for (let i = 0; i < 10; i += 1) await Promise.resolve();
+  await new Promise(resolve => setTimeout(resolve, 0));
+}
+
+/** Releases every step waiting out a delay, then settles. */
+async function elapseDelays() {
+  const due = pendingDelays;
+  pendingDelays = [];
+  for (const waiter of due) waiter.resolve();
+  await settle();
+}
+
+const playing = (queueId: string) => engine.snapshot().queues.find(queue => queue.id === queueId)!.current;
+const waiting = (queueId: string) => engine.snapshot().queues.find(queue => queue.id === queueId)!.waiting;
+
+/** The overlay reports every part it was handed for this item. */
+function ackAll(predicate: (entry: Out) => boolean = () => true) {
+  for (const entry of out.filter(predicate)) if (entry.part) parts.ack(entry.part);
+}
+
+beforeEach(() => {
+  stepSeq = 0;
+  out = [];
+  chatSent = [];
+  timeouts = [];
+  pendingDelays = [];
+  muted = false;
+  ttsEnabled = true;
+  changes = [];
+  actions = new Map();
+  store = memoryStore();
+  engine = createPlaybackEngine({
+    store,
+    timers: { set: (_fn, ms) => { timeouts.push(ms); return ms; }, clear: () => {} },
+    onChange: state => { changes.push(state); },
+  });
+  parts = createQueueParts(itemId => { engine.finish(itemId); });
+  port = {
+    enqueue: (queueId, item) => engine.enqueue(queueId, item),
+    queueName: queueId => store.get(queueId)?.name ?? null,
+    parts,
+  };
+  executor = createActionExecutor({
+    state: new RuntimeState(),
+    queue: port,
+    resolveMedia: id => ASSETS[id] ?? null,
+    loadAction: id => actions.get(id) ?? null,
+    broadcast: (event, payload) => {
+      const body = payload as { text: string; queueItemId?: string };
+      out.push({ event: event as Out['event'], what: body.text, part: body.queueItemId });
+    },
+    playMedia: (played: RewardMedia, _actor?: string, queueItemId?: string) => {
+      out.push({ event: 'media:play', what: played.src, part: queueItemId });
+    },
+    speakText: async (spoken: string, options?: { queueItemId?: string }) => {
+      if (!ttsEnabled) return false;
+      out.push({ event: 'tts:speak', what: spoken, part: options?.queueItemId });
+      return true;
+    },
+    sendChat: async (_state, message) => { chatSent.push(message); },
+    delay: ms => new Promise<void>(resolve => { pendingDelays.push({ ms, resolve }); }),
+    isMuted: () => muted,
+  });
+});
+
+function add(entry: Action) {
+  actions.set(entry.id, entry);
+  return entry;
+}
+
+describe('an Action with a queue is one queue item', () => {
+  test('a two-step alert plays as one item: its banner and sound go out together, and the next alert waits for both', async () => {
+    add(action('Sub alert', 'alerts', [text('{actor} subscribed!'), media('cheer')]));
+
+    const first = await executor.runAction('Sub alert', { actor: 'Ada', login: 'ada' }, { source: 'Subs (twitch_event)' });
+    const second = await executor.runAction('Sub alert', { actor: 'Bo', login: 'bo' }, { source: 'Subs (twitch_event)' });
+    await settle();
+
+    expect(first.status).toBe('succeeded');
+    expect(first.queued).toMatchObject({ queueId: 'alerts', queueName: 'Alerts' });
+    expect(second.queued?.itemId).not.toBe(first.queued?.itemId);
+    // Ada's banner and sound, and nothing of Bo's yet.
+    expect(out.map(entry => [entry.event, entry.what])).toEqual([
+      ['overlay:text', 'Ada subscribed!'],
+      ['media:play', '/sounds/cheer.mp3'],
+    ]);
+    expect(playing('alerts')).toMatchObject({ label: 'Sub alert · ada', kind: 'alert', source: 'Subs (twitch_event)', video: false });
+    expect(waiting('alerts').map(entry => entry.label)).toEqual(['Sub alert · bo']);
+
+    // The banner ends first. Bo must not start over Ada's still-playing sound.
+    parts.ack(out[0]!.part!);
+    parts.ack(out[0]!.part!); // a second page reporting the same part counts once
+    await settle();
+    expect(out).toHaveLength(2);
+    expect(playing('alerts')!.label).toBe('Sub alert · ada');
+
+    parts.ack(out[1]!.part!);
+    await settle();
+    expect(out.slice(2).map(entry => [entry.event, entry.what])).toEqual([
+      ['overlay:text', 'Bo subscribed!'],
+      ['media:play', '/sounds/cheer.mp3'],
+    ]);
+    expect(playing('alerts')!.label).toBe('Sub alert · bo');
+  });
+
+  test('each overlay part carries its own ack id, derived from the item id', async () => {
+    add(action('Sub alert', 'alerts', [text('hi'), media('cheer')]));
+    const result = await executor.runAction('Sub alert', {});
+    await settle();
+    const itemId = result.queued!.itemId;
+    expect(out.map(entry => entry.part)).toEqual([`${itemId}-p1`, `${itemId}-p2`]);
+  });
+
+  test('steps keep their delayMs inside the item, and the item ends only after the delayed part', async () => {
+    add(action('Raid alert', 'alerts', [text('Raid!'), media('cheer', 2_000)]));
+    add(action('Follow alert', 'alerts', [text('Follow!')]));
+    await executor.runAction('Raid alert', {});
+    await executor.runAction('Follow alert', {});
+    await settle();
+    expect(out.map(entry => entry.what)).toEqual(['Raid!']);
+    expect(pendingDelays.map(waiter => waiter.ms)).toEqual([2_000]);
+
+    // The banner is done, but the delayed sound has not even gone out yet.
+    ackAll();
+    await settle();
+    expect(playing('alerts')!.label).toBe('Raid alert');
+
+    await elapseDelays();
+    expect(out.map(entry => entry.what)).toEqual(['Raid!', '/sounds/cheer.mp3']);
+    ackAll(entry => entry.what === '/sounds/cheer.mp3');
+    await settle();
+    expect(out.map(entry => entry.what)).toEqual(['Raid!', '/sounds/cheer.mp3', 'Follow!']);
+  });
+
+  test('a non-overlay step runs when the item plays, not when it is queued', async () => {
+    add(action('Busy', 'alerts', [text('first')]));
+    add(action('Thanks', 'alerts', [text('Thanks {actor}!'), chat('ty {actor}')]));
+    await executor.runAction('Busy', {});
+    await executor.runAction('Thanks', { actor: 'Ada' });
+    await settle();
+    expect(chatSent).toEqual([]);
+    ackAll();
+    await settle();
+    expect(chatSent).toEqual(['ty Ada']);
+  });
+
+  test('the item counts as a video when a play_media step picks one, and takes the one video slot', async () => {
+    add(action('Play: dinosaur', 'media', [media('dinosaur')]));
+    add(action('Clip alert', 'alerts', [text('Clip!'), media('dinosaur')]));
+    await executor.runAction('Play: dinosaur', { login: 'sorlus' });
+    await executor.runAction('Clip alert', {});
+    await settle();
+    expect(playing('media')).toMatchObject({ label: 'Play: dinosaur · sorlus', kind: 'clip', video: true });
+    // A different queue, but a second video: it waits for the first.
+    expect(playing('alerts')).toBeNull();
+    expect(engine.snapshot().queues.find(queue => queue.id === 'alerts')!.waitingForVideo).toBe(true);
+    ackAll();
+    await settle();
+    expect(playing('alerts')).toMatchObject({ label: 'Clip alert', kind: 'alert', video: true });
+  });
+
+  test('a run where nothing can play is skipped and never queued', async () => {
+    add(action('Empty', 'alerts', [text('   '), media('missing')]));
+    const result = await executor.runAction('Empty', {});
+    expect(result.status).toBe('skipped');
+    expect(result.queued).toBeUndefined();
+    expect(result.steps.map(entry => entry.detail)).toEqual([
+      'The text template rendered empty.',
+      'No media asset for this step is available.',
+    ]);
+    expect(playing('alerts')).toBeNull();
+    expect(changes).toHaveLength(0);
+  });
+
+  test('a part that never reaches an overlay (TTS off) is settled, so it does not hold the queue', async () => {
+    ttsEnabled = false;
+    add(action('TTS redeem', 'tts', [speech('{input}')]));
+    await executor.runAction('TTS redeem', { input: 'hello there' });
+    await executor.runAction('TTS redeem', { input: 'second' });
+    await settle();
+    // Both ran through, one after the other, without any overlay ack.
+    expect(playing('tts')).toBeNull();
+    expect(waiting('tts')).toHaveLength(0);
+  });
+
+  test('skipping an item stops its delayed steps from going out later', async () => {
+    add(action('Raid alert', 'alerts', [text('Raid!'), media('cheer', 2_000)]));
+    await executor.runAction('Raid alert', {});
+    await settle();
+    engine.skip('alerts');
+    await elapseDelays();
+    expect(out.map(entry => entry.what)).toEqual(['Raid!']);
+    expect(parts.size()).toBe(0);
+  });
+
+  test('a queue that no longer exists runs the Action at once instead of dropping it', async () => {
+    add(action('Orphan', 'gone', [text('still here')]));
+    const result = await executor.runAction('Orphan', {});
+    expect(result.status).toBe('succeeded');
+    expect(result.queued).toBeUndefined();
+    expect(out.map(entry => entry.what)).toEqual(['still here']);
+  });
+
+  test('a Settings test plays at once, outside the queue', async () => {
+    add(action('Sub alert', 'alerts', [text('Test!')]));
+    store.setPaused('alerts', true);
+    const result = await executor.runAction('Sub alert', {}, { test: true });
+    expect(result.queued).toBeUndefined();
+    expect(out.map(entry => entry.what)).toEqual(['Test!']);
+  });
+
+  test('a media command (quickDisable) held in a queue does not play if the mute is on when it comes up', async () => {
+    add(action('Busy', 'media', [media('quack')]));
+    add(action('Fart', 'media', [media('cheer')], { quickDisable: true }));
+    await executor.runAction('Busy', {});
+    await executor.runAction('Fart', {});
+    await settle();
+    muted = true;
+    ackAll();
+    await settle();
+    expect(out.map(entry => entry.what)).toEqual(['/sounds/quack.mp3']);
+    expect(playing('media')).toBeNull();
+  });
+});
+
+describe('an Action with no queue', () => {
+  test('runs at once, exactly as before, even while every queue is paused and busy', async () => {
+    add(action('Busy', 'alerts', [text('busy')]));
+    await executor.runAction('Busy', {});
+    for (const row of store.rows) store.setPaused(row.id, true);
+
+    add(action('Lurk reply', null, [text('Lurk!'), media('quack')]));
+    const result = await executor.runAction('Lurk reply', { login: 'ada' });
+
+    expect(result.status).toBe('succeeded');
+    expect(result.queued).toBeUndefined();
+    expect(out.slice(1).map(entry => [entry.event, entry.what, entry.part])).toEqual([
+      ['overlay:text', 'Lurk!', undefined],
+      ['media:play', '/sounds/quack.mp3', undefined],
+    ]);
+    expect(waiting('alerts')).toHaveLength(0);
+  });
+});
+
+describe('pause', () => {
+  test('pausing Media holds a clip redeem while an Alerts item still plays, and resume plays it', async () => {
+    add(action('Play: dinosaur', 'media', [media('dinosaur')]));
+    add(action('Sub alert', 'alerts', [text('{actor} subscribed!'), media('cheer')]));
+    engine.pause('media');
+
+    const clip = await executor.runAction('Play: dinosaur', { login: 'sorlus' });
+    const alert = await executor.runAction('Sub alert', { actor: 'Ada' });
+    await settle();
+
+    expect(clip.queued?.queueName).toBe('Media');
+    expect(waiting('media').map(entry => entry.label)).toEqual(['Play: dinosaur · sorlus']);
+    expect(alert.queued?.queueName).toBe('Alerts');
+    expect(out.map(entry => entry.what)).toEqual(['Ada subscribed!', '/sounds/cheer.mp3']);
+
+    engine.resume('media');
+    await settle();
+    expect(out.map(entry => entry.what)).toEqual(['Ada subscribed!', '/sounds/cheer.mp3', '/clips/dinosaur.mp4']);
+    expect(playing('media')!.label).toBe('Play: dinosaur · sorlus');
+  });
+});
+
+describe('the item timeout', () => {
+  const words = (count: number) => Array.from({ length: count }, (_, index) => `word${index}`).join(' ');
+
+  test('a 30-word TTS line times out well under the flat 60 s', async () => {
+    add(action('TTS redeem', 'tts', [speech('{input}')]));
+    await executor.runAction('TTS redeem', { input: words(30) });
+    expect(timeouts).toEqual([estimateSpeechMs(words(30)) + ITEM_TIMEOUT_GRACE_MS]);
+    expect(timeouts[0]!).toBeLessThan(20_000);
+  });
+
+  test('a long TTS line gets more than its estimate, and more than the flat 60 s', async () => {
+    add(action('TTS redeem', 'tts', [speech('{input}')]));
+    const long = words(200);
+    await executor.runAction('TTS redeem', { input: long });
+    expect(timeouts[0]!).toBeGreaterThan(estimateSpeechMs(long));
+    expect(timeouts[0]!).toBeGreaterThan(DEFAULT_ITEM_TIMEOUT_MS);
+  });
+
+  test('an alert times out at its longest part: delay plus banner time, or a clip play limit', async () => {
+    add(action('Banner', 'alerts', [text('Hi', 1_000, 6_000)]));
+    add(action('Clip', 'media', [media('dinosaur')]));
+    await executor.runAction('Banner', {});
+    await executor.runAction('Clip', {});
+    expect(timeouts).toEqual([7_000 + ITEM_TIMEOUT_GRACE_MS, 8_000 + ITEM_TIMEOUT_GRACE_MS]);
+  });
+});
+
+describe('estimateSpeechMs', () => {
+  test('about 150 words a minute plus a lead for synthesis', () => {
+    expect(estimateSpeechMs('')).toBe(3_000);
+    expect(estimateSpeechMs('one two three')).toBe(3_000 + 3 * 400);
+  });
+});

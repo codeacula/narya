@@ -536,17 +536,26 @@ export async function getTtsVoices(): Promise<TtsVoice[]> {
 }
 
 /**
+ * Speaks `text` on the TTS overlay. Resolves true once `tts:speak` went out, false when
+ * nothing was said (TTS off, or nothing to say). A queued line passes its part's ack id.
+ *
  * No `force` escape hatch: the Test button used to pass one, which meant a disabled
  * module still opened a connection to the speech service. Disabled now means every
  * caller stops here.
  */
-export async function speakText(text: string): Promise<void> {
+export async function speakText(text: string, options: { queueItemId?: string } = {}): Promise<boolean> {
   const settings = getTtsSettings();
-  if (!settings.enabled) return;
-  if (!text.trim()) return;
+  if (!settings.enabled) return false;
+  if (!text.trim()) return false;
 
   const sanitized = text.trim().slice(0, MAX_TEXT_LENGTH);
   const { audio, mimeType } = await ENGINES[settings.engine].synthesize(sanitized, settings);
-  const payload: TtsPlayback = { audioBase64: audio.toString('base64'), mimeType, volume: settings.volume };
+  const payload: TtsPlayback = {
+    audioBase64: audio.toString('base64'),
+    mimeType,
+    volume: settings.volume,
+    ...(options.queueItemId ? { queueItemId: options.queueItemId } : {}),
+  };
   broadcast('tts:speak', payload);
+  return true;
 }

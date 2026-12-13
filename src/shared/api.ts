@@ -463,6 +463,14 @@ export type RewardMedia = {
 export type MediaPlayback = RewardMedia & {
   id: string;
   actor?: string;
+  /**
+   * The ack id of one part of a playback-queue item (a banner, a sound, a spoken line).
+   * The overlay reports it to POST /api/overlay/queue-finished when that part ends,
+   * errors, or is refused, so the queue can move on. One item can have several parts
+   * (an alert's banner and its sound); it finishes when all of them are reported.
+   * Absent for tablet pads and anything else that is not from a queue.
+   */
+  queueItemId?: string;
 };
 
 /** Twitch events a `twitch_event` trigger can fire on. `sub` covers new subs and resubs. */
@@ -744,6 +752,8 @@ export type TtsPlayback = {
   audioBase64: string;
   mimeType: string;
   volume: number;
+  /** See MediaPlayback.queueItemId. Absent for !tts outside a queue and the Settings test. */
+  queueItemId?: string;
 };
 
 /** GET /api/tts/status: the chosen engine's reachability. */
@@ -1433,6 +1443,14 @@ export type ActionRunResult = {
    * with "Skipped in test: " (see src/shared/testRun.ts).
    */
   testContext?: TemplateContext;
+  /**
+   * Present when the run went into a playback queue instead of starting at once. Its
+   * steps then report what was ready when it was queued: `succeeded` means "queued",
+   * and those steps play when the queue reaches the item. A step that could not play
+   * (empty template, no available asset) is already `skipped`, and a run where nothing
+   * could play is `skipped` and never queued.
+   */
+  queued?: { queueId: string; queueName: string; itemId: string };
 };
 
 /**
@@ -1534,6 +1552,8 @@ export type OverlayTextPlayback = {
   style: TextStyle;
   /** Accent colour hint; mirrors StreamEvent.tone. Absent = default. */
   tone?: string;
+  /** See MediaPlayback.queueItemId. Absent when the Action has no queue. */
+  queueItemId?: string;
 };
 
 // --- Triggers ----------------------------------------------------------------

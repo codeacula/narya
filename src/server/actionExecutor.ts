@@ -36,6 +36,13 @@ import { tagGateAllows } from '../shared/viewerTags';
 import { switchObsScene, triggerObsTransition } from './obs';
 import { broadcast } from './realtime';
 import { addQuote, recordQuoteShown, resolveQuote } from './quotes';
+import {
+  DEFAULT_ITEM_TIMEOUT_MS,
+  estimateSpeechMs,
+  UnknownQueueError,
+  type PlaybackItem,
+} from './playbackQueue';
+import type { QueueParts } from './queueParts';
 import { playMedia } from './rewardMedia';
 import type { RuntimeState } from './runtime';
 import { speakText } from './tts';
@@ -57,14 +64,32 @@ import {
  */
 export type MediaResolver = (assetId: string) => MediaAsset | null;
 
+/** The playback queues as the executor sees them. */
+export type ActionQueuePort = {
+  /** Adds the item and returns its id. Throws UnknownQueueError for a queue that is gone. */
+  enqueue(queueId: string, item: PlaybackItem): string;
+  /** For the run result's "Queued in Alerts". */
+  queueName(queueId: string): string | null;
+  /** The ack ids of what the item puts on the overlays. */
+  parts: QueueParts;
+};
+
 export type ActionExecutorDeps = {
   resolveMedia: MediaResolver;
   state: RuntimeState;
+  /**
+   * Where an Action with a `queueId` sends its run, as one queue item (queues.ts). The
+   * composition root (automation.ts) wires the real queues. Absent = every Action runs
+   * at once whatever its queueId, which is what the executor's unit tests rely on.
+   */
+  queue?: ActionQueuePort;
   /** Everything below is a seam for tests; each defaults to the real service. */
   loadAction?: (actionId: string) => Action | null;
   broadcast?: (event: string, payload: unknown) => void;
-  playMedia?: (media: RewardMedia, actor?: string) => void;
-  speakText?: (text: string) => Promise<void>;
+  /** `queueItemId` is passed only for a queued run (see MediaPlayback.queueItemId). */
+  playMedia?: (media: RewardMedia, actor?: string, queueItemId?: string) => void;
+  /** Resolves false when nothing was said (TTS off). Void counts as said. */
+  speakText?: (text: string, options?: { queueItemId?: string }) => Promise<boolean | void>;
   sendChat?: (state: RuntimeState, message: string, sender: ChatSender) => Promise<unknown>;
   /** Runs an assembled request. Prompt construction lives in llmPrompt.ts. */
   askLlm?: (instructions: string, input: string, conversationKey?: string) => Promise<string>;
@@ -129,6 +154,11 @@ export type RunActionOptions = {
    * database. Omitted (every real source) runs everything.
    */
   test?: boolean;
+  /**
+   * Where the run came from (the trigger's name and kind, "Manual run"), for a queued
+   * item's source in the queue panel. Ignored when the Action has no queue.
+   */
+  source?: string;
 };
 
 export type ActionExecutor = {
@@ -155,6 +185,7 @@ export function createActionExecutor(deps: ActionExecutorDeps): ActionExecutor {
   const {
     resolveMedia,
     state,
+    queue,
     loadAction = getActionById,
     broadcast: emit = broadcast,
     playMedia: play = playMedia,
@@ -241,45 +272,99 @@ export function createActionExecutor(deps: ActionExecutorDeps): ActionExecutor {
     };
   }
 
+  /**
+   * A live step (overlay output) resolved to exactly what it will put on the overlay:
+   * its text rendered, its asset picked. A queued run does this when it is queued, so
+   * the queue knows whether the item is a video and how long it should take, and a step
+   * that cannot play is reported skipped at once rather than holding a queue for nothing.
+   */
+  type LiveOutput =
+    | { kind: 'text'; playback: Omit<OverlayTextPlayback, 'id'> }
+    | { kind: 'media'; media: RewardMedia }
+    | { kind: 'tts'; text: string };
+
+  type LiveStep = Extract<ActionStep, { type: 'show_text' | 'play_media' | 'tts_speak' }>;
+
+  function isLiveStep(step: ActionStep): step is LiveStep {
+    return step.type === 'show_text' || step.type === 'play_media' || step.type === 'tts_speak';
+  }
+
+  function prepareLive(step: LiveStep, context: TemplateContext): LiveOutput | StepOutcome {
+    const render = (template: string) => renderActionTemplate(template, context, resolveCounter);
+    switch (step.type) {
+      case 'show_text': {
+        const text = render(step.payload.template);
+        if (!text.trim()) return skipped('The text template rendered empty.');
+        return {
+          kind: 'text',
+          playback: {
+            text,
+            durationMs: step.payload.durationMs,
+            style: step.payload.style,
+            ...(step.payload.tone ? { tone: step.payload.tone } : {}),
+          },
+        };
+      }
+      case 'play_media': {
+        const asset = pickAsset(step.payload.assetIds, step.payload.selection);
+        if (!asset) return skipped('No media asset for this step is available.');
+        return {
+          kind: 'media',
+          media: {
+            kind: asset.kind,
+            src: asset.src,
+            volume: step.payload.volume ?? asset.volume,
+            ...(asset.maxDurationMs !== null ? { maxDurationMs: asset.maxDurationMs } : {}),
+          },
+        };
+      }
+      case 'tts_speak': {
+        const text = render(step.payload.template);
+        if (!text.trim()) return skipped('The TTS template rendered empty.');
+        return { kind: 'tts', text };
+      }
+    }
+  }
+
+  function isOutcome(value: LiveOutput | StepOutcome): value is StepOutcome {
+    return 'status' in value;
+  }
+
+  /**
+   * Puts a prepared step on the overlay. Resolves false when nothing went out (TTS off),
+   * so a queued part that never reached an overlay can be settled rather than waited on.
+   */
+  async function playLive(output: LiveOutput, context: TemplateContext, queueItemId?: string): Promise<boolean> {
+    const ack = queueItemId ? { queueItemId } : {};
+    switch (output.kind) {
+      case 'text': {
+        // Only the resolved playback goes on the wire — the overlay is a public
+        // browser source and must never see the operator's Action configuration.
+        const playback: OverlayTextPlayback = { id: newId(), ...output.playback, ...ack };
+        emit('overlay:text', playback);
+        return true;
+      }
+      case 'media':
+        if (queueItemId) play(output.media, context.actor, queueItemId);
+        else play(output.media, context.actor);
+        return true;
+      case 'tts':
+        return (queueItemId ? await speak(output.text, ack) : await speak(output.text)) !== false;
+    }
+  }
+
   async function dispatch(step: ActionStep, context: TemplateContext): Promise<StepOutcome> {
     // The funnel for every template render in this switch, so counter tokens work
     // in text, chat, TTS, whispers, and LLM prompts from this one place.
     const render = (template: string) => renderActionTemplate(template, context, resolveCounter);
 
     switch (step.type) {
-      case 'show_text': {
-        const text = render(step.payload.template);
-        if (!text.trim()) return skipped('The text template rendered empty.');
-        // Only the resolved playback goes on the wire — the overlay is a public
-        // browser source and must never see the operator's Action configuration.
-        const playback: OverlayTextPlayback = {
-          id: newId(),
-          text,
-          durationMs: step.payload.durationMs,
-          style: step.payload.style,
-          ...(step.payload.tone ? { tone: step.payload.tone } : {}),
-        };
-        emit('overlay:text', playback);
-        return SUCCEEDED;
-      }
-
-      case 'play_media': {
-        const asset = pickAsset(step.payload.assetIds, step.payload.selection);
-        if (!asset) return skipped('No media asset for this step is available.');
-        const volume = step.payload.volume ?? asset.volume;
-        play({
-          kind: asset.kind,
-          src: asset.src,
-          volume,
-          ...(asset.maxDurationMs !== null ? { maxDurationMs: asset.maxDurationMs } : {}),
-        }, context.actor);
-        return SUCCEEDED;
-      }
-
+      case 'show_text':
+      case 'play_media':
       case 'tts_speak': {
-        const text = render(step.payload.template);
-        if (!text.trim()) return skipped('The TTS template rendered empty.');
-        await speak(text);
+        const output = prepareLive(step, context);
+        if (isOutcome(output)) return output;
+        await playLive(output, context);
         return SUCCEEDED;
       }
 
@@ -587,6 +672,140 @@ export function createActionExecutor(deps: ActionExecutorDeps): ActionExecutor {
     return 'partial';
   }
 
+  /** What a queued step will do: a known outcome now, overlay output, or a step run then. */
+  type QueuedStep =
+    | { step: ActionStep; outcome: StepOutcome }
+    | { step: ActionStep; live: LiveOutput }
+    | { step: ActionStep; later: true };
+
+  function prepareQueued(step: ActionStep, context: TemplateContext, options: RunActionOptions): QueuedStep {
+    if (!step.enabled) return { step, outcome: skipped('Step is disabled.') };
+    if (options.allowedStepTypes && !options.allowedStepTypes.has(step.type)) {
+      return { step, outcome: skipped(`Step type "${step.type}" is not allowed from an external event.`) };
+    }
+    if (!isLiveStep(step)) return { step, later: true };
+    try {
+      const output = prepareLive(step, context);
+      return isOutcome(output) ? { step, outcome: output } : { step, live: output };
+    } catch (error) {
+      console.error(`Actions: step ${step.id} (${step.type}) failed:`, error);
+      return { step, outcome: { status: 'failed', detail: errorDetail(error) } };
+    }
+  }
+
+  /** How long the part takes once it starts. Unknown media gets the engine's flat cap. */
+  function liveLengthMs(output: LiveOutput): number {
+    switch (output.kind) {
+      case 'text': return output.playback.durationMs;
+      case 'media': return output.media.maxDurationMs ?? DEFAULT_ITEM_TIMEOUT_MS;
+      case 'tts': return estimateSpeechMs(output.text);
+    }
+  }
+
+  function itemKind(outputs: LiveOutput[]): PlaybackItem['kind'] {
+    const text = outputs.some(output => output.kind === 'text');
+    const media = outputs.filter((output): output is Extract<LiveOutput, { kind: 'media' }> => output.kind === 'media');
+    const tts = outputs.some(output => output.kind === 'tts');
+    if (text) return media.length > 0 || tts ? 'alert' : 'text';
+    if (media.length > 0) return media.some(output => output.media.kind === 'video') ? 'clip' : 'sound';
+    return tts ? 'tts' : 'action';
+  }
+
+  /**
+   * An Action with a queue: its whole run is ONE queue item. Steps keep their order and
+   * their delayMs (from the item's start, as everywhere), so a sub alert's banner and
+   * sound play together and the next sub waits for both. Live steps are resolved now
+   * (prepareQueued); the rest run when the item plays. The item finishes when every
+   * overlay part has been acked and every step dispatched, or on the engine's timeout.
+   *
+   * Returns null when the queue is gone, so the caller runs the Action at once instead
+   * of dropping it.
+   */
+  function runQueued(
+    action: Action,
+    queueId: string,
+    port: ActionQueuePort,
+    context: TemplateContext,
+    options: RunActionOptions,
+    ranAt: string,
+  ): ActionRunResult | null {
+    const prepared = action.steps.map(step => prepareQueued(step, context, options));
+    const steps: ActionStepResult[] = prepared.map(entry => ({
+      stepId: entry.step.id,
+      type: entry.step.type,
+      ...('outcome' in entry ? entry.outcome : SUCCEEDED),
+    }));
+    const playable = prepared.filter((entry): entry is Exclude<QueuedStep, { outcome: StepOutcome }> => !('outcome' in entry));
+    // Nothing can play: skipped (or failed), and nothing waits in a queue for it. This is
+    // also what lets a trigger's per-viewer override fall back to the base Action.
+    if (playable.length === 0) return { actionId: action.id, status: rollUp(steps), steps, ranAt };
+
+    const outputs = playable.flatMap(entry => ('live' in entry ? [entry.live] : []));
+    let cancelled = false;
+
+    const start = (itemId: string) => {
+      // The master media mute is checked again when the item plays: a Media item held
+      // while the operator muted must not play over the mute.
+      const muted = action.quickDisable && isMuted();
+      const partIds = port.parts.open(itemId, muted ? 0 : outputs.length);
+      if (muted) {
+        port.parts.dispatched(itemId);
+        return;
+      }
+      let nextPart = 0;
+      const runs = playable.map(async entry => {
+        const partId = 'live' in entry ? partIds[nextPart++] : undefined;
+        let sent = false;
+        try {
+          if (entry.step.delayMs > 0) await delay(entry.step.delayMs);
+          if (cancelled) return;
+          if ('live' in entry) {
+            sent = await playLive(entry.live, context, partId);
+          } else {
+            const outcome = await dispatch(entry.step, context);
+            if (outcome.status === 'failed') console.error(`Actions: queued step ${entry.step.id} (${entry.step.type}) failed: ${outcome.detail}`);
+          }
+        } catch (error) {
+          console.error(`Actions: queued step ${entry.step.id} (${entry.step.type}) failed:`, error);
+        } finally {
+          // A part that never reached an overlay has nothing to ack it.
+          if (partId && !sent) port.parts.ack(partId);
+        }
+      });
+      void Promise.all(runs).then(() => { port.parts.dispatched(itemId); });
+    };
+
+    const item: PlaybackItem = {
+      run: start,
+      stop: itemId => {
+        // Skip / Stop all: a step still waiting out its delay must not go out later.
+        cancelled = true;
+        port.parts.forget(itemId);
+      },
+      video: outputs.some(output => output.kind === 'media' && output.media.kind === 'video'),
+      durationMs: Math.max(0, ...playable.map(entry => entry.step.delayMs + ('live' in entry ? liveLengthMs(entry.live) : 0))),
+      label: context.login ? `${action.name} · ${context.login}` : action.name,
+      kind: itemKind(outputs),
+      source: options.source ?? null,
+    };
+
+    let itemId: string;
+    try {
+      itemId = port.enqueue(queueId, item);
+    } catch (error) {
+      if (!(error instanceof UnknownQueueError)) throw error;
+      console.error(`Actions: "${action.name}" names a queue that no longer exists (${queueId}); running it now.`);
+      return null;
+    }
+    return {
+      actionId: action.id,
+      status: rollUp(steps),
+      steps,
+      ranAt,
+      queued: { queueId, queueName: port.queueName(queueId) ?? queueId, itemId },
+    };
+  }
+
   async function runAction(actionId: string, context: TemplateContext, options?: RunActionOptions): Promise<ActionRunResult> {
     const ranAt = now().toISOString();
     const action = loadAction(actionId);
@@ -602,6 +821,12 @@ export function createActionExecutor(deps: ActionExecutorDeps): ActionExecutor {
     // overlay:text), so overlays stay quiet with no new play path.
     if (action.quickDisable && isMuted()) {
       return { actionId, status: 'skipped', steps: [], ranAt };
+    }
+
+    // A Settings test is the operator previewing the overlay output: it plays at once.
+    if (action.queueId && queue && !options?.test) {
+      const queued = runQueued(action, action.queueId, queue, context, options ?? {}, ranAt);
+      if (queued) return queued;
     }
 
     const steps = await Promise.all(action.steps.map(step => runStep(step, context, options)));

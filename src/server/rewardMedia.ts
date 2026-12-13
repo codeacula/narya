@@ -13,8 +13,13 @@ import { broadcast } from './realtime';
  * catalog (`resolveMediaAssetForPlayback`), which is what guarantees a disabled,
  * missing, or unconfigured asset never reaches the overlay.
  */
-export function playMedia(media: RewardMedia, actor?: string): MediaPlayback {
-  const payload: MediaPlayback = { id: crypto.randomUUID(), ...media, ...(actor ? { actor } : {}) };
+export function playMedia(media: RewardMedia, actor?: string, queueItemId?: string): MediaPlayback {
+  const payload: MediaPlayback = {
+    id: crypto.randomUUID(),
+    ...media,
+    ...(actor ? { actor } : {}),
+    ...(queueItemId ? { queueItemId } : {}),
+  };
   broadcast('media:play', payload);
   return payload;
 }

@@ -328,7 +328,9 @@ export function createTriggerDispatcher(deps: TriggerDispatcherDeps): TriggerDis
     options: InvokeOptions = {},
   ): Promise<TriggerRunSummary | null> {
     const { eventId = null, actorLogin = null, enforceGates = true, allowedStepTypes, test = false } = options;
-    const runOptions: RunActionOptions = test ? { allowedStepTypes, test } : { allowedStepTypes };
+    // The source a queued item shows in the queue panel: which trigger, of what kind.
+    const source = trigger.name ? `${trigger.name} (${trigger.kind})` : trigger.kind;
+    const runOptions: RunActionOptions = test ? { allowedStepTypes, test } : { allowedStepTypes, source };
     const at = now();
 
     if (enforceGates && !isArmed(trigger)) return null;

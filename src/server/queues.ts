@@ -4,6 +4,7 @@ import type { PlaybackQueuesState } from '../shared/api';
 import { db, isUniqueConstraintError, runOnce } from './db';
 import { HttpRouteError, handle } from './http';
 import { createPlaybackEngine, type PlaybackEngine, type QueueRow, type QueueStore } from './playbackQueue';
+import { createQueueParts, type QueueParts } from './queueParts';
 import { broadcast } from './realtime';
 
 /**
@@ -224,6 +225,7 @@ export function deleteQueue(id: string, queueInUse: (queueId: string) => number 
 }
 
 let engine: PlaybackEngine | null = null;
+let parts: QueueParts | null = null;
 
 /** The one engine every producer enqueues into. Announces each change to operators. */
 export function getPlaybackEngine(): PlaybackEngine {
@@ -231,12 +233,23 @@ export function getPlaybackEngine(): PlaybackEngine {
     seedPlaybackQueues();
     engine = createPlaybackEngine({
       store: queueStore,
-      // Operator-only: queues:updated is deliberately not on OVERLAY_EVENTS (auth.ts).
-      // Labels carry viewer logins and trigger names.
-      onChange: state => { broadcast('queues:updated', state); },
+      onChange: state => {
+        // An item that ended without its parts reporting (timeout, skip, Stop all) has
+        // nothing left to finish.
+        parts?.retain(new Set(state.queues.flatMap(queue => (queue.current ? [queue.current.id] : []))));
+        // Operator-only: queues:updated is deliberately not on OVERLAY_EVENTS (auth.ts).
+        // Labels carry viewer logins and trigger names.
+        broadcast('queues:updated', state);
+      },
     });
   }
   return engine;
+}
+
+/** The ack ids of what queued Actions put on the overlays (queueParts.ts). */
+export function getQueueParts(): QueueParts {
+  if (!parts) parts = createQueueParts(itemId => { getPlaybackEngine().finish(itemId); });
+  return parts;
 }
 
 /** An overlay reports the item it was handed. A UUID from the engine, nothing else. */
@@ -245,6 +258,8 @@ const ITEM_ID = /^[A-Za-z0-9-]{1,64}$/;
 export type QueueRouteOptions = {
   /** Seam for tests; defaults to the shared engine. */
   engine?: () => PlaybackEngine;
+  /** Seam for tests; defaults to the shared part tracker. */
+  parts?: () => QueueParts;
   queueInUse?: (queueId: string) => number;
 };
 
@@ -255,6 +270,7 @@ export type QueueRouteOptions = {
  */
 export function registerQueueRoutes(app: express.Express, options: QueueRouteOptions = {}) {
   const current = options.engine ?? getPlaybackEngine;
+  const currentParts = options.parts ?? getQueueParts;
   const queueInUse = options.queueInUse ?? countActionsUsingQueue;
   const reply = (response: express.Response, status = 200) => {
     response.status(status).json(current().snapshot() satisfies PlaybackQueuesState);
@@ -321,13 +337,14 @@ export function registerQueueRoutes(app: express.Express, options: QueueRouteOpt
   // The overlay's ack. It can only end the item that is playing under the id it was
   // handed (ids are random UUIDs, and a waiting item's id never reaches an overlay), and
   // it answers 204 whether or not that id was playing, so it reveals nothing about the
-  // queues either.
+  // queues either. A queued Action's overlay output carries part ids (queueParts.ts):
+  // the item ends once every part is reported. Any other id is a whole item's.
   app.post('/api/overlay/queue-finished', handle((request, response) => {
     const itemId = body(request).itemId;
     if (typeof itemId !== 'string' || !ITEM_ID.test(itemId)) {
       throw new HttpRouteError(400, 'itemId must be an item id.');
     }
-    current().finish(itemId);
+    if (!currentParts().ack(itemId)) current().finish(itemId);
     response.status(204).end();
   }));
 }
