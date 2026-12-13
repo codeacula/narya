@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { NavBar, StatBar, Panel, PopWindow } from '../ui/shell';
-import { AttentionDismissAll, AttentionPanel, AttentionSettingsButton, ChatInput, ControlsPanel, ChattersPanel, ShoutoutsPanel, MODULES, PanelCtx } from '../ui/panels';
+import { AttentionDismissAll, AttentionPanel, AttentionSettingsButton, ChatInput, ControlsPanel, ChattersPanel, QueuesPanel, ShoutoutsPanel, MODULES, PanelCtx } from '../ui/panels';
 import { useChecklistControls } from '../checklists';
 import { TweaksPanel, TweakSection } from '../ui/tweaks';
 import { OverlayBoundsToggle } from '../overlayPlaceholders';
@@ -53,6 +53,7 @@ import { useSettingsLinkNavigation } from '../ui/settingsLink';
 import { ViewersPage } from './ViewersPage';
 import { StreamInfoModal, type StreamInfoForm } from './StreamInfoModal';
 import { useAutomodQueue, AutomodPanel } from '../automod';
+import { totalWaiting, usePlaybackQueues } from '../playbackQueues';
 import type { CategoryModulesResponse, ChatEntry, StreamEvent, StreamEventUpdate, DashboardStatus, ChatMessage as LiveChatMessage, WhisperMessage, ObsStatus } from '../../shared/api';
 import { NO_ACTIVE_SESSION_FOR_PLANNED_END } from '../../shared/api';
 import { errorMessage } from '../errors';
@@ -80,6 +81,7 @@ const RIGHT_TAB_TITLE: Record<RightTab, string> = {
   activity: 'activity feed',
   shoutouts: 'shoutouts',
   automod: 'automod',
+  queues: 'queues',
 };
 
 type PoppedState = { x: number; y: number; w: number; h: number };
@@ -125,6 +127,7 @@ export function DashboardPage({ initialPage = 'dashboard' }: { initialPage?: Das
   // The last scene switch failed. Shown on the scene buttons, cleared by the next press.
   const [sceneError, setSceneError] = useState<string | null>(null);
   const automodQueue = useAutomodQueue();
+  const playbackQueues = usePlaybackQueues();
   const [rightTab, setRightTab] = usePersistentRightTab();
   const [classicLayout, setClassicLayout] = useClassicLayout();
   const layout = pickDashboardLayout({ viewportWidth: useViewportWidth(), classic: classicLayout });
@@ -665,6 +668,7 @@ export function DashboardPage({ initialPage = 'dashboard' }: { initialPage?: Das
         />
       );
     }
+    if (tab === 'queues') return <QueuesPanel controller={playbackQueues} />;
     return <AutomodPanel queue={automodQueue} subscriptionInactive={status.twitchMissingScopes.includes('moderator:manage:automod')} />;
   }
 
@@ -776,6 +780,7 @@ export function DashboardPage({ initialPage = 'dashboard' }: { initialPage?: Das
         { id: 'activity', label: 'Activity', badge: events.length },
         { id: 'shoutouts', label: 'Shoutouts', badge: shoutouts.length },
         { id: 'automod', label: 'AutoMod', badge: automodQueue.pending.length },
+        { id: 'queues', label: 'Queues', badge: totalWaiting(playbackQueues.state) },
       ]}
       activeTab={rightTab}
       onTabChange={id => { if (isRightTab(id)) setRightTab(id); }}

@@ -674,6 +674,109 @@ input:checked + .tb-switch::after { left: 18px; background: var(--ivory-50); }
   vertical-align: middle;
 }
 
+/* ---------- Queues: QueuesPanel at touch size, between Needs you and chat ----------
+   Collapsed it is one 44px row per queue; an opened queue (the name is the toggle)
+   scrolls inside the card, which never takes more than about a third of the column so
+   chat stays usable. Every button here is restated under `.tablet-shell.tb-shell`,
+   with :hover and :active, because styles.css's `.tablet-shell button` chrome (48px,
+   a hover fill, a pressed scale) would otherwise repaint them. */
+.tb-queues {
+  display: flex;
+  flex-direction: column;
+  flex: 0 1 auto;
+  min-height: 0;
+  max-height: 36%;
+  border-bottom: 1px solid var(--border-2);
+}
+.tb-shell .tb-queues-head { min-height: 40px; }
+.tb-queues-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+.tb-queues .qp-queue { gap: 8px; padding: 6px 14px 8px; }
+.tb-queues .qp-queue.is-compact { padding-block: 4px; }
+.tb-queues .qp-head { gap: 10px; min-height: 44px; }
+/* An open queue scrolls inside the card; its head (name, Pause/Resume) stays on top. */
+.tb-queues .qp-queue:not(.is-compact) > .qp-head {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  margin: -6px -14px 0;
+  padding: 0 14px;
+  background: var(--bg-1);
+  box-shadow: 0 1px 0 var(--border-1);
+}
+/* Inspecting a queue is worth more room than chat for that moment. */
+.tb-queues:has(.qp-queue:not(.is-compact)) { max-height: 55%; }
+.tb-queues .qp-name { font-size: 13px; }
+.tb-queues .qp-summary { font-size: 14px; }
+.tb-queues .qp-held { font-size: 14px; }
+.tb-queues .qp-badge { font-size: 10px; padding: 3px 7px; }
+.tb-queues .qp-warn,
+.tb-queues .qp-empty,
+.tb-queues .qp-label-note { font-size: 13px; }
+.tb-queues .qp-item-title { font-size: 15px; }
+.tb-queues .qp-item-sub { font-size: 11px; }
+.tb-queues .qp-detail { font-size: 13px; }
+.tb-queues .qp-list { gap: 6px; }
+/* The name opens the queue: a 44px target that still reads as a heading. */
+.tablet-shell.tb-shell .tb-queues .qp-name--toggle,
+.tablet-shell.tb-shell .tb-queues .qp-name--toggle:hover:not(:disabled),
+.tablet-shell.tb-shell .tb-queues .qp-name--toggle:active:not(:disabled) {
+  min-height: 44px;
+  padding: 0 6px 0 0;
+  border: 0;
+  background: transparent;
+  color: var(--fg-1);
+  font-family: var(--font-mono);
+  font-size: 13px;
+  transform: none;
+}
+/* A row opens its detail: the whole row is the 44px target, with no button chrome. */
+.tablet-shell.tb-shell .tb-queues .qp-item-main,
+.tablet-shell.tb-shell .tb-queues .qp-item-main:hover:not(:disabled),
+.tablet-shell.tb-shell .tb-queues .qp-item-main:active:not(:disabled) {
+  min-height: 44px;
+  padding: 6px 10px;
+  border: 0;
+  border-radius: var(--radius-2);
+  background: transparent;
+  color: var(--fg-1);
+  transform: none;
+}
+.tablet-shell.tb-shell .tb-queues .qp-item-main:active:not(:disabled) { background: rgba(var(--gold-rgb), 0.08); }
+/* Pause/Resume, Skip, Remove, Clear, History, dismiss: 44px, the compact tablet button. */
+.tablet-shell.tb-shell .tb-queues .qp-btn,
+.tablet-shell.tb-shell .tb-queues .qp-btn:hover:not(:disabled) {
+  height: 44px;
+  min-height: 44px;
+  padding: 0 14px;
+  border: 1px solid var(--border-2);
+  border-radius: var(--radius-2);
+  background: var(--bg-2);
+  color: var(--fg-1);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  letter-spacing: 0.04em;
+}
+.tablet-shell.tb-shell .tb-queues .qp-btn:active:not(:disabled) { background: rgba(var(--gold-rgb), 0.12); }
+.tablet-shell.tb-shell .tb-queues .qp-btn.gold,
+.tablet-shell.tb-shell .tb-queues .qp-btn.gold:hover:not(:disabled) {
+  border-color: var(--gold-500);
+  background: var(--gold-500);
+  color: var(--navy-900);
+  font-weight: 700;
+}
+.tablet-shell.tb-shell .tb-queues .qp-btn.danger,
+.tablet-shell.tb-shell .tb-queues .qp-btn.danger:hover:not(:disabled) {
+  border-color: var(--danger-border);
+  background: var(--danger-bg);
+  color: var(--danger-fg);
+}
+.tablet-shell.tb-shell .tb-queues .qp-btn.is-on,
+.tablet-shell.tb-shell .tb-queues .qp-btn.is-on:hover:not(:disabled) {
+  border-color: var(--gold-500);
+  color: var(--gold-300);
+}
+.tb-queues .empty-state { padding: 12px 14px; }
+
 /* ---------- Break: the card on BRB, and the sheet that starts one ---------- */
 .tb-break {
   display: grid;
@@ -774,6 +877,8 @@ input:checked + .tb-switch::after { left: 18px; background: var(--ivory-50); }
 .tb-shell.is-portrait .tb-dock { flex: none; min-height: 0; height: 220px; margin-top: 0; }
 .tb-shell.is-portrait > .tb-top { gap: 12px; }
 .tb-shell.is-portrait .tb-needs { max-height: 50%; }
+.tb-shell.is-portrait .tb-queues { max-height: 30%; }
+.tb-shell.is-portrait .tb-queues:has(.qp-queue:not(.is-compact)) { max-height: 50%; }
 .tb-shell.is-portrait .tb-break { grid-template-columns: auto minmax(0, 1fr); }
 .tb-shell.is-portrait .tb-break-actions { grid-column: 1 / -1; flex-direction: row; }
 .tb-shell.is-portrait .tb-break-actions .tb-row { flex: 1; }

@@ -1,0 +1,166 @@
+import { describe, expect, test } from 'bun:test';
+import type { PlaybackQueueHistoryItem, PlaybackQueueItemView, PlaybackQueueOutcome, PlaybackQueueView } from '../shared/api';
+import {
+  ackProblem,
+  commandKey,
+  createInFlightGuard,
+  elapsedMs,
+  formatClock,
+  heldCount,
+  itemTitle,
+  itemViewer,
+  overlaySources,
+  playingClock,
+  totalWaiting,
+  triggerText,
+} from './playbackQueues';
+
+function item(overrides: Partial<PlaybackQueueItemView> = {}): PlaybackQueueItemView {
+  return {
+    id: 'item-1',
+    label: 'Sub alert · ada',
+    kind: 'alert',
+    source: null,
+    video: false,
+    enqueuedAt: '2026-12-13T20:00:00.000Z',
+    startedAt: null,
+    preview: null,
+    plays: [],
+    action: null,
+    trigger: null,
+    viewer: null,
+    expectedMs: null,
+    timeoutMs: 60_000,
+    ...overrides,
+  };
+}
+
+function finished(outcome: PlaybackQueueOutcome, overrides: Partial<PlaybackQueueItemView> = {}): PlaybackQueueHistoryItem {
+  return { ...item(overrides), finishedAt: '2026-12-13T20:01:00.000Z', outcome, error: null };
+}
+
+function queue(overrides: Partial<PlaybackQueueView> = {}): PlaybackQueueView {
+  return {
+    id: 'media', name: 'Media', position: 0, paused: false, current: null, waiting: [], waitingForVideo: false,
+    history: [], createdAt: '', updatedAt: '', ...overrides,
+  };
+}
+
+describe('clock', () => {
+  test('formatClock reads m:ss, then h:mm:ss, and never goes negative', () => {
+    expect(formatClock(7_400)).toBe('0:07');
+    expect(formatClock(245_000)).toBe('4:05');
+    expect(formatClock(3_723_000)).toBe('1:02:03');
+    expect(formatClock(-5)).toBe('0:00');
+    expect(formatClock(Number.NaN)).toBe('0:00');
+  });
+
+  test('elapsedMs is 0 while waiting and when the clocks disagree', () => {
+    const start = Date.parse('2026-12-13T20:00:00.000Z');
+    expect(elapsedMs(null, start)).toBe(0);
+    expect(elapsedMs('2026-12-13T20:00:00.000Z', start + 4_000)).toBe(4_000);
+    expect(elapsedMs('2026-12-13T20:00:10.000Z', start)).toBe(0);
+    expect(elapsedMs('not a date', start)).toBe(0);
+  });
+
+  test('playingClock gives the time left when the length is known, else when it gives up', () => {
+    const now = Date.parse('2026-12-13T20:00:05.000Z');
+    const started = '2026-12-13T20:00:00.000Z';
+    expect(playingClock(item({ startedAt: started, expectedMs: 8_000, timeoutMs: 10_000 }), now)).toEqual({ elapsed: '0:05', left: '0:03 left' });
+    expect(playingClock(item({ startedAt: started, expectedMs: null, timeoutMs: 62_000 }), now)).toEqual({ elapsed: '0:05', left: 'gives up in 0:57' });
+  });
+});
+
+describe('wording', () => {
+  test('itemTitle prefers the Action name', () => {
+    expect(itemTitle(item({ action: { id: 'a', name: 'Sub alert' } }))).toBe('Sub alert');
+    expect(itemTitle(item({ label: '!tts · ada' }))).toBe('!tts · ada');
+  });
+
+  test('itemViewer names the viewer once, with the login when it differs', () => {
+    expect(itemViewer(item())).toBeNull();
+    expect(itemViewer(item({ viewer: { login: 'ada', displayName: 'Ada' } }))).toBe('Ada');
+    expect(itemViewer(item({ viewer: { login: 'gwendolyn_x', displayName: 'Gwen' } }))).toBe('Gwen (gwendolyn_x)');
+    expect(itemViewer(item({ viewer: { login: 'bo', displayName: null } }))).toBe('bo');
+  });
+
+  test('triggerText does not repeat the kind', () => {
+    expect(triggerText({ name: 'Manual run', kind: 'manual' })).toBe('Manual run');
+    expect(triggerText({ name: 'Subs', kind: 'twitch_event' })).toBe('Subs (twitch event)');
+  });
+
+  test('heldCount speaks only while paused with something held', () => {
+    expect(heldCount(queue({ paused: true, waiting: [item(), item({ id: 'b' }), item({ id: 'c' })] }))).toBe('3 waiting');
+    expect(heldCount(queue({ paused: true }))).toBeNull();
+    expect(heldCount(queue({ waiting: [item()] }))).toBeNull();
+  });
+
+  test('totalWaiting counts across queues', () => {
+    expect(totalWaiting({ queues: [queue({ waiting: [item()] }), queue({ id: 'tts', waiting: [item(), item()] })] })).toBe(3);
+  });
+});
+
+describe('overlaySources', () => {
+  test('media plays on Clips, banners on Text, speech on Sounds', () => {
+    expect(overlaySources([item({ plays: [{ kind: 'text', text: 'hi' }, { kind: 'media', label: 'Horn', src: '/s.mp3', video: false }] })]))
+      .toEqual(['Clips', 'Text']);
+    expect(overlaySources([item({ plays: [{ kind: 'tts', text: 'hi' }] })])).toEqual(['Sounds']);
+  });
+
+  test('falls back to the kind when no parts were recorded', () => {
+    expect(overlaySources([item({ kind: 'clip' })])).toEqual(['Clips']);
+    expect(overlaySources([item({ kind: 'alert' })])).toEqual(['Clips', 'Text']);
+    expect(overlaySources([item({ kind: 'action' })])).toEqual([]);
+  });
+});
+
+describe('ackProblem: nothing is acking', () => {
+  const banner = { plays: [{ kind: 'text' as const, text: 'Bo followed!' }] };
+
+  test('says how many of the recent items timed out and which source to check', () => {
+    const history = [
+      finished('timed_out', banner), finished('timed_out', banner), finished('skipped'),
+      finished('timed_out', banner), finished('played'), finished('played'), finished('timed_out', banner),
+    ];
+    expect(ackProblem({ history })).toBe('3 of the last 5 timed out — is the Text source loaded in OBS?');
+  });
+
+  test('names every source the timed-out items needed', () => {
+    const alert = { plays: [{ kind: 'text' as const, text: 'Sub!' }, { kind: 'media' as const, label: 'Horn', src: '/h.mp3', video: false }] };
+    expect(ackProblem({ history: [finished('timed_out', alert), finished('timed_out', alert)] }))
+      .toBe('2 of the last 2 timed out — are the Clips and Text sources loaded in OBS?');
+  });
+
+  test('a lone timeout among played items is not a problem; a lone item that timed out is', () => {
+    expect(ackProblem({ history: [finished('timed_out', banner), finished('played'), finished('played')] })).toBeNull();
+    expect(ackProblem({ history: [finished('timed_out', { kind: 'clip' })] })).toBe('The last one timed out — is the Clips source loaded in OBS?');
+  });
+
+  test('skips, removals, Stop all and failures say nothing about the overlay', () => {
+    expect(ackProblem({ history: [finished('skipped'), finished('removed'), finished('stopped'), finished('failed'), finished('cleared')] })).toBeNull();
+    expect(ackProblem({ history: [] })).toBeNull();
+  });
+});
+
+describe('the once-guard (Pause, Skip, Remove, Clear)', () => {
+  test('the second click of a double-click never sends', () => {
+    const guard = createInFlightGuard();
+    expect(guard.tryStart('pause:media', 1)).toBe(true);
+    guard.done('pause:media');
+    expect(guard.tryStart('resume:media', 2)).toBe(false);
+  });
+
+  test('one request per control while it is in flight; others are free', () => {
+    const guard = createInFlightGuard();
+    expect(guard.tryStart('pause:media')).toBe(true);
+    expect(guard.tryStart('pause:media')).toBe(false);
+    expect(guard.tryStart('pause:tts')).toBe(true);
+    guard.done('pause:media');
+    expect(guard.tryStart('pause:media')).toBe(true);
+  });
+
+  test('commandKey keeps each item its own control', () => {
+    expect(commandKey({ kind: 'pause', queueId: 'media' })).toBe('pause:media');
+    expect(commandKey({ kind: 'remove', queueId: 'media', itemId: 'a' })).not.toBe(commandKey({ kind: 'remove', queueId: 'media', itemId: 'b' }));
+  });
+});

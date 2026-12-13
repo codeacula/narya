@@ -27,7 +27,7 @@ describe('dashboard right-panel tab persistence', () => {
       saveRightTab(tab);
       expect(loadRightTab()).toBe(tab);
     }
-    expect(JSON.parse(store.get(RIGHT_TAB_KEY) ?? 'null')).toBe('automod');
+    expect(JSON.parse(store.get(RIGHT_TAB_KEY) ?? 'null')).toBe('queues');
   });
 
   test('a stored value that is not a tab falls back to Viewers', () => {

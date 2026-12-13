@@ -5026,3 +5026,83 @@ button.settings-item-row.is-selected .settings-item-main b { color: var(--fg-acc
   flex: 1; min-width: 0; max-width: 280px; min-height: 30px; padding: 5px 9px; border: 1px solid var(--border-2);
   border-radius: var(--radius-2); background: rgba(255,255,255,0.03); color: var(--fg-1); font: 13px var(--font-body);
 }
+
+/* ================= PLAYBACK QUEUES (QueuesPanel: the Queues tab, the tablet card) =================
+   One block per queue: head (name, paused badge, held count, History, Pause/Resume),
+   the ack warning, then now playing over the waiting line, or the History list. Any
+   item opens to its detail. The tablet's sizes are restated in tablet.css. */
+.qp { display: flex; flex-direction: column; min-height: 0; }
+.qp-error {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  margin: 8px 12px 0; padding: 6px 6px 6px 10px; border: 1px solid var(--danger-border);
+  border-radius: var(--radius-2); background: var(--danger-bg); color: var(--danger-fg); font-size: 12px;
+}
+.qp-queue { display: flex; flex-direction: column; gap: 6px; padding: 10px 12px 12px; border-bottom: 1px solid var(--border-1); }
+.qp-queue:last-child { border-bottom: none; }
+.qp-queue.is-paused { background: linear-gradient(180deg, var(--warning-bg), transparent 70%); }
+.qp-head { display: flex; align-items: center; gap: 8px; min-width: 0; min-height: 26px; }
+.qp-name {
+  margin: 0; flex: none; color: var(--fg-1); font-family: var(--font-mono); font-size: 12px;
+  font-weight: 600; letter-spacing: 0.14em; text-transform: uppercase;
+}
+.qp-name--toggle { display: inline-flex; align-items: center; gap: 6px; padding: 0; border: 0; background: transparent; cursor: pointer; }
+.qp-caret { color: var(--fg-3); font-size: 10px; }
+.qp-badge {
+  flex: none; padding: 2px 6px; border: 1px solid var(--border-2); border-radius: var(--radius-2);
+  color: var(--fg-2); font-family: var(--font-mono); font-size: 9px; letter-spacing: 0.08em;
+  text-transform: uppercase; white-space: nowrap;
+}
+.qp-badge--paused { border-color: var(--warning-border); background: var(--warning-bg); color: var(--warning-fg); }
+.qp-held { flex: none; color: var(--warning-fg); font-size: 12px; font-weight: 600; white-space: nowrap; }
+.qp-spacer { flex: 1; }
+.qp-summary { flex: 1; min-width: 0; overflow: hidden; color: var(--fg-2); font-size: 13px; text-overflow: ellipsis; white-space: nowrap; }
+.qp-btn { flex: none; white-space: nowrap; }
+.modbtn.qp-btn.is-on { border-color: var(--gold-500); color: var(--gold-300); }
+.qp-warn {
+  margin: 0; padding: 6px 10px; border: 1px solid var(--warning-border); border-radius: var(--radius-2);
+  background: var(--warning-bg); color: var(--warning-fg); font-size: 12px; line-height: 1.4;
+}
+.qp-label {
+  display: flex; align-items: center; gap: 8px; min-height: 22px;
+  color: var(--fg-3); font-family: var(--font-mono); font-size: 10px; letter-spacing: 0.14em; text-transform: uppercase;
+}
+.qp-label .qp-btn { margin-left: auto; letter-spacing: 0.06em; text-transform: none; }
+.qp-label-note { color: var(--fg-3); font-family: var(--font-body); font-size: 12px; letter-spacing: 0; text-transform: none; }
+.qp-empty { margin: 0; padding: 2px 0; color: var(--fg-3); font-size: 12px; }
+.qp-waiting { display: flex; flex-direction: column; gap: 4px; }
+.qp-list { display: flex; flex-direction: column; gap: 4px; margin: 0; padding: 0; list-style: none; }
+.qp-item { border: 1px solid var(--border-1); border-radius: var(--radius-2); background: var(--bg-1); }
+.qp-item.is-playing { border-color: var(--gold-700); box-shadow: inset 3px 0 0 var(--gold-500); }
+.qp-item.is-open { border-color: var(--border-3); }
+.qp-item-row { display: flex; align-items: center; gap: 8px; padding-right: 6px; }
+.qp-item-main {
+  display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 0; padding: 6px 8px;
+  border: 0; background: transparent; color: var(--fg-1); font: inherit; text-align: left; cursor: pointer;
+}
+.qp-item-main:focus-visible { outline: 1px solid var(--gold-400); outline-offset: -2px; }
+.qp-item-title { overflow: hidden; font-size: 13px; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.qp-item-sub { display: flex; gap: 8px; overflow: hidden; color: var(--fg-3); font-family: var(--font-mono); font-size: 10px; white-space: nowrap; }
+.qp-viewer { color: var(--fg-2); }
+.qp-clock { color: var(--gold-300); }
+.qp-kind {
+  margin-right: 6px; padding: 1px 5px; border: 1px solid var(--note-border); border-radius: var(--radius-2);
+  color: var(--note-fg); font-family: var(--font-mono); font-size: 9px; letter-spacing: 0.08em;
+  text-transform: uppercase; vertical-align: 1px;
+}
+.qp-item-action { display: flex; flex: none; align-items: center; }
+.qp-outcome {
+  padding: 2px 6px; border: 1px solid var(--border-2); border-radius: var(--radius-2); color: var(--fg-2);
+  font-family: var(--font-mono); font-size: 9px; letter-spacing: 0.08em; text-transform: uppercase; white-space: nowrap;
+}
+.qp-outcome.tone-good { border-color: var(--success-border); background: var(--success-bg); color: var(--success-fg); }
+.qp-outcome.tone-warn { border-color: var(--warning-border); background: var(--warning-bg); color: var(--warning-fg); }
+.qp-outcome.tone-bad { border-color: var(--danger-border); background: var(--danger-bg); color: var(--danger-fg); }
+.qp-outcome.tone-off { color: var(--fg-3); }
+.qp-detail { padding: 0 10px 10px; border-top: 1px solid var(--border-1); font-size: 12px; }
+.qp-detail dl { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 12px; margin: 8px 0 0; }
+.qp-detail dt { padding-top: 2px; color: var(--fg-3); font-family: var(--font-mono); font-size: 10px; letter-spacing: 0.1em; text-transform: uppercase; }
+.qp-detail dd { margin: 0; color: var(--fg-1); overflow-wrap: anywhere; }
+.qp-detail code { color: var(--fg-2); font-size: 11px; }
+.qp-plays { margin: 0; padding-left: 16px; }
+.qp-problem { color: var(--danger-fg); }
+.qp-note { margin: 8px 0 0; color: var(--fg-3); font-size: 11px; font-style: italic; }
