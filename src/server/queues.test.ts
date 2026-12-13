@@ -12,6 +12,7 @@ import { createPlaybackEngine, type PlaybackEngine, type PlaybackItem } from './
 import { createQueueParts, type QueueParts } from './queueParts';
 import {
   SEEDED_QUEUE_IDS,
+  actionsUsingQueue,
   countActionsUsingQueue,
   createQueue,
   deleteQueue,
@@ -116,16 +117,30 @@ describe('queues table', () => {
     expectStatus(() => reorderQueues('nope' as unknown as string[]), 400);
   });
 
-  test('delete refuses an unknown queue, one Actions use, and the last one', () => {
-    // "In use" is a seam here: the real count reads the actions table, which other test
-    // files share, and countActionsUsingQueue has its own tests below.
-    const unused = () => 0;
+  test('delete refuses an unknown queue, one Actions use (naming them), and the last one', () => {
+    // "In use" is a seam here: the real list reads the actions table, which other test
+    // files share, and actionsUsingQueue has its own tests below.
+    const unused = () => [];
     expectStatus(() => deleteQueue('nope', unused), 404);
-    expectStatus(() => deleteQueue(SEEDED_QUEUE_IDS.media, () => 2), 409);
+    expectStatus(() => deleteQueue(SEEDED_QUEUE_IDS.media, () => ['Play: dinosaur', 'Fart']), 409);
+    expect(() => deleteQueue(SEEDED_QUEUE_IDS.media, () => ['Fart', 'Play: dinosaur']))
+      .toThrow('"Media" is used by 2 Actions: "Fart" and "Play: dinosaur". Move them to another queue first.');
+    expect(() => deleteQueue(SEEDED_QUEUE_IDS.media, () => ['A', 'B', 'C', 'D', 'E', 'F', 'G']))
+      .toThrow('7 Actions: "A", "B", "C", "D", "E" and 2 more.');
     deleteQueue(SEEDED_QUEUE_IDS.media, unused);
     deleteQueue(SEEDED_QUEUE_IDS.tts, unused);
     expectStatus(() => deleteQueue(SEEDED_QUEUE_IDS.alerts, unused), 409);
     expect(queueStore.list().map(row => row.name)).toEqual(['Alerts']);
+  });
+});
+
+describe('actionsUsingQueue', () => {
+  test('lists the Actions that point at the queue, A to Z', () => {
+    const scratch = new Database(':memory:');
+    scratch.exec('create table actions (id text primary key, name text, queue_id text)');
+    scratch.exec("insert into actions values ('a', 'sub alert', 'alerts'), ('b', 'Play: dinosaur', 'media'), ('c', 'fart', 'media'), ('d', 'Lurk', null)");
+    expect(actionsUsingQueue('media', scratch)).toEqual(['fart', 'Play: dinosaur']);
+    expect(actionsUsingQueue('tts', scratch)).toEqual([]);
   });
 });
 
@@ -155,7 +170,7 @@ describe('/api/queues', () => {
   let parts: QueueParts;
   let started: string[] = [];
   const changes: PlaybackQueuesState[] = [];
-  let inUse = 0;
+  let inUse: string[] = [];
 
   beforeAll(async () => {
     savedToken = config.dashboardToken;
@@ -166,7 +181,7 @@ describe('/api/queues', () => {
     registerQueueRoutes(app, {
       engine: () => engine,
       parts: () => parts,
-      queueInUse: () => inUse,
+      queueUsers: () => inUse,
     });
     server = app.listen(0);
     await new Promise<void>(resolve => server.once('listening', resolve));
@@ -181,7 +196,7 @@ describe('/api/queues', () => {
   beforeEach(() => {
     started = [];
     changes.length = 0;
-    inUse = 0;
+    inUse = [];
     engine = createPlaybackEngine({ store: queueStore, timers: idleTimers, onChange: state => { changes.push(state); } });
     parts = createQueueParts(itemId => { engine.finish(itemId); });
   });
@@ -246,11 +261,11 @@ describe('/api/queues', () => {
       expect((await call('POST', '/api/queues', { body: {} })).status).toBe(400);
       expect((await call('PUT', '/api/queues/order', { body: { ids: [SEEDED_QUEUE_IDS.media] } })).status).toBe(400);
       expect((await call('DELETE', '/api/queues/nope')).status).toBe(404);
-      inUse = 1;
+      inUse = ['Play: dinosaur'];
       const refused = await call('DELETE', `/api/queues/${SEEDED_QUEUE_IDS.media}`);
       expect(refused.status).toBe(409);
-      expect((await refused.json() as { error: string }).error).toContain('1 Action');
-      inUse = 0;
+      expect((await refused.json() as { error: string }).error).toContain('1 Action: "Play: dinosaur"');
+      inUse = [];
       expect((await call('DELETE', `/api/queues/${SEEDED_QUEUE_IDS.media}`)).status).toBe(200);
       expect((await call('DELETE', `/api/queues/${SEEDED_QUEUE_IDS.tts}`)).status).toBe(200);
       expect((await call('DELETE', `/api/queues/${SEEDED_QUEUE_IDS.alerts}`)).status).toBe(409);

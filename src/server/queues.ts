@@ -206,20 +206,46 @@ export function reorderQueues(value: unknown): QueueRow[] {
  * works on a database (or a test fixture) that predates the actions.queue_id column.
  */
 export function countActionsUsingQueue(queueId: string, database: Database = db): number {
-  const columns = database.prepare('pragma table_info(actions)').all() as Array<{ name: string }>;
-  if (!columns.some(column => column.name === 'queue_id')) return 0;
-  const row = database.prepare('select count(*) as count from actions where queue_id = ?').get(queueId) as { count: number };
-  return row.count;
+  return actionsUsingQueue(queueId, database).length;
 }
 
-/** Refuses the last queue (everything needs somewhere to wait) and one Actions use. */
-export function deleteQueue(id: string, queueInUse: (queueId: string) => number = countActionsUsingQueue): void {
+/** The names of the Actions that send their run through this queue, A to Z. */
+export function actionsUsingQueue(queueId: string, database: Database = db): string[] {
+  const columns = database.prepare('pragma table_info(actions)').all() as Array<{ name: string }>;
+  if (!columns.some(column => column.name === 'queue_id')) return [];
+  const hasName = columns.some(column => column.name === 'name');
+  const rows = database.prepare(`select ${hasName ? 'name' : 'id as name'} from actions where queue_id = ? order by 1 collate nocase`)
+    .all(queueId) as Array<{ name: string }>;
+  return rows.map(row => row.name);
+}
+
+/** How many Action names the delete refusal lists before "and N more". */
+const USERS_NAMED = 5;
+
+/** "Sub alert", "Sub alert and Raid alert", "A, B, C and 4 more". */
+function nameList(names: string[]): string {
+  const quoted = names.map(name => `"${name}"`);
+  if (quoted.length <= USERS_NAMED) {
+    return quoted.length === 1 ? quoted[0]! : `${quoted.slice(0, -1).join(', ')} and ${quoted.at(-1)}`;
+  }
+  return `${quoted.slice(0, USERS_NAMED).join(', ')} and ${quoted.length - USERS_NAMED} more`;
+}
+
+/**
+ * Refuses the last queue (everything needs somewhere to wait) and one Actions use, naming
+ * those Actions so the operator knows which to move.
+ */
+export function deleteQueue(id: string, queueUsers: (queueId: string) => string[] = actionsUsingQueue): void {
   const queue = requireQueue(id);
   const count = (selectCount.get() as { count: number }).count;
   if (count <= 1) throw new HttpRouteError(409, 'This is the last queue. Add another before deleting it.');
-  const users = queueInUse(id);
-  if (users > 0) {
-    throw new HttpRouteError(409, `"${queue.name}" is used by ${users} Action${users === 1 ? '' : 's'}. Move ${users === 1 ? 'it' : 'them'} to another queue first.`);
+  const users = queueUsers(id);
+  if (users.length > 0) {
+    const many = users.length > 1;
+    throw new HttpRouteError(
+      409,
+      `"${queue.name}" is used by ${users.length} Action${many ? 's' : ''}: ${nameList(users)}. Move ${many ? 'them' : 'it'} to another queue first.`,
+    );
   }
   deleteRow.run(id);
 }
@@ -278,7 +304,8 @@ export type QueueRouteOptions = {
   engine?: () => PlaybackEngine;
   /** Seam for tests; defaults to the shared part tracker. */
   parts?: () => QueueParts;
-  queueInUse?: (queueId: string) => number;
+  /** The names of the Actions using a queue (refuses its delete). */
+  queueUsers?: (queueId: string) => string[];
 };
 
 /**
@@ -289,7 +316,7 @@ export type QueueRouteOptions = {
 export function registerQueueRoutes(app: express.Express, options: QueueRouteOptions = {}) {
   const current = options.engine ?? getPlaybackEngine;
   const currentParts = options.parts ?? getQueueParts;
-  const queueInUse = options.queueInUse ?? countActionsUsingQueue;
+  const queueUsers = options.queueUsers ?? actionsUsingQueue;
   const reply = (response: express.Response, status = 200) => {
     response.status(status).json(current().snapshot() satisfies PlaybackQueuesState);
   };
@@ -317,7 +344,7 @@ export function registerQueueRoutes(app: express.Express, options: QueueRouteOpt
   }));
 
   app.delete('/api/queues/:id', handle<{ id: string }>((request, response) => {
-    deleteQueue(request.params.id, queueInUse);
+    deleteQueue(request.params.id, queueUsers);
     current().forgetQueue(request.params.id);
     reply(response);
   }));
