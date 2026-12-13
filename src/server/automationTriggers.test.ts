@@ -692,3 +692,52 @@ describe('seedBuiltInSlashCommands', () => {
     expect(clears.map(item => item.name)).toEqual(['My clear']);
   });
 });
+
+describe('showInCommands', () => {
+  const viewerCommand = (overrides: Record<string, unknown> = {}) => input({
+    kind: 'viewer_command',
+    config: { command: '!lurk', aliases: [], roles: [] },
+    ...overrides,
+  });
+
+  test('defaults on for a viewer command, so a client that leaves it out keeps it listed', () => {
+    const created = createAutomationTrigger(viewerCommand());
+    if (created.kind !== 'viewer_command') throw new Error('unreachable');
+    expect(created.showInCommands).toBe(true);
+  });
+
+  test('a hidden command stays hidden through a save and a reload', () => {
+    const created = createAutomationTrigger(viewerCommand({ showInCommands: false }));
+    const loaded = getAutomationTrigger(created.id);
+    if (loaded?.kind !== 'viewer_command') throw new Error('unreachable');
+    expect(loaded.showInCommands).toBe(false);
+    expect(listEnabledTriggersOfKind('viewer_command').map(item => item.kind === 'viewer_command' && item.showInCommands)).toEqual([false]);
+
+    const shown = updateAutomationTrigger(created.id, viewerCommand({ showInCommands: true }));
+    if (shown.kind !== 'viewer_command') throw new Error('unreachable');
+    expect(shown.showInCommands).toBe(true);
+  });
+
+  test('anything but a boolean is a 400, so "false" cannot quietly mean shown', () => {
+    for (const value of ['false', 0, 1, 'yes']) {
+      expect(() => normalizeAutomationTriggerInput(viewerCommand({ showInCommands: value }))).toThrow('showInCommands');
+    }
+  });
+
+  test('only a viewer command carries it', () => {
+    const phrase = createAutomationTrigger(input({ showInCommands: false }));
+    expect('showInCommands' in phrase).toBe(false);
+    const row = db.prepare('select show_in_commands as show from automation_triggers where id = ?').get(phrase.id) as { show: number };
+    expect(row.show).toBe(1);
+  });
+
+  test('a trigger row written without the column (an upgraded install, a legacy migration) reads as shown', () => {
+    const now = new Date().toISOString();
+    db.prepare(`insert into automation_triggers (id, kind, name, action_id, module_id, enabled, config_json, global_cooldown_ms, user_cooldown_ms, created_at, updated_at)
+      values ('legacy-lurk', 'viewer_command', 'Lurk', ?, null, 1, ?, 0, 0, ?, ?)`)
+      .run(actionId, JSON.stringify({ command: '!lurk', aliases: [], roles: [] }), now, now);
+    const loaded = getAutomationTrigger('legacy-lurk');
+    if (loaded?.kind !== 'viewer_command') throw new Error('unreachable');
+    expect(loaded.showInCommands).toBe(true);
+  });
+});

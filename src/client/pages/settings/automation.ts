@@ -712,7 +712,8 @@ export function describeTriggerConfig(trigger: AutomationTrigger, rewardTitles: 
     // read "!lurk" / "/ban". Prefixing again here rendered "!!lurk" and "//ban".
     case 'viewer_command': {
       const aliases = trigger.config.aliases.length > 0 ? ` (${trigger.config.aliases.join(', ')})` : '';
-      return `${trigger.config.command}${aliases} · ${formatRoles(trigger.config.roles)}`;
+      const hidden = trigger.showInCommands === false ? ' · hidden from !commands' : '';
+      return `${trigger.config.command}${aliases} · ${formatRoles(trigger.config.roles)}${hidden}`;
     }
     case 'dashboard_slash': {
       const aliases = trigger.config.aliases.length > 0 ? ` (${trigger.config.aliases.join(', ')})` : '';

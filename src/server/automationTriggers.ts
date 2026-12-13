@@ -67,6 +67,7 @@ type TriggerRow = {
   conditionsJson: string;
   globalCooldownMs: number;
   userCooldownMs: number;
+  showInCommands: number;
   createdAt: string;
   updatedAt: string;
 };
@@ -82,6 +83,7 @@ const TRIGGER_COLUMNS = `
   conditions_json as conditionsJson,
   global_cooldown_ms as globalCooldownMs,
   user_cooldown_ms as userCooldownMs,
+  show_in_commands as showInCommands,
   created_at as createdAt,
   updated_at as updatedAt
 `;
@@ -96,14 +98,14 @@ const listEnabledRowsOfKind = db.prepare(`
 
 const insertTriggerRow = db.prepare(`
   insert into automation_triggers
-    (id, kind, name, action_id, module_id, enabled, config_json, conditions_json, global_cooldown_ms, user_cooldown_ms, created_at, updated_at)
-  values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    (id, kind, name, action_id, module_id, enabled, config_json, conditions_json, global_cooldown_ms, user_cooldown_ms, show_in_commands, created_at, updated_at)
+  values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 `);
 
 const updateTriggerRow = db.prepare(`
   update automation_triggers
   set kind = ?, name = ?, action_id = ?, module_id = ?, enabled = ?, config_json = ?, conditions_json = ?,
-      global_cooldown_ms = ?, user_cooldown_ms = ?, updated_at = ?
+      global_cooldown_ms = ?, user_cooldown_ms = ?, show_in_commands = ?, updated_at = ?
   where id = ?
 `);
 
@@ -357,7 +359,19 @@ export function normalizeAutomationTriggerInput(body: unknown): AutomationTrigge
     globalCooldownMs: normalizeCooldown(value.globalCooldownMs, DEFAULT_GLOBAL_COOLDOWN_MS),
     userCooldownMs: normalizeCooldown(value.userCooldownMs, DEFAULT_USER_COOLDOWN_MS),
     config: normalizeConfig(kind as AutomationTriggerKind, value.config),
+    ...(kind === 'viewer_command' ? { showInCommands: normalizeShowInCommands(value.showInCommands) } : {}),
   } as AutomationTriggerInput;
+}
+
+/**
+ * "Show in !commands" defaults on: an older client (or a hand-written request) that
+ * leaves it out keeps the command listed. Anything other than a boolean is a 400, so
+ * a stray `"false"` cannot silently mean "shown".
+ */
+function normalizeShowInCommands(value: unknown): boolean {
+  if (value === undefined || value === null) return true;
+  if (typeof value !== 'boolean') throw new HttpRouteError(400, 'showInCommands must be true or false.');
+  return value;
 }
 
 type TriggerActionRow = { actionId: string; position: number; enabled: number };
@@ -403,6 +417,8 @@ function rowToTrigger(row: TriggerRow): AutomationTrigger {
     globalCooldownMs: row.globalCooldownMs,
     userCooldownMs: row.userCooldownMs,
     config,
+    // On the viewer_command shape only; the column is 1 and meaningless for other kinds.
+    ...(row.kind === 'viewer_command' ? { showInCommands: row.showInCommands !== 0 } : {}),
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
   } as AutomationTrigger;
@@ -430,6 +446,11 @@ function saveTriggerActions(triggerId: string, actions: TriggerAction[]) {
   });
 }
 
+/** show_in_commands for a row: only a viewer_command can be hidden; every other kind stores 1. */
+function showInCommandsColumn(input: AutomationTriggerInput): number {
+  return input.kind === 'viewer_command' && !input.showInCommands ? 0 : 1;
+}
+
 const createTriggerRecord = db.transaction((input: AutomationTriggerInput) => {
   const now = new Date().toISOString();
   const id = crypto.randomUUID();
@@ -444,6 +465,7 @@ const createTriggerRecord = db.transaction((input: AutomationTriggerInput) => {
     JSON.stringify(input.conditions),
     input.globalCooldownMs,
     input.userCooldownMs,
+    showInCommandsColumn(input),
     now,
     now,
   );
@@ -462,6 +484,7 @@ const updateTriggerRecord = db.transaction((id: string, input: AutomationTrigger
     JSON.stringify(input.conditions),
     input.globalCooldownMs,
     input.userCooldownMs,
+    showInCommandsColumn(input),
     new Date().toISOString(),
     id,
   );
@@ -622,6 +645,7 @@ function insertSeedCommand(seed: SeedCommand, now: string): void {
     JSON.stringify([]),
     0,
     0,
+    1,
     now,
     now,
   );

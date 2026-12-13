@@ -135,7 +135,7 @@ export function newTrigger(kind: AutomationTriggerKind): AutomationTriggerInput 
     case 'chat_phrase':
       return { ...base, kind, config: { phrase: '', match: 'contains', roles: [] } };
     case 'viewer_command':
-      return { ...base, kind, config: { command: '', aliases: [], roles: [] } };
+      return { ...base, kind, config: { command: '', aliases: [], roles: [] }, showInCommands: true };
     case 'dashboard_slash':
       return { ...base, kind, config: { command: '', aliases: [] } };
     case 'manual':
@@ -584,6 +584,25 @@ function TriggerConfigFields({
             disabled={disabled}
             onChange={roles => onChange({ ...draft, config: { ...draft.config, roles } })}
           />
+          <div className="field settings-wide-field trigger-show-in-commands">
+            <span>Show in !commands</span>
+            <div className="trigger-role-list">
+              <label className="trigger-role">
+                <input
+                  type="checkbox"
+                  checked={draft.showInCommands !== false}
+                  disabled={disabled}
+                  onChange={event => onChange({ ...draft, showInCommands: event.target.checked })}
+                />
+                <span>List it when a viewer asks</span>
+              </label>
+            </div>
+            <small className="action-hint">
+              {draft.showInCommands !== false
+                ? `{commands} lists !${draft.config.command || 'command'} to the viewers who can fire it.`
+                : `Hidden: {commands} never lists it, but it still works for anyone who types it.`}
+            </small>
+          </div>
         </>
       );
 

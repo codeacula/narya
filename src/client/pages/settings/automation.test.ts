@@ -777,7 +777,7 @@ describe('describeTriggerConfig command rendering', () => {
     const viewer = {
       id: 't1', kind: 'viewer_command', name: 'Lurk', actions: [{ actionId: 'a', position: 0, enabled: true }], conditions: [], moduleId: null, enabled: true,
       globalCooldownMs: 0, userCooldownMs: 0,
-      config: { command: '!lurk', aliases: [], roles: [] },
+      config: { command: '!lurk', aliases: [], roles: [] }, showInCommands: true,
       createdAt: '', updatedAt: '',
     } as AutomationTrigger;
     const slash = {
@@ -802,7 +802,7 @@ describe('triggerToInput', () => {
     const viewer = {
       id: 't1', kind: 'viewer_command', name: 'Quack', actions: [{ actionId: 'a', position: 0, enabled: true }], conditions: [], moduleId: null, enabled: true,
       globalCooldownMs: 0, userCooldownMs: 0,
-      config: { command: '!quack', aliases: ['!duck'], roles: [] },
+      config: { command: '!quack', aliases: ['!duck'], roles: [] }, showInCommands: true,
       createdAt: '', updatedAt: '',
     } as AutomationTrigger;
 

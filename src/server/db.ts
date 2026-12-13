@@ -1003,6 +1003,7 @@ const allowedMigrationColumns = new Set([
   'active_provider',
   'max_duration_ms',
   'queue_id',
+  'show_in_commands',
 ]);
 const allowedMigrationDefinitions: Record<string, string> = {
   account_user_id: 'text',
@@ -1085,6 +1086,9 @@ const allowedMigrationDefinitions: Record<string, string> = {
   // The playback queue an Action's run waits in (queues.id). Null = none: the run
   // starts at once. Existing rows get theirs from migrateActionsIntoQueues (queues.ts).
   queue_id: 'text',
+  // Whether a viewer_command trigger is listed by {commands} (!commands). Default 1:
+  // every existing command stays listed; the operator hides joke or secret ones.
+  show_in_commands: 'integer not null default 1',
 };
 
 function assertMigrationIdentifier(kind: 'table' | 'column', value: string) {
@@ -1191,6 +1195,10 @@ addColumnIfMissing('automation_triggers', 'name', "text not null default ''");
 // Default '[]' is "no filter" — no backfill needed, an existing trigger keeps firing
 // exactly as before.
 addColumnIfMissing('automation_triggers', 'conditions_json', "text not null default '[]'");
+// "Show in !commands" on a viewer_command trigger. Default 1, so every command an
+// install already has is listed by {commands} until the operator hides it. Other kinds
+// carry 1 and never read it.
+addColumnIfMissing('automation_triggers', 'show_in_commands', 'integer not null default 1');
 // One join row per existing trigger, position 0, copied from its legacy
 // action_id. `insert or ignore` is safe against a seed that already wrote a
 // join row for a trigger before this backfill runs.
