@@ -182,6 +182,9 @@ export function getPlaybackEngine(): PlaybackEngine {
   return engine;
 }
 
+/** An overlay reports the item it was handed. A UUID from the engine, nothing else. */
+const ITEM_ID = /^[A-Za-z0-9-]{1,64}$/;
+
 export type QueueRouteOptions = {
   /** Seam for tests; defaults to the shared engine. */
   engine?: () => PlaybackEngine;
@@ -190,7 +193,8 @@ export type QueueRouteOptions = {
 
 /**
  * Every /api/queues route is operator-only: requireDashboardToken gates /api, and none of
- * them is on the overlay token's allowlists.
+ * them is on the overlay token's allowlists. The single overlay-reachable route is the
+ * ack, POST /api/overlay/queue-finished, listed alone in OVERLAY_WRITE_PATHS (auth.ts).
  */
 export function registerQueueRoutes(app: express.Express, options: QueueRouteOptions = {}) {
   const current = options.engine ?? getPlaybackEngine;
@@ -255,5 +259,18 @@ export function registerQueueRoutes(app: express.Express, options: QueueRouteOpt
     if (result === 'playing') throw new HttpRouteError(409, 'That item is playing. Skip it instead.');
     if (result === 'not_found') throw new HttpRouteError(404, 'That item is not waiting in this queue.');
     reply(response);
+  }));
+
+  // The overlay's ack. It can only end the item that is playing under the id it was
+  // handed (ids are random UUIDs, and a waiting item's id never reaches an overlay), and
+  // it answers 204 whether or not that id was playing, so it reveals nothing about the
+  // queues either.
+  app.post('/api/overlay/queue-finished', handle((request, response) => {
+    const itemId = body(request).itemId;
+    if (typeof itemId !== 'string' || !ITEM_ID.test(itemId)) {
+      throw new HttpRouteError(400, 'itemId must be an item id.');
+    }
+    current().finish(itemId);
+    response.status(204).end();
   }));
 }

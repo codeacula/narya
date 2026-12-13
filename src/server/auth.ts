@@ -6,7 +6,7 @@ import { config } from './config';
 
 // Two capabilities share one secret. The operator token (DASHBOARD_TOKEN) is
 // full control. The overlay token is derived from it and is read-only over a
-// small allowlist — it exists because an OBS browser source URL is a long-lived,
+// small allowlist, plus one narrow write (OVERLAY_WRITE_PATHS) — it exists because an OBS browser source URL is a long-lived,
 // plainly-visible credential (it sits in OBS's config, in screenshots, in scene
 // collections that get shared), so it must not be able to ban a viewer, rewrite
 // credentials, or read whispers.
@@ -28,7 +28,7 @@ const EXEMPT_PATHS = new Set([
 ]);
 
 // Everything the overlay browser sources read at startup. GET only — the
-// overlay never writes. Keep in sync with the fetches in src/client/pages/Overlay.tsx
+// overlay's one write is OVERLAY_WRITE_PATHS below. Keep in sync with the fetches in src/client/pages/Overlay.tsx
 // and the hooks it mounts.
 const OVERLAY_PATHS = new Set([
   '/api/health',
@@ -70,6 +70,17 @@ const OVERLAY_PATHS = new Set([
   // flags, and the show switch. Every write lives under /api/checklists, which is
   // deliberately absent, so a browser source cannot tick an item or put a list on stream.
   '/api/overlay/checklist',
+]);
+
+// The overlay token's only writes. POST only, exact path only (a trailing slash or other
+// casing is refused, even though Express would route it). Each entry must be a route
+// that cannot change anything the overlay was not itself handed.
+const OVERLAY_WRITE_PATHS = new Set([
+  // "The item you gave me finished" (queues.ts). It ends only the item playing under
+  // that id — a random UUID the overlay received with the item — and answers 204 either
+  // way. Pause, resume, skip, remove, clear and the list all live under /api/queues,
+  // which is deliberately absent, so a browser source can never hold, cut or read them.
+  '/api/overlay/queue-finished',
 ]);
 
 // Events an overlay connection is allowed to receive. Everything else — whispers,
@@ -115,6 +126,8 @@ const OVERLAY_EVENTS = new Set([
   // (getChecklistOverlay). Never the operator's `checklists:updated`, which carries
   // every list, item id and linked game.
   'overlay:checklist',
+  // Deliberately absent: `queues:updated` (queues.ts). It is the operator's queue list,
+  // whose labels and sources name viewers and triggers.
 ]);
 
 // Derived rather than separately configured so the operator has exactly one
@@ -202,6 +215,10 @@ export function requireDashboardToken(
   }
   if (role === 'overlay') {
     if (request.method === 'GET' && OVERLAY_PATHS.has(fullPath)) {
+      next();
+      return;
+    }
+    if (request.method === 'POST' && OVERLAY_WRITE_PATHS.has(fullPath)) {
       next();
       return;
     }

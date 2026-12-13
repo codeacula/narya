@@ -584,3 +584,44 @@ describe('overlay bar data', () => {
     }
   });
 });
+
+describe('playback queue ack', () => {
+  // The overlay's one write: "the item you handed me finished".
+  test('the overlay token may POST the ack, and only POST it', () => {
+    setToken(OPERATOR);
+    const overlay = getOverlayToken()!;
+    expect(callMiddleware({ method: 'POST', path: '/api/overlay/queue-finished', token: overlay }).nextCalled).toBe(true);
+    for (const method of ['GET', 'PUT', 'PATCH', 'DELETE']) {
+      expect(callMiddleware({ method, path: '/api/overlay/queue-finished', token: overlay }).status).toBe(403);
+    }
+  });
+
+  test('the ack path does not open a POST anywhere else', () => {
+    setToken(OPERATOR);
+    const overlay = getOverlayToken()!;
+    for (const path of [
+      '/api/overlay/queue-finished/',
+      '/api/overlay/queue-finished/x',
+      '/api/overlay/Queue-Finished',
+      '/api/queues',
+      '/api/queues/media/pause',
+      '/api/queues/media/skip',
+      '/api/queues/media/clear',
+      '/api/media/stop',
+    ]) {
+      const call = callMiddleware({ method: 'POST', path, token: overlay });
+      expect(call.status).toBe(403);
+      expect(call.nextCalled).toBe(false);
+    }
+  });
+
+  test('without a token the ack is refused', () => {
+    setToken(OPERATOR);
+    expect(callMiddleware({ method: 'POST', path: '/api/overlay/queue-finished' }).status).toBe(401);
+  });
+
+  // Labels and sources name viewers and triggers: operator connections only.
+  test('overlay connections never receive queues:updated', () => {
+    expect(isOverlayEvent('queues:updated')).toBe(false);
+  });
+});

@@ -295,6 +295,49 @@ describe('/api/queues', () => {
     });
   });
 
+  describe('the overlay ack', () => {
+    test('the overlay token can report the item it was given finished', async () => {
+      const playing = engine.enqueue(SEEDED_QUEUE_IDS.media, item('one', started));
+      engine.enqueue(SEEDED_QUEUE_IDS.media, item('two', started));
+      const response = await call('POST', '/api/overlay/queue-finished', { token: getOverlayToken(), body: { itemId: playing } });
+      expect(response.status).toBe(204);
+      expect(started).toEqual(['one', 'two']);
+    });
+
+    // Only a playing item can be finished. A waiting id is never handed to an overlay,
+    // and finishing one must not let a browser source drop it from the queue.
+    test('acking an id that is not playing changes nothing', async () => {
+      engine.enqueue(SEEDED_QUEUE_IDS.media, item('one', started));
+      const waiting = engine.enqueue(SEEDED_QUEUE_IDS.media, item('two', started));
+      const before = engine.snapshot();
+      for (const itemId of [waiting, 'never-issued']) {
+        const response = await call('POST', '/api/overlay/queue-finished', { token: getOverlayToken(), body: { itemId } });
+        expect(response.status).toBe(204);
+      }
+      expect(engine.snapshot()).toEqual(before);
+      expect(changes.length).toBe(2);
+    });
+
+    test('a malformed ack is refused', async () => {
+      for (const body of [{}, { itemId: 7 }, { itemId: '' }, { itemId: 'x'.repeat(65) }, { itemId: '../queues' }]) {
+        const response = await call('POST', '/api/overlay/queue-finished', { token: getOverlayToken(), body });
+        expect(response.status).toBe(400);
+      }
+    });
+
+    test('the operator can ack too', async () => {
+      const playing = engine.enqueue(SEEDED_QUEUE_IDS.media, item('one', started));
+      expect((await call('POST', '/api/overlay/queue-finished', { body: { itemId: playing } })).status).toBe(204);
+      expect(media(engine.snapshot()).current).toBeNull();
+    });
+
+    test('no token cannot ack', async () => {
+      const playing = engine.enqueue(SEEDED_QUEUE_IDS.media, item('one', started));
+      expect((await call('POST', '/api/overlay/queue-finished', { token: null, body: { itemId: playing } })).status).toBe(401);
+      expect(media(engine.snapshot()).current?.id).toBe(playing);
+    });
+  });
+
   // A browser source URL is a long-lived credential sitting in OBS's config. It may say
   // "the thing you gave me finished"; it must never read the queues (labels carry viewer
   // logins and trigger names) or change them.
