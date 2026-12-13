@@ -2331,8 +2331,8 @@ button.settings-item-row.is-selected .settings-item-main b { color: var(--fg-acc
 /* Wraps so the warning sits under the checkbox rather than squeezing the control when
    it appears. `.ctrl-overlay-section` used to share this and is gone with the overlay
    bounds toggle, which moved to the nav bar's Display panel. */
-.ctrl-mute-section { flex-wrap: wrap; align-items: center; }
-/* Wind-down shares the same wrap-and-warning layout as the overlay/mute toggles. */
+.ctrl-media-section { flex-wrap: wrap; align-items: center; }
+/* Wind-down shares the same wrap-and-warning layout as the Media pause. */
 .ctrl-winddown-section { flex-wrap: wrap; align-items: center; }
 .ctrl-toggle {
   display: flex;
@@ -2346,7 +2346,13 @@ button.settings-item-row.is-selected .settings-item-main b { color: var(--fg-acc
   cursor: pointer;
 }
 .ctrl-toggle input { cursor: pointer; }
-.ctrl-toggle.is-muted span { color: var(--danger-fg); font-weight: 600; }
+/* Pause/Resume Media queue: gold while the queue is paused (it holds redeems). */
+.ctrl-media-pause.is-paused,
+.ctrl-media-pause.is-paused:hover:not(:disabled) {
+  border-color: var(--warning-border);
+  background: var(--warning-bg);
+  color: var(--warning-fg);
+}
 .ctrl-toggle.is-winding-down span { color: var(--warning-fg); font-weight: 600; }
 .ctrl-inline-warning {
   flex-basis: 100%;
@@ -2457,7 +2463,7 @@ button.settings-item-row.is-selected .settings-item-main b { color: var(--fg-acc
 .lc-qa-state { font-family: var(--font-mono); font-size: 10px; letter-spacing: 0.02em; color: var(--fg-3); }
 .lc-qa--counter .lc-qa-state { color: var(--fg-accent); }
 .lc-qa--busy .lc-qa-state { color: var(--fg-2); }
-.lc-qa--muted .lc-qa-state { color: var(--warning-fg); }
+.lc-qa--held .lc-qa-state { color: var(--warning-fg); }
 .lc-qa--failed { border-color: var(--danger-border); }
 .lc-qa--failed .lc-qa-state { color: var(--danger-fg); }
 .lc-qa--partial .lc-qa-state { color: var(--warning-fg); }

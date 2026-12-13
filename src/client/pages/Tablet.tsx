@@ -9,7 +9,7 @@ import { STREAM_STATUS_MAX_LENGTH, useStreamStatusEditor } from '../streamStatus
 import { activeChecklist, checklistProgress, checklistShowFace, renamedItemText, useChecklistControls } from '../checklists';
 import { clearOffered, liveValueProblem, pinnedCardReadout } from '../controlFaces';
 import { ControlProblem } from '../ui/controlProblem';
-import { MEDIA_COMMAND_LABEL, MEDIA_MUTE_LABEL, useMediaMute } from '../mediaMute';
+import { MEDIA_RESUME_LABEL, mediaPauseLabel, mediaPausedForBreak, mediaPausedLine, useMediaPause, type MediaPause } from '../mediaPause';
 import { SettingsLink } from '../ui/settingsLink';
 import { useSocket } from '../realtime';
 import { useSoundButtons } from '../sounds';
@@ -42,7 +42,7 @@ import { categoryReading, tabletAdLine, UNKNOWN_VALUE } from '../ui/statBarText'
 import { QuickActionsGrid } from '../ui/panels/QuickActionsGrid';
 import { AttentionDismissAll, AttentionPanel } from '../ui/panels/AttentionPanel';
 import { QueuesPanel } from '../ui/panels/QueuesPanel';
-import { usePlaybackQueues } from '../playbackQueues';
+import { usePlaybackQueues, type PlaybackQueuesController } from '../playbackQueues';
 import { useAttention, useAttentionSettings } from '../attention';
 import type { AttentionActionDeps } from '../attentionRows';
 import { useAutomodQueue, type AutomodQueueController } from '../automod';
@@ -59,7 +59,7 @@ import {
 } from '../soundPads';
 import {
   backScene,
-  breakMuteOnSceneChange,
+  breakPauseOnSceneChange,
   breakNudge,
   loadBreakDefaults,
   loadBreakRecord,
@@ -180,12 +180,11 @@ function TabletTopBar({
   model: StatBarModel;
   scene: string | null;
   category: string | null;
-  media: ReturnType<typeof useMediaMute>;
+  media: MediaPause;
 }) {
   const live = statusKnown ? status.streamActive : null;
   const ad = tabletAdLine(model.adCountdown);
-  const muteKnown = media.status === 'loaded';
-  const muted = muteKnown && media.muted;
+  const paused = media.paused === true;
 
   return (
     <header className="tb-top">
@@ -205,15 +204,16 @@ function TabletTopBar({
       <span className="tb-top-spacer" />
       <button
         type="button"
-        role="switch"
-        className={'tb-mute' + (muted ? ' is-on' : '')}
-        aria-checked={muteKnown ? media.muted : undefined}
-        disabled={media.busy || !muteKnown}
-        onClick={event => { blurIfPointer(event); media.toggle(!media.muted); }}
-        title={`Skips every action marked “${MEDIA_COMMAND_LABEL}”. Redemptions on other actions still play.`}
+        className={'tb-mediapause' + (paused ? ' is-on' : '')}
+        disabled={media.busy || media.paused === null}
+        onClick={event => { blurIfPointer(event); media.toggle(event.detail); }}
+        title={paused
+          ? `${mediaPausedLine(media.waiting)}. Media redeems wait there and play, in order, when you resume it.`
+          : 'Pausing holds media redeems in the Media queue until you resume it. Nothing is dropped.'}
       >
-        <span className="tb-switch" aria-hidden="true" />
-        <span>{!muteKnown ? 'Mute state unknown' : MEDIA_MUTE_LABEL}</span>
+        <span className="tb-mediapause-glyph" aria-hidden="true">{paused ? '▶' : '⏸'}</span>
+        <span>{media.paused === null ? (media.status === 'loaded' ? 'No Media queue' : 'Media queue unknown') : mediaPauseLabel(paused)}</span>
+        {paused && media.waiting > 0 ? <span className="tb-mediapause-count">{media.waiting} waiting</span> : null}
       </button>
       <a className="tb-iconlink" href="/">dashboard ↗</a>
     </header>
@@ -357,7 +357,7 @@ function TabletPads({ portrait, dimmed, onError }: { portrait: boolean; dimmed: 
   return (
     <section className={'tb-section tb-pads-section' + (dimmed ? ' is-dimmed' : '')} aria-label="Sounds and clips">
       <div className="tb-eyebrow">
-        <span>sounds · {sounds.error ? '?' : soundCount}{dimmed ? ' · media commands muted' : ''}</span>
+        <span>sounds · {sounds.error ? '?' : soundCount}{dimmed ? ' · Media paused, pads still play' : ''}</span>
         <span>clips · {clips.error ? '?' : clipCount}</span>
       </div>
       {sounds.error ? <ListUnavailable size="note" title="Sounds unavailable" onRetry={sounds.retry} retrying={sounds.loading} /> : null}
@@ -750,8 +750,7 @@ function TabletNeedsYou({ live, automod }: { live: TabletLive; automod: AutomodQ
  * sheet laid over Needs you and the top of chat. The sheet is positioned, not in the
  * flow, so chat keeps its height and the newest lines stay visible under it.
  */
-function TabletQueuesCard() {
-  const queues = usePlaybackQueues();
+function TabletQueuesCard({ queues }: { queues: PlaybackQueuesController }) {
   return (
     <section className="tb-queues" aria-label="Playback queues">
       <QueuesPanel controller={queues} variant="tablet" />
@@ -763,8 +762,9 @@ function TabletQueuesCard() {
 
 /**
  * The remembered break and the sheet's defaults, plus the one effect that ends a break:
- * when the program scene leaves the break's scene, a mute the break turned on goes back
- * off. See breakMuteOnSceneChange.
+ * when the program scene leaves the break's scene, a Media queue the break paused is
+ * resumed (and only that: one paused by hand before the break stays paused). See
+ * breakPauseOnSceneChange.
  */
 function useTabletBreak({
   obsStatus,
@@ -774,7 +774,7 @@ function useTabletBreak({
 }: {
   obsStatus: ObsStatus;
   obsLoaded: boolean;
-  media: ReturnType<typeof useMediaMute>;
+  media: MediaPause;
   onError: (message: string) => void;
 }) {
   const [record, setRecord] = React.useState<BreakRecord | null>(loadBreakRecord);
@@ -788,22 +788,22 @@ function useTabletBreak({
     setDefaults(next);
   }, []);
 
-  const mutedNow = media.status === 'loaded' ? media.muted : null;
-  const { setMuted } = media;
+  const pausedNow = mediaPausedForBreak(media);
+  const { setPaused } = media;
   const sceneKnown = obsLoaded && obsStatus.connected;
   const program = obsStatus.currentProgramScene;
   React.useEffect(() => {
-    const decision = breakMuteOnSceneChange(record, { known: sceneKnown, current: program }, mutedNow, Date.now());
+    const decision = breakPauseOnSceneChange(record, { known: sceneKnown, current: program }, pausedNow, Date.now());
     if (decision === 'arrived' && record) remember({ ...record, reached: true });
     else if (decision === 'forget') remember(null);
-    else if (decision === 'unmute') {
-      // Forgotten first, so a failed unmute is reported once rather than retried in a loop.
+    else if (decision === 'resume') {
+      // Forgotten first, so a failed resume is reported once rather than retried in a loop.
       remember(null);
-      setMuted(false).catch((caught: unknown) => {
-        onError(errorMessage(caught, 'The break is over, but media commands could not be unmuted. Turn Mute media commands off by hand.'));
+      setPaused(false).catch((caught: unknown) => {
+        onError(errorMessage(caught, `The break is over, but the Media queue could not be resumed. Press ${MEDIA_RESUME_LABEL} by hand.`));
       });
     }
-  }, [record, sceneKnown, program, mutedNow, remember, setMuted, onError]);
+  }, [record, sceneKnown, program, pausedNow, remember, setPaused, onError]);
 
   return { record, remember, defaults, updateDefaults };
 }
@@ -814,7 +814,9 @@ export function TabletPage() {
   const live = useTabletLive();
   const automod = useAutomodQueue();
   const { obsStatus, setObsStatus, loaded: obsLoaded, error: statusError } = useObsStatus();
-  const media = useMediaMute();
+  // One queues controller for the page: the queue strip, the Media pause and the break.
+  const queues = usePlaybackQueues();
+  const media = useMediaPause(queues);
   const modules = useLiveValueState<CategoryModulesResponse | null>(getCategoryModules, 'category-modules:updated', null);
   const portrait = useMediaQuery('(orientation: portrait)');
   const model = useTabletStatBarModel(live.status);
@@ -828,13 +830,15 @@ export function TabletPage() {
   const [sheetScene, setSheetScene] = React.useState<string | null>(null);
 
   const notice = obsNotice({ obsStatus, loaded: obsLoaded, statusError, commandError });
-  const muteProblem = media.error ?? (media.status === 'failed' ? 'Could not read whether media commands are muted.' : null);
+  // A failed press of Pause/Resume Media queue. A failed read is the queue strip's to show
+  // (it has the Retry), and the top-bar button says "Media queue unknown" meanwhile.
+  const mediaProblem = media.error;
   const activeModuleName = modules.value?.modules.find(module => module.id === modules.value?.activeModuleId)?.name ?? null;
   const category = categoryReading(modules.value, modules.status);
   const currentScene = obsStatus.connected ? obsStatus.currentProgramScene : null;
   const scenes = switchableScenes(obsStatus.scenes, obsStatus.scenePrefix);
   const onBreak = holdingAct(currentScene, obsStatus.scenePrefix) === 'brb';
-  const mutedNow = media.status === 'loaded' ? media.muted : null;
+  const pausedNow = mediaPausedForBreak(media);
   const returnTo = onBreak ? backScene(breakState.record, scenes, obsStatus.scenePrefix) : null;
 
   async function runObsCommand(action: string, command: () => Promise<{ obsStatus?: ObsStatus }>) {
@@ -863,9 +867,9 @@ export function TabletPage() {
       currentScene,
       scenePrefix: obsStatus.scenePrefix,
       minutes,
-      muteWhileAway: defaults.muteWhileAway,
+      pauseWhileAway: defaults.pauseWhileAway,
       runAd: defaults.runAd,
-      mutedNow,
+      pausedNow,
       adAvailable: model.prerollAvailable,
       nowMs: Date.now(),
     }, {
@@ -875,7 +879,7 @@ export function TabletPage() {
         if (result.obsStatus) setObsStatus(result.obsStatus);
         return result.obsStatus?.currentProgramScene ?? null;
       },
-      setMuted: media.setMuted,
+      setPaused: media.setPaused,
       runAd: runPrerollAds,
       remember: breakState.remember,
     });
@@ -901,11 +905,11 @@ export function TabletPage() {
       />
       <div className="tb-body">
         <div className="tb-left">
-          <SettingsAnnouncer error={muteProblem ?? problem} />
-          {muteProblem ? (
+          <SettingsAnnouncer error={mediaProblem ?? problem} />
+          {mediaProblem ? (
             <p className="tb-note tb-note--problem tb-banner" aria-hidden="true">
-              <span>{muteProblem}</span>
-              {!media.error ? <button type="button" className="tb-btn" onClick={media.retry}>Retry</button> : null}
+              <span>{mediaProblem}</span>
+              <button type="button" className="tb-btn" onClick={media.clearError}>dismiss</button>
             </p>
           ) : null}
           {problem ? (
@@ -920,8 +924,9 @@ export function TabletPage() {
               countdownKnown={holding.status === 'loaded'}
               text={holding.state.text}
               statusLine={breakStatusLine({
-                muted: mutedNow,
-                mutedForBreak: breakState.record?.brbScene === currentScene && breakState.record?.restoreMuteTo === false,
+                paused: media.paused,
+                pausedForBreak: breakState.record?.brbScene === currentScene && breakState.record?.restorePausedTo === false,
+                waiting: media.waiting,
                 adRunning: model.adCountdown?.mode === 'active',
               })}
               backLabel={returnTo ? sceneLabel(returnTo, obsStatus.scenePrefix) : null}
@@ -946,9 +951,9 @@ export function TabletPage() {
               <span>quick actions</span>
               {activeModuleName ? <span>module · {activeModuleName}</span> : null}
             </div>
-            <QuickActionsGrid muted={mutedNow} />
+            <QuickActionsGrid mediaPaused={media.paused} />
           </section>
-          <TabletPads portrait={portrait} dimmed={onBreak && mutedNow === true} onError={reportProblem} />
+          <TabletPads portrait={portrait} dimmed={onBreak && pausedNow === true} onError={reportProblem} />
           <div className="tb-dock">
             <TabletChecklistCard onError={reportProblem} />
             <div className="tb-dock-side">
@@ -958,7 +963,7 @@ export function TabletPage() {
           </div>
         </div>
         <div className="tb-right">
-          <TabletQueuesCard />
+          <TabletQueuesCard queues={queues} />
           <TabletNeedsYou live={live} automod={automod} />
           <TabletChatPanel live={live} />
         </div>

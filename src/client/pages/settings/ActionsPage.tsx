@@ -53,7 +53,7 @@ import {
 } from './automation';
 import { EmptyState } from '../../ui/emptyState';
 import { SettingsLink } from '../../ui/settingsLink';
-import { MEDIA_COMMAND_LABEL, MEDIA_MUTE_LABEL } from '../../mediaMute';
+import { MEDIA_PAUSE_LABEL } from '../../mediaPause';
 import { useDirtyGuard, useDraft } from '../../ui/dirtyGuard';
 import { Icon } from '../../ui/icons';
 import type { TestValueOverrides } from '../../../shared/testRun';
@@ -772,7 +772,7 @@ function QueuePicker({
       <small className="action-hint">
         {queues === null
           ? 'Could not load the queues; the Action keeps the queue it has.'
-          : 'None plays at once, alongside whatever is playing. A queue plays its items one at a time, in order.'}
+          : `None plays at once, alongside whatever is playing. A queue plays its items one at a time, in order, and holds them while it is paused (“${MEDIA_PAUSE_LABEL}” on Live controls and the tablet pauses Media).`}
       </small>
     </label>
   );
@@ -1069,7 +1069,6 @@ export function ActionsSettingsPage() {
                   {selected && dirty ? <Chip tone="gold">unsaved</Chip> : null}
                   {brokenMedia ? <Chip tone="bad" title="A media step points at an asset that will not play.">media missing</Chip> : null}
                   {!action.enabled ? <Chip tone="off">disabled</Chip> : null}
-                  {action.quickDisable ? <Chip tone="note" title={`${MEDIA_MUTE_LABEL} skips this action while it is on.`}>{MEDIA_COMMAND_LABEL.toLowerCase()}</Chip> : null}
                   <Chip>{action.steps.length} step{action.steps.length === 1 ? '' : 's'}</Chip>
                 </>}
               />
@@ -1160,19 +1159,6 @@ export function ActionsSettingsPage() {
                   />
                   <span>Enabled</span>
                 </label>
-                <label className="command-enabled">
-                  <input
-                    type="checkbox"
-                    checked={draft.quickDisable}
-                    disabled={busy}
-                    onChange={event => editDraft(current => ({ ...current, quickDisable: event.target.checked }))}
-                  />
-                  <span>{MEDIA_COMMAND_LABEL}</span>
-                </label>
-                <small className="action-hint">
-                  While “{MEDIA_MUTE_LABEL}” is on (Live controls and the tablet), every media command is skipped,
-                  this one included. Leave it off for an action that must always run.
-                </small>
                 <QueuePicker
                   value={draft.queueId}
                   queues={queues}

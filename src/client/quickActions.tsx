@@ -6,7 +6,7 @@ import type { Action, AutomationTrigger, CategoryModulesResponse, Counter, Count
 import { getActions, getAutomationTriggers, getCategoryModules, getCounters, runAutomationTrigger } from './services/dashboard';
 import { useSocket } from './realtime';
 import { useLiveValueState } from './liveValue';
-import { triggerActionFacts, type MuteScope } from './quickActionFace';
+import { triggerActionFacts, type HeldScope } from './quickActionFace';
 import { errorMessage } from './errors';
 
 export type QuickAction = {
@@ -19,8 +19,8 @@ export type QuickAction = {
   armed: boolean;
   /** Counters the trigger's Actions adjust (empty when the Action list is unknown). */
   counterIds: string[];
-  /** How much of the trigger the media mute silences ('none' when unknown). */
-  muteScope: MuteScope;
+  /** How much of the trigger waits in the Media queue ('none' when unknown). */
+  heldScope: HeldScope;
 };
 
 const NO_COUNTERS: CountersResponse = { counters: [] };
@@ -55,8 +55,8 @@ export function useQuickActions(): QuickActionsState {
   const [attempt, setAttempt] = React.useState(0);
   const [runs, setRuns] = React.useState<Record<string, TriggerRunResult>>({});
   const [runningId, setRunningId] = React.useState<string | null>(null);
-  // The Actions behind each trigger: which counters a button moves and whether the
-  // mute silences it. Optional: when they cannot be read the buttons still work, they
+  // The Actions behind each trigger: which counters a button moves and whether it waits
+  // in the Media queue. Optional: when they cannot be read the buttons still work, they
   // just say "ready" instead of a counter value.
   const [actionList, setActionList] = React.useState<Action[] | null>(null);
   const counterState = useLiveValueState<CountersResponse>(getCounters, 'counters:updated', NO_COUNTERS);

@@ -763,6 +763,7 @@ export function DashboardPage({ initialPage = 'dashboard' }: { initialPage?: Das
         streamInfoVersion={streamInfoVersion}
         onNavigate={route => { void changePage(route); }}
         onOpenStreamInfo={handleOpenStreamInfo}
+        playbackQueues={playbackQueues}
       />
     </Panel>
   );

@@ -35,9 +35,9 @@ describe('a running ad has one name', () => {
       snoozeCount: null,
     }).text).toBe(AD_RUNNING);
     expect(tabletAdLine({ mode: 'active', seconds: 30 })?.startsWith(`${AD_RUNNING} · `)).toBe(true);
-    expect(breakStatusLine({ muted: true, mutedForBreak: true, adRunning: true }))
-      .toBe(`Media commands muted while away · ${AD_RUNNING}`);
-    expect(breakStatusLine({ muted: null, mutedForBreak: false, adRunning: true })).toBe(AD_RUNNING);
+    expect(breakStatusLine({ paused: true, pausedForBreak: true, waiting: 0, adRunning: true }))
+      .toBe(`Media queue paused while away · ${AD_RUNNING}`);
+    expect(breakStatusLine({ paused: null, pausedForBreak: false, waiting: 0, adRunning: true })).toBe(AD_RUNNING);
   });
 
   test('the Run ad tooltips use the button\'s words', () => {

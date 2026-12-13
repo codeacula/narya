@@ -10,7 +10,7 @@ const facts = (extra: Partial<QuickActionFacts> = {}): QuickActionFacts => ({
   moduleName: null,
   armed: true,
   counterIds: [],
-  muteScope: 'none',
+  heldScope: 'none',
   ...extra,
 });
 
@@ -22,7 +22,7 @@ const live = (extra: Partial<QuickActionLive> = {}): QuickActionLive => ({
   running: false,
   lastRun: undefined,
   counters: new Map(),
-  muted: false,
+  mediaPaused: false,
   ...extra,
 });
 
@@ -44,8 +44,8 @@ describe('quick action face', () => {
 
   test('disarmed wins over everything else the button could say', () => {
     const face = quickActionFace(
-      facts({ armed: false, moduleName: 'Dev stream', counterIds: ['c1'], muteScope: 'all' }),
-      live({ running: true, lastRun: run('failed'), muted: true, counters: new Map([['c1', counter('c1', 'Deaths', 4)]]) }),
+      facts({ armed: false, moduleName: 'Dev stream', counterIds: ['c1'], heldScope: 'all' }),
+      live({ running: true, lastRun: run('failed'), mediaPaused: true, counters: new Map([['c1', counter('c1', 'Deaths', 4)]]) }),
     );
     expect(face.sub).toBe('Dev stream only');
   });
@@ -69,13 +69,13 @@ describe('quick action face', () => {
     expect(quickActionFace(facts({ counterIds: ['gone'] }), live()).sub).toBe('ready');
   });
 
-  test('the media mute marks an action it silences, wholly or in part', () => {
-    expect(quickActionFace(facts({ muteScope: 'all' }), live({ muted: true }))).toMatchObject({ sub: 'muted', tone: 'muted', disabled: false });
-    expect(quickActionFace(facts({ muteScope: 'some' }), live({ muted: true })).sub).toBe('partly muted');
-    expect(quickActionFace(facts({ muteScope: 'none' }), live({ muted: true })).sub).toBe('ready');
-    // An unread mute is not "muted".
-    expect(quickActionFace(facts({ muteScope: 'all' }), live({ muted: null })).sub).toBe('ready');
-    expect(quickActionFace(facts({ muteScope: 'all' }), live({ muted: false })).sub).toBe('ready');
+  test('a paused Media queue marks an action that waits in it, wholly or in part, and it still takes a press', () => {
+    expect(quickActionFace(facts({ heldScope: 'all' }), live({ mediaPaused: true }))).toMatchObject({ sub: 'held', tone: 'held', disabled: false });
+    expect(quickActionFace(facts({ heldScope: 'some' }), live({ mediaPaused: true })).sub).toBe('partly held');
+    expect(quickActionFace(facts({ heldScope: 'none' }), live({ mediaPaused: true })).sub).toBe('ready');
+    // An unread queue is not "held".
+    expect(quickActionFace(facts({ heldScope: 'all' }), live({ mediaPaused: null })).sub).toBe('ready');
+    expect(quickActionFace(facts({ heldScope: 'all' }), live({ mediaPaused: false })).sub).toBe('ready');
   });
 
   test('the last press from this surface shows when it did not fully work', () => {
@@ -113,19 +113,20 @@ describe('trigger action facts', () => {
       ['a2', action('a2', [step('s2', 'adjust_counter', 'trains')], { enabled: false })],
     ]);
     const result = triggerActionFacts({ actions: [entry('a1', 0, false), entry('a2', 1), entry('gone', 2)] }, actions);
-    expect(result).toEqual({ counterIds: [], muteScope: 'none' });
+    expect(result).toEqual({ counterIds: [], heldScope: 'none' });
   });
 
-  test('mute scope is all, some or none of the enabled Actions', () => {
+  test('held scope is all, some or none of the enabled Actions: the ones in the Media queue', () => {
     const actions = new Map([
-      ['loud', action('loud', [], { quickDisable: true })],
+      ['loud', action('loud', [], { queueId: 'media' })],
+      ['banner', action('banner', [], { queueId: 'alerts' })],
       ['quiet', action('quiet', [])],
     ]);
-    expect(triggerActionFacts({ actions: [entry('loud', 0)] }, actions).muteScope).toBe('all');
-    expect(triggerActionFacts({ actions: [entry('loud', 0), entry('quiet', 1)] }, actions).muteScope).toBe('some');
-    expect(triggerActionFacts({ actions: [entry('quiet', 0)] }, actions).muteScope).toBe('none');
-    // With the Action list unknown there is nothing to say the mute silences it.
-    expect(triggerActionFacts({ actions: [entry('loud', 0)] }, new Map()).muteScope).toBe('none');
+    expect(triggerActionFacts({ actions: [entry('loud', 0)] }, actions).heldScope).toBe('all');
+    expect(triggerActionFacts({ actions: [entry('loud', 0), entry('quiet', 1)] }, actions).heldScope).toBe('some');
+    expect(triggerActionFacts({ actions: [entry('quiet', 0), entry('banner', 1)] }, actions).heldScope).toBe('none');
+    // With the Action list unknown there is nothing to say it waits in Media.
+    expect(triggerActionFacts({ actions: [entry('loud', 0)] }, new Map()).heldScope).toBe('none');
   });
 });
 

@@ -191,6 +191,14 @@ export type PlaybackQueuesState = {
   queues: PlaybackQueueView[];
 };
 
+/**
+ * The seeded Media queue's fixed id (the server's SEEDED_QUEUE_IDS.media). The "Pause
+ * Media queue" control on the dashboard and tablet acts on this queue, whatever it has
+ * been renamed to. It replaced the master media mute: pausing holds a redeem in the
+ * queue until resume, where the mute dropped it.
+ */
+export const MEDIA_QUEUE_ID = 'media';
+
 export type PlaybackQueueCreate = { name: string };
 export type PlaybackQueueRename = { name: string };
 /** PUT /api/queues/order: every queue id, in the new order. */

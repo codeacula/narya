@@ -217,6 +217,12 @@ export type PlaybackQueuesController = {
   clearError: () => void;
   /** Sends once; a double-click's second click and a repeat while in flight are ignored. */
   run: (command: QueueCommand, detail?: number) => void;
+  /**
+   * Sends and resolves once the server has it (or rejects), for a caller that must know:
+   * the Media pause control and the tablet's break. A failure is the caller's to report;
+   * it does not set `error`. No once-guard: the caller decides whether to send.
+   */
+  request: (command: QueueCommand) => Promise<void>;
 };
 
 /** The queues, live: seeded from GET /api/queues and replaced by every `queues:updated`. */
@@ -245,9 +251,23 @@ export function usePlaybackQueues(): PlaybackQueuesController {
       });
   }, [setValue]);
 
+  const request = React.useCallback(async (command: QueueCommand) => {
+    const key = commandKey(command);
+    setPending(current => new Set(current).add(key));
+    try {
+      setValue(await send(command));
+    } finally {
+      setPending(current => {
+        const next = new Set(current);
+        next.delete(key);
+        return next;
+      });
+    }
+  }, [setValue]);
+
   const clearError = React.useCallback(() => setError(null), []);
 
-  return { state: live.value, status: live.status, stale: live.stale, retry: live.retry, pending, error, clearError, run };
+  return { state: live.value, status: live.status, stale: live.stale, retry: live.retry, pending, error, clearError, run, request };
 }
 
 /** A clock that ticks once a second while `active`, for elapsed times. */

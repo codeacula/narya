@@ -67,7 +67,8 @@
 .tb-stat b { color: var(--fg-1); font-weight: 500; }
 .tb-stat.is-warning { color: var(--gold-300); }
 .tb-top-spacer { flex: 1; }
-.tb-shell .tb-mute {
+/* Pause/Resume Media queue: named for what a press does, gold while Media is paused. */
+.tb-shell .tb-mediapause {
   display: inline-flex;
   align-items: center;
   gap: 10px;
@@ -85,11 +86,21 @@
   text-transform: uppercase;
   white-space: nowrap;
 }
-.tablet-shell.tb-shell .tb-mute.is-on,
-.tablet-shell.tb-shell .tb-mute.is-on:hover:not(:disabled) {
+.tablet-shell.tb-shell .tb-mediapause.is-on,
+.tablet-shell.tb-shell .tb-mediapause.is-on:hover:not(:disabled) {
   border-color: var(--warning-border);
   background: var(--warning-bg);
   color: var(--gold-300);
+}
+.tb-mediapause-glyph { font-size: 14px; letter-spacing: 0; }
+/* "3 waiting": what the pause is holding, beside the label. */
+.tb-mediapause-count {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--gold-700);
+  color: var(--ivory-50);
+  font-size: 11px;
+  letter-spacing: 0.04em;
 }
 /* The switch glyph: a pill with a knob, right and gold when on. */
 .tb-switch {

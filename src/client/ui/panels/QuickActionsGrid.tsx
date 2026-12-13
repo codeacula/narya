@@ -8,12 +8,12 @@ import { SettingsLink } from '../settingsLink';
 /**
  * Live controls' quick actions: the Manual-button triggers (the Triggers settings), each
  * with its live state underneath (quickActionFace): a counter it moves, "ready",
- * "muted", how the last press went, or, for a module-scoped button whose module is not
- * active, why it cannot fire ("Dev stream only").
+ * "held" (it waits in the paused Media queue), how the last press went, or, for a
+ * module-scoped button whose module is not active, why it cannot fire ("Dev stream only").
  *
- * `muted` is the media mute as the column read it (null while unknown).
+ * `mediaPaused` is the Media queue's paused switch as the page read it (null while unknown).
  */
-export function QuickActionsGrid({ muted }: { muted: boolean | null }) {
+export function QuickActionsGrid({ mediaPaused }: { mediaPaused: boolean | null }) {
   const { actions, loading, loadError, runError, retry, runs, runningId, run, counters } = useQuickActions();
   const face = listFace({ loading, loadFailed: loadError !== null, count: actions.length });
 
@@ -33,7 +33,7 @@ export function QuickActionsGrid({ muted }: { muted: boolean | null }) {
             <QuickActionButton
               key={action.id}
               label={action.label}
-              face={quickActionFace(action, { running: runningId === action.id, lastRun: runs[action.id], counters, muted })}
+              face={quickActionFace(action, { running: runningId === action.id, lastRun: runs[action.id], counters, mediaPaused })}
               onRun={() => run(action.id)}
             />
           ))}

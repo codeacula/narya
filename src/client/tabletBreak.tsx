@@ -1,7 +1,7 @@
 import React from 'react';
 import { resolveHoldingSceneText, type HoldingScenesText } from '../shared/api';
 import { useCountdown } from './countdown';
-import { MEDIA_MUTE_LABEL } from './mediaMute';
+import { MEDIA_PAUSE_LABEL } from './mediaPause';
 import { AD_RUNNING } from './ui/statBarText';
 import { BREAK_MINUTES, breakMinutesLabel, type BreakDefaults, type BreakMinutes } from './breakPlan';
 
@@ -89,8 +89,12 @@ export function BreakSheet({
           ))}
         </div>
         <div className="tb-sheet-togs">
-          <SheetSwitch checked={defaults.muteWhileAway} onChange={next => onDefaults({ ...defaults, muteWhileAway: next })}>
-            {MEDIA_MUTE_LABEL} while away
+          <SheetSwitch
+            checked={defaults.pauseWhileAway}
+            onChange={next => onDefaults({ ...defaults, pauseWhileAway: next })}
+            note="Media redeems wait, and play when you're back."
+          >
+            {MEDIA_PAUSE_LABEL} while away
           </SheetSwitch>
           <SheetSwitch
             checked={defaults.runAd && adAvailable}
@@ -106,18 +110,25 @@ export function BreakSheet({
   );
 }
 
-/** "Media commands muted while away · ad running", from what is known. */
+/**
+ * "Media queue paused while away · 2 waiting · ad running", from what is known. Paused
+ * holds redeems (they play on resume), so how many are waiting is worth a glance.
+ */
 export function breakStatusLine({
-  muted,
-  mutedForBreak,
+  paused,
+  pausedForBreak,
+  waiting,
   adRunning,
 }: {
-  muted: boolean | null;
-  mutedForBreak: boolean;
+  /** Whether the Media queue is paused; null while unknown (or there is no Media queue). */
+  paused: boolean | null;
+  pausedForBreak: boolean;
+  waiting: number;
   adRunning: boolean;
 }): string {
   const parts = [
-    muted === null ? null : muted ? (mutedForBreak ? 'Media commands muted while away' : 'Media commands muted') : 'Media commands on',
+    paused === null ? null : paused ? (pausedForBreak ? 'Media queue paused while away' : 'Media queue paused') : 'Media queue playing',
+    paused && waiting > 0 ? `${waiting} waiting` : null,
     adRunning ? AD_RUNNING : null,
   ].filter((part): part is string => part !== null);
   return parts.join(' · ');

@@ -1,18 +1,18 @@
-import type { Action, AutomationTrigger, Counter, TriggerRunResult } from '../shared/api';
+import { MEDIA_QUEUE_ID, type Action, type AutomationTrigger, type Counter, type TriggerRunResult } from '../shared/api';
 
 /**
  * What a quick-action button says under its name, and whether it takes a press.
  *
- * Only what Narya really knows: the button's module arming, a run in flight, the
- * media mute (which skips media commands, the quickDisable Actions), the last run from this surface, and
- * the value of a counter the trigger's Actions adjust. There is no cooldown line on
- * purpose: a manual run bypasses cooldowns (triggerDispatcher `enforceGates`), so a
- * "cd 40s" would describe a limit the button does not have.
+ * Only what Narya really knows: the button's module arming, a run in flight, a paused
+ * Media queue (which holds the Actions that wait in it until it is resumed), the last run
+ * from this surface, and the value of a counter the trigger's Actions adjust. There is no
+ * cooldown line on purpose: a manual run bypasses cooldowns (triggerDispatcher
+ * `enforceGates`), so a "cd 40s" would describe a limit the button does not have.
  *
  * A disarmed button says why in visible text ("Dev stream only"), not only in a
  * tooltip: a greyed-out button with no reason reads as broken.
  */
-export type QuickActionTone = 'ready' | 'off' | 'busy' | 'muted' | 'failed' | 'partial' | 'counter';
+export type QuickActionTone = 'ready' | 'off' | 'busy' | 'held' | 'failed' | 'partial' | 'counter';
 
 export type QuickActionFace = {
   /** The line under the label. */
@@ -23,8 +23,8 @@ export type QuickActionFace = {
   title?: string;
 };
 
-/** How much of a trigger the media mute silences: every enabled Action, some, or none. */
-export type MuteScope = 'all' | 'some' | 'none';
+/** How much of a trigger waits in the Media queue: every enabled Action, some, or none. */
+export type HeldScope = 'all' | 'some' | 'none';
 
 export type QuickActionFacts = {
   label: string;
@@ -32,7 +32,7 @@ export type QuickActionFacts = {
   armed: boolean;
   /** Counters the trigger's enabled Actions adjust, in step order. */
   counterIds: string[];
-  muteScope: MuteScope;
+  heldScope: HeldScope;
 };
 
 export type QuickActionLive = {
@@ -41,8 +41,8 @@ export type QuickActionLive = {
   lastRun: TriggerRunResult | undefined;
   /** Current counter values by id, or null while unknown. */
   counters: ReadonlyMap<string, Counter> | null;
-  /** The media mute: null while unknown, which never reads as muted or unmuted. */
-  muted: boolean | null;
+  /** Whether the Media queue is paused: null while unknown, which never reads as held. */
+  mediaPaused: boolean | null;
 };
 
 /** The visible reason a module-scoped action cannot fire right now. */
@@ -60,10 +60,11 @@ export function quickActionFace(action: QuickActionFacts, live: QuickActionLive)
     };
   }
   if (live.running) return { sub: 'running…', tone: 'busy', disabled: true };
-  if (live.muted === true && action.muteScope !== 'none') {
-    return action.muteScope === 'all'
-      ? { sub: 'muted', tone: 'muted', disabled: false, title: 'Mute media commands is on, so this action is skipped.' }
-      : { sub: 'partly muted', tone: 'muted', disabled: false, title: 'Mute media commands is on, so part of this action is skipped.' };
+  // Still pressable: a press waits in the queue and plays when it is resumed.
+  if (live.mediaPaused === true && action.heldScope !== 'none') {
+    return action.heldScope === 'all'
+      ? { sub: 'held', tone: 'held', disabled: false, title: 'The Media queue is paused, so this waits there until you resume it.' }
+      : { sub: 'partly held', tone: 'held', disabled: false, title: 'The Media queue is paused, so part of this waits there until you resume it.' };
   }
   if (live.lastRun?.status === 'failed') return { sub: 'failed', tone: 'failed', disabled: false, title: 'The last press failed.' };
   if (live.lastRun?.status === 'partial') return { sub: 'partly failed', tone: 'partial', disabled: false, title: 'Part of the last press failed.' };
@@ -77,26 +78,27 @@ type ManualTrigger = Extract<AutomationTrigger, { kind: 'manual' }>;
 
 /**
  * What a trigger's Actions tell the face: the counters they adjust and how much of the
- * trigger the mute silences. Only enabled trigger entries, enabled Actions and enabled
- * steps count, which is what the executor runs. An Action the list does not have
- * (deleted, or the list failed to load) contributes nothing.
+ * trigger waits in the Media queue (and so is held while it is paused). Only enabled
+ * trigger entries, enabled Actions and enabled steps count, which is what the executor
+ * runs. An Action the list does not have (deleted, or the list failed to load)
+ * contributes nothing.
  */
-export function triggerActionFacts(trigger: Pick<ManualTrigger, 'actions'>, actions: ReadonlyMap<string, Action>): Pick<QuickActionFacts, 'counterIds' | 'muteScope'> {
+export function triggerActionFacts(trigger: Pick<ManualTrigger, 'actions'>, actions: ReadonlyMap<string, Action>): Pick<QuickActionFacts, 'counterIds' | 'heldScope'> {
   const counterIds: string[] = [];
-  let muted = 0;
+  let inMedia = 0;
   let total = 0;
   for (const entry of [...trigger.actions].sort((a, b) => a.position - b.position)) {
     if (!entry.enabled) continue;
     const action = actions.get(entry.actionId);
     if (!action || !action.enabled) continue;
     total += 1;
-    if (action.quickDisable) muted += 1;
+    if (action.queueId === MEDIA_QUEUE_ID) inMedia += 1;
     for (const step of [...action.steps].sort((a, b) => a.position - b.position)) {
       if (step.enabled && step.type === 'adjust_counter' && !counterIds.includes(step.payload.counterId)) {
         counterIds.push(step.payload.counterId);
       }
     }
   }
-  const muteScope: MuteScope = muted === 0 ? 'none' : muted === total ? 'all' : 'some';
-  return { counterIds, muteScope };
+  const heldScope: HeldScope = inMedia === 0 ? 'none' : inMedia === total ? 'all' : 'some';
+  return { counterIds, heldScope };
 }

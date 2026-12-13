@@ -5,7 +5,8 @@ import { endsAtFor, useHoldingSceneControls } from '../../holdingScenes';
 import { usePinnedCardControls } from '../../pinnedCard';
 import { useToast } from '../notifications';
 import { sceneLabel, switchableScenes } from '../../scenes';
-import { MEDIA_MUTE_LABEL, useMediaMute } from '../../mediaMute';
+import { mediaPauseLabel, mediaPausedLine, NO_MEDIA_QUEUE, useMediaPause, type MediaPause } from '../../mediaPause';
+import type { PlaybackQueuesController } from '../../playbackQueues';
 import { useWindDown } from '../../windDown';
 import { useDirtyGuard } from '../dirtyGuard';
 import { ControlProblem } from '../controlProblem';
@@ -29,7 +30,7 @@ import {
 
 /**
  * The dashboard's stream controls. Always mounted: only the scene buttons need OBS, and
- * the panel used to unmount whenever OBS dropped — taking the mute, wind-down, holding
+ * the panel used to unmount whenever OBS dropped — taking the Media pause, wind-down, holding
  * scenes and pinned card with it, and discarding a typed next-stream line or topic
  * without the unsaved-edit prompt (an unmounting editor reports itself clean).
  */
@@ -69,7 +70,7 @@ function LiveSection({
  * cockpit; the top of the controls stack in the narrower layouts). Top to bottom:
  * the pre-show "ready to go live" checks (offline only), scenes, quick actions,
  * sounds, the checklist, the "Scenes & holding" disclosure, and the switches
- * (wind-down, Mute media commands) at the bottom.
+ * (wind-down, Pause/Resume Media queue) at the bottom.
  */
 export function ControlsPanel({
   status,
@@ -88,6 +89,7 @@ export function ControlsPanel({
   streamInfoVersion,
   onNavigate,
   onOpenStreamInfo,
+  playbackQueues,
 }: {
   status: DashboardStatus;
   /** False until the first status lands, so "OBS offline" is not said off a placeholder. */
@@ -112,15 +114,17 @@ export function ControlsPanel({
   streamInfoVersion: number;
   onNavigate: (route: SettingsRoute) => void;
   onOpenStreamInfo: () => void;
+  /** The dashboard's one playback-queues controller (the Queues tab reads it too). */
+  playbackQueues: PlaybackQueuesController;
 }) {
   const { pushToast } = useToast();
   const onSoundError = React.useCallback(
     (message: string) => pushToast({ kind: 'error', title: 'Sounds', message }),
     [pushToast],
   );
-  // One read of the mute for the whole column: the switch at the bottom, and the
-  // quick actions it silences ("muted" under the button).
-  const media = useMediaMute();
+  // One read of the Media queue for the whole column: the switch at the bottom, and the
+  // quick actions it holds ("held" under the button).
+  const media = useMediaPause(playbackQueues);
   const sceneOptions = switchableScenes(scenes, scenePrefix);
   const showScenes = status.obsConnected && sceneOptions.length > 0;
   const obsOffline = statusKnown && !status.obsConnected;
@@ -171,7 +175,7 @@ export function ControlsPanel({
         <SettingsAnnouncer error={sceneError} />
       </LiveSection>
       <LiveSection label="quick actions" aside={activeModuleName ? `module · ${activeModuleName}` : null}>
-        <QuickActionsGrid muted={media.status === 'loaded' ? media.muted : null} />
+        <QuickActionsGrid mediaPaused={media.paused} />
       </LiveSection>
       <LiveSection label="sounds">
         <SoundsRow onError={onSoundError} />
@@ -183,47 +187,47 @@ export function ControlsPanel({
       </LiveSection>
       <HoldingDisclosure currentScene={status.obsConnected ? currentScene : null} scenePrefix={scenePrefix} />
       {/* The overlay-bounds switch used to live here. It moved to the nav bar's
-          Display panel, which is reachable from every page. The mute toggle stays:
+          Display panel, which is reachable from every page. The Media pause stays:
           it is persisted operator state, not a positioning aid. */}
       <div className="lc-section lc-switches">
         <WindDownToggle />
-        <MediaMuteToggle media={media} />
+        <MediaPauseToggle media={media} />
       </div>
     </div>
   );
 }
 
 /**
- * The master "Mute media commands" switch (MEDIA_MUTE_LABEL). While engaged, the server skips
- * every media command (an Action flagged quickDisable, MEDIA_COMMAND_LABEL) — spammed
- * sound/video commands go quiet at
- * once, while unflagged redemptions keep working. Persisted, so a restart keeps it
- * lit until the operator turns it off.
+ * Pause/Resume Media queue (mediaPause.ts). It replaced the master media mute: while the
+ * Media queue is paused, media redeems wait in it rather than being dropped, and they
+ * play, in order, once it is resumed. The pause is persisted, so a restart keeps it until
+ * the operator resumes. The button is named for what a press does.
  */
-function MediaMuteToggle({ media }: { media: ReturnType<typeof useMediaMute> }) {
-  const { muted, status, stale, retry, busy, error, toggle } = media;
-  // Until the server has said, the box is not drawn ticked or unticked as if it knew.
+function MediaPauseToggle({ media }: { media: MediaPause }) {
+  const { paused, exists, status, stale, retry, busy, error, toggle, waiting } = media;
+  // Until the server has said, the button does not claim a position it does not know.
   const known = status === 'loaded';
+  const isPaused = paused === true;
 
   return (
-    <div className="ctrl-section ctrl-mute-section">
+    <div className="ctrl-section ctrl-media-section">
       <span className="ctrl-label">media</span>
-      <label className={'ctrl-toggle' + (known && muted ? ' is-muted' : '')}>
-        <input
-          type="checkbox"
-          checked={known && muted}
-          disabled={busy || !known}
-          onChange={event => toggle(event.target.checked)}
-        />
-        <span>{MEDIA_MUTE_LABEL}</span>
-      </label>
-      {known && muted && (
+      <button
+        type="button"
+        className={'modbtn ctrl-media-pause' + (isPaused ? ' is-paused' : '')}
+        disabled={busy || paused === null}
+        onClick={event => toggle(event.detail)}
+      >
+        <span aria-hidden="true">{isPaused ? '▶' : '⏸'}</span> {mediaPauseLabel(isPaused)}
+      </button>
+      {isPaused ? (
         <p className="ctrl-inline-warning" role="status">
-          Media commands are skipped. Redemptions on other actions still play.
+          {mediaPausedLine(waiting)}. Media redeems wait there and play, in order, when you resume it.
         </p>
-      )}
+      ) : null}
+      {known && !exists ? <p className="ctrl-inline-warning">{NO_MEDIA_QUEUE}</p> : null}
       <ControlProblem
-        unreadable={liveValueProblem({ status, stale }, 'whether media commands are muted')}
+        unreadable={liveValueProblem({ status, stale }, 'whether the Media queue is paused')}
         error={error}
         onRetry={retry}
       />
