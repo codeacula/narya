@@ -36,7 +36,11 @@ export function speakInTtsQueue(
     run: itemId => {
       const [partId] = port.parts.open(itemId, 1);
       void speak(line, { queueItemId: partId })
-        .then(sent => { if (!sent) port.parts.ack(partId!); }, (error: unknown) => {
+        .then(sent => {
+          if (sent) return;
+          port.reportError?.(itemId, 'tts: not spoken, speech is turned off');
+          port.parts.ack(partId!);
+        }, (error: unknown) => {
           log('TTS: !tts command failed:', error);
           port.reportError?.(itemId, `tts: ${error instanceof Error && error.message ? error.message : String(error)}`);
           port.parts.ack(partId!);

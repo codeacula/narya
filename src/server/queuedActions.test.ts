@@ -294,6 +294,11 @@ describe('an Action with a queue is one queue item', () => {
     // Both ran through, one after the other, without any overlay ack.
     expect(playing('tts')).toBeNull();
     expect(waiting('tts')).toHaveLength(0);
+    // And the history says why nothing was heard.
+    expect(engine.snapshot().queues.find(queue => queue.id === 'tts')!.history.map(entry => [entry.outcome, entry.error])).toEqual([
+      ['failed', 'tts_speak: not spoken, speech is turned off'],
+      ['failed', 'tts_speak: not spoken, speech is turned off'],
+    ]);
   });
 
   test('skipping an item stops its delayed steps from going out later', async () => {

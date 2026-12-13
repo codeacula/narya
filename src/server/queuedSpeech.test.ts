@@ -41,7 +41,12 @@ describe('!tts through the TTS queue', () => {
       timers: { set: (_fn, ms) => { timeouts.push(ms); return ms; }, clear: () => {} },
     });
     const parts = createQueueParts(itemId => { engine.finish(itemId); });
-    port = { enqueue: (queueId, item) => engine.enqueue(queueId, item), queueName: () => 'TTS', parts };
+    port = {
+      enqueue: (queueId, item) => engine.enqueue(queueId, item),
+      queueName: () => 'TTS',
+      parts,
+      reportError: (itemId, message) => { engine.reportError(itemId, message); },
+    };
   });
 
   test('two lines take turns: the second speaks when the first is acked', async () => {
@@ -81,6 +86,10 @@ describe('!tts through the TTS queue', () => {
     await settle();
     expect(tts().current).toBeNull();
     expect(tts().waiting).toEqual([]);
+    expect(tts().history.map(entry => [entry.label, entry.outcome, entry.error])).toEqual([
+      ['!tts · bo', 'failed', 'tts: not spoken, speech is turned off'],
+      ['!tts · ada', 'failed', 'tts: not spoken, speech is turned off'],
+    ]);
   });
 
   test('with the TTS queue deleted the line is spoken at once, not lost', async () => {

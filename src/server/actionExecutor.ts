@@ -835,7 +835,11 @@ export function createActionExecutor(deps: ActionExecutorDeps): ActionExecutor {
           if (cancelled) return;
           if ('live' in entry) {
             const output = playTimeOutput(entry);
-            if (output) sent = await playLive(output, context, partId);
+            if (output) {
+              sent = await playLive(output, context, partId);
+              // Only speech can come back unsent: Speech is switched off in Settings.
+              if (!sent) port.reportError?.(itemId, `${entry.step.type}: not spoken, speech is turned off`);
+            }
           } else {
             const outcome = await dispatch(entry.step, context);
             if (outcome.status === 'failed') fail(entry, outcome.detail);
