@@ -83,6 +83,64 @@ export type MediaStop = {
   stoppedAt: string;
 };
 
+/**
+ * Playback queues (server/playbackQueue.ts, server/queues.ts). Everything that takes the
+ * screen or the speakers waits its turn in one: each queue plays one item at a time, in
+ * order; queues play side by side; and only one video is on screen at a time across all
+ * of them. A paused queue holds what arrives and plays it in order on resume.
+ */
+export type PlaybackQueueItemKind = 'alert' | 'clip' | 'sound' | 'text' | 'tts' | 'action';
+
+export type PlaybackQueueItemView = {
+  id: string;
+  /** Operator-facing, e.g. "Play: dinosaur · sorlus". */
+  label: string;
+  kind: PlaybackQueueItemKind;
+  /** Where it came from (trigger name/kind, viewer), or null when unknown. */
+  source: string | null;
+  /** Video items take the one on-screen video slot. */
+  video: boolean;
+  /** RFC3339 (server clock). */
+  enqueuedAt: string;
+  /** RFC3339 when it started playing; null while it waits. */
+  startedAt: string | null;
+};
+
+export type PlaybackQueueView = {
+  id: string;
+  name: string;
+  position: number;
+  paused: boolean;
+  /** What is playing now, or null. */
+  current: PlaybackQueueItemView | null;
+  /** Oldest first: the next to play is waiting[0]. */
+  waiting: PlaybackQueueItemView[];
+  /** The next item is a video, held because another queue's video is on screen. */
+  waitingForVideo: boolean;
+  createdAt: string;
+  updatedAt: string;
+};
+
+/**
+ * GET /api/queues and the `queues:updated` event (operator-only; never on the overlay
+ * allowlist — labels carry viewer logins and trigger names). Ordered by position.
+ */
+export type PlaybackQueuesState = {
+  queues: PlaybackQueueView[];
+};
+
+export type PlaybackQueueCreate = { name: string };
+export type PlaybackQueueRename = { name: string };
+/** PUT /api/queues/order: every queue id, in the new order. */
+export type PlaybackQueueOrder = { ids: string[] };
+
+/**
+ * POST /api/overlay/queue-finished — the one write the overlay token may make: report
+ * that the item it was told to play has finished. Finishing an id that is not playing
+ * (already finished, skipped, timed out, or never issued) changes nothing.
+ */
+export type PlaybackQueueFinished = { itemId: string };
+
 export type SoundButton = {
   id: string;
   label: string;
