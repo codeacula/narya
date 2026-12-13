@@ -5106,3 +5106,6 @@ button.settings-item-row.is-selected .settings-item-main b { color: var(--fg-acc
 .qp-plays { margin: 0; padding-left: 16px; }
 .qp-problem { color: var(--danger-fg); }
 .qp-note { margin: 8px 0 0; color: var(--fg-3); font-size: 11px; font-style: italic; }
+
+/* The Action editor's Queue picker (ActionsPage): a narrow select over a one-line hint. */
+.action-queue-field select { max-width: 320px; }

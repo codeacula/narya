@@ -12,6 +12,8 @@ import type {
   CounterAdjustMode,
   MediaAsset,
   MediaSelection,
+  PlaybackQueuesState,
+  PlaybackQueueView,
   TextStyle,
 } from '../../../shared/api';
 import {
@@ -22,10 +24,12 @@ import {
   getCounters,
   getMediaAssets,
   getObsStatus,
+  getPlaybackQueues,
   getTestValues,
   testAction,
   updateAction,
 } from '../../services/dashboard';
+import { useSocket } from '../../realtime';
 import { LlmStepFields } from './LlmStepFields';
 import { ListUnavailable, SettingsAnnouncer, SettingsStatus } from './shared';
 import { asSentence, listFace, PICKER_LOADING, type PickerLoad } from './listState';
@@ -726,6 +730,54 @@ function RunResult({ result }: { result: ActionRunResult }) {
   );
 }
 
+// --- Queue picker ---------------------------------------------------------------
+
+/** Select values: a queue id, or one of these (a queue id is never empty or starts with "("). */
+const QUEUE_NONE = '(none)';
+const QUEUE_AUTO = '(auto)';
+
+/**
+ * Which playback queue the Action's runs wait in. `undefined` exists only on a new
+ * Action: the server then picks the default for its steps when it is saved.
+ */
+function QueuePicker({
+  value,
+  queues,
+  disabled,
+  onChange,
+}: {
+  value: string | null | undefined;
+  queues: ReadonlyArray<{ id: string; name: string }> | null;
+  disabled: boolean;
+  onChange: (queueId: string | null | undefined) => void;
+}) {
+  const selected = value === undefined ? QUEUE_AUTO : value === null ? QUEUE_NONE : value;
+  const known = queues?.some(queue => queue.id === value) ?? false;
+  return (
+    <label className="field settings-wide-field action-queue-field">
+      <span>Queue</span>
+      <select
+        value={selected}
+        disabled={disabled || queues === null}
+        onChange={event => {
+          const next = event.target.value;
+          onChange(next === QUEUE_AUTO ? undefined : next === QUEUE_NONE ? null : next);
+        }}
+      >
+        {value === undefined ? <option value={QUEUE_AUTO}>Picked from its steps when saved</option> : null}
+        <option value={QUEUE_NONE}>None</option>
+        {(queues ?? []).map(queue => <option key={queue.id} value={queue.id}>{queue.name}</option>)}
+        {typeof value === 'string' && queues !== null && !known ? <option value={value}>Unknown queue ({value})</option> : null}
+      </select>
+      <small className="action-hint">
+        {queues === null
+          ? 'Could not load the queues; the Action keeps the queue it has.'
+          : 'None plays at once, alongside whatever is playing. A queue plays its items one at a time, in order.'}
+      </small>
+    </label>
+  );
+}
+
 // --- Page ---------------------------------------------------------------------
 
 export function ActionsSettingsPage() {
@@ -814,6 +866,19 @@ export function ActionsSettingsPage() {
     () => ({ list: counters, load: countersLoad, retry: () => setCountersAttempt(n => n + 1) }),
     [counters, countersLoad],
   );
+
+  // The Queue picker's choices. Tolerant like the counters: null = could not load, and
+  // the picker then leaves the Action's queue as it is.
+  const [queues, setQueues] = useState<PlaybackQueueView[] | null>(null);
+  useEffect(() => {
+    let cancelled = false;
+    void getPlaybackQueues().then(
+      next => { if (!cancelled) setQueues(next.queues); },
+      () => { if (!cancelled) setQueues(null); },
+    );
+    return () => { cancelled = true; };
+  }, []);
+  useSocket<PlaybackQueuesState>('queues:updated', useCallback((next: PlaybackQueuesState) => setQueues(next.queues), []));
 
 
   const busy = loading || saving;
@@ -1108,6 +1173,12 @@ export function ActionsSettingsPage() {
                   While “{MEDIA_MUTE_LABEL}” is on (Live controls and the tablet), every media command is skipped,
                   this one included. Leave it off for an action that must always run.
                 </small>
+                <QueuePicker
+                  value={draft.queueId}
+                  queues={queues}
+                  disabled={busy}
+                  onChange={queueId => editDraft(current => ({ ...current, queueId }))}
+                />
               </div>
 
               <div className="action-steps">

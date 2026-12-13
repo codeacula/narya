@@ -242,6 +242,17 @@ describe('actionToUpsert', () => {
     };
     expect(actionToUpsert(action).quickDisable).toBe(true);
   });
+
+  // The editor's Queue picker starts from it, and a save sends it back unchanged, so
+  // editing an Action's name never moves it out of (or into) a queue.
+  test('carries the queue through, including "no queue"', () => {
+    const base: Action = {
+      id: 'a1', name: 'Clip', description: '', enabled: true, quickDisable: false, queueId: 'media',
+      steps: [], createdAt: '', updatedAt: '',
+    };
+    expect(actionToUpsert(base).queueId).toBe('media');
+    expect(actionToUpsert({ ...base, queueId: null }).queueId).toBeNull();
+  });
 });
 
 describe('formatCooldown', () => {

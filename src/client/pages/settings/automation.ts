@@ -568,6 +568,8 @@ export function actionToUpsert(action: Action): ActionUpsert {
     description: action.description,
     enabled: action.enabled,
     quickDisable: action.quickDisable,
+    // Sent back as it is, so the editor's Queue picker shows it and a save keeps it.
+    queueId: action.queueId,
     steps: action.steps.map(stepToInput),
   };
 }
