@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, mock, test } from 'bun:test';
+import { afterAll, beforeEach, describe, expect, mock, test } from 'bun:test';
 
 type Emitted = { event: string; src?: string; text?: string };
 
@@ -18,6 +18,7 @@ mock.module('./realtime', () => ({
 
 const { createAction } = await import('./actions');
 const { initAutomation } = await import('./automation');
+const { getPlaybackEngine, seedPlaybackQueues } = await import('./queues');
 const { db } = await import('./db');
 const { handleEventSubNotification } = await import('./eventsub');
 const { migrateLegacyAlerts, migrateLegacyMediaIntoAssets, migrateLegacyRewardBindings } = await import('./legacyMigration');
@@ -41,6 +42,12 @@ beforeEach(() => {
     db.exec(`delete from ${table}`);
   }
   db.exec('delete from schema_migrations');
+  // No playback queues, so every Action here runs at once, as this file asserts. What an
+  // earlier file left in the queues table would otherwise decide createAction's default
+  // queue, and an unacked queued item would hold the next banner. getPlaybackEngine()
+  // comes first because creating the engine seeds the queues.
+  getPlaybackEngine().stopAll();
+  db.exec('delete from queues');
   emitted.length = 0;
 
   // The operator's real shape: a reward bound to a clip, and an enabled follow alert.
@@ -57,6 +64,13 @@ beforeEach(() => {
   migrateLegacyRewardBindings();
   migrateLegacyAlerts();
   initAutomation(new RuntimeState());
+});
+
+// Every other file expects the three seeded queues: put them back.
+afterAll(() => {
+  getPlaybackEngine().stopAll();
+  db.exec("delete from schema_migrations where id = 'seed-playback-queues'");
+  seedPlaybackQueues();
 });
 
 describe('after the migration, an event fires exactly once', () => {

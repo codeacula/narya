@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, test } from 'bun:test';
+import { afterAll, beforeEach, describe, expect, test } from 'bun:test';
 import type { ActionStepInput } from '../shared/api';
 import { playActionUpsert } from '../client/pages/settings/quickMedia';
 import { createAction, getActionById, normalizeActionUpsert, updateAction } from './actions';
@@ -74,6 +74,12 @@ function insertLegacyAction(name: string, stepTypes: string[], quickDisable = fa
 const queueOf = (id: string) => (db.prepare('select queue_id as queueId from actions where id = ?').get(id) as { queueId: string | null }).queueId;
 
 beforeEach(() => {
+  clearActions();
+  reseedQueues();
+});
+
+// Other files share this database: leave no queued Actions and the seeded queues intact.
+afterAll(() => {
   clearActions();
   reseedQueues();
 });

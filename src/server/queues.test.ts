@@ -47,6 +47,9 @@ function expectStatus(fn: () => unknown, status: number) {
 }
 
 beforeEach(reseed);
+// Leave the three seeded queues behind, not whatever the last test renamed or deleted:
+// createAction's default queue reads this table in every other file.
+afterAll(reseed);
 
 describe('queues table', () => {
   test('seeds Alerts, Media and TTS on first run, unpaused, in that order', () => {
@@ -114,11 +117,14 @@ describe('queues table', () => {
   });
 
   test('delete refuses an unknown queue, one Actions use, and the last one', () => {
-    expectStatus(() => deleteQueue('nope'), 404);
+    // "In use" is a seam here: the real count reads the actions table, which other test
+    // files share, and countActionsUsingQueue has its own tests below.
+    const unused = () => 0;
+    expectStatus(() => deleteQueue('nope', unused), 404);
     expectStatus(() => deleteQueue(SEEDED_QUEUE_IDS.media, () => 2), 409);
-    deleteQueue(SEEDED_QUEUE_IDS.media);
-    deleteQueue(SEEDED_QUEUE_IDS.tts);
-    expectStatus(() => deleteQueue(SEEDED_QUEUE_IDS.alerts), 409);
+    deleteQueue(SEEDED_QUEUE_IDS.media, unused);
+    deleteQueue(SEEDED_QUEUE_IDS.tts, unused);
+    expectStatus(() => deleteQueue(SEEDED_QUEUE_IDS.alerts, unused), 409);
     expect(queueStore.list().map(row => row.name)).toEqual(['Alerts']);
   });
 });

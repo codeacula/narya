@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, mock, test } from 'bun:test';
+import { afterAll, afterEach, beforeEach, describe, expect, mock, test } from 'bun:test';
 
 type Emitted = { event: string; src?: string; queueItemId?: string };
 const emitted: Emitted[] = [];
@@ -22,6 +22,12 @@ const { createMediaAsset } = await import('./mediaAssets');
 const { getPlaybackEngine, getQueueParts, seedPlaybackQueues } = await import('./queues');
 const { RuntimeState } = await import('./runtime');
 
+const OWN_TABLES = ['automation_runs', 'trigger_overrides', 'automation_triggers', 'action_steps', 'actions', 'media_assets'];
+
+function clearOwnRows() {
+  for (const table of OWN_TABLES) db.exec(`delete from ${table}`);
+}
+
 /**
  * The composition root's wiring: a real reward redemption, through the real dispatcher
  * and executor, lands in the real Media queue as one labelled item, and the overlay's
@@ -29,9 +35,7 @@ const { RuntimeState } = await import('./runtime');
  */
 describe('a queued Action through the real automation wiring', () => {
   beforeEach(() => {
-    for (const table of ['automation_runs', 'trigger_overrides', 'automation_triggers', 'action_steps', 'actions', 'media_assets']) {
-      db.exec(`delete from ${table}`);
-    }
+    clearOwnRows();
     emitted.length = 0;
     // Other files share this in-memory database: start from the three seeded queues, unpaused.
     db.exec('delete from queues');
@@ -43,6 +47,13 @@ describe('a queued Action through the real automation wiring', () => {
 
   afterEach(() => {
     getPlaybackEngine().stopAll();
+  });
+
+  // Other files share this in-memory database and the one real engine: leave no Action
+  // (it would count as "in use" for a queue) and nothing playing or waiting behind us.
+  afterAll(() => {
+    getPlaybackEngine().stopAll();
+    clearOwnRows();
   });
 
   test('a clip redeem waits in Media as "Play: dinosaur · sorlus", and its ack frees the queue', async () => {
