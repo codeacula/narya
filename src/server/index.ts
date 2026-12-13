@@ -23,7 +23,7 @@ import {
 import { registerMediaAssetRoutes } from './mediaAssets';
 import { registerMediaMuteRoutes } from './mediaMute';
 import { registerMediaStopRoutes } from './mediaStop';
-import { registerQueueRoutes, seedPlaybackQueues } from './queues';
+import { migrateActionsIntoQueues, registerQueueRoutes } from './queues';
 import { registerHoldingSceneRoutes } from './holdingScenes';
 import { registerPinnedCardRoutes } from './pinnedCard';
 import { registerScreenChatRoutes } from './screenChat';
@@ -74,8 +74,10 @@ migrateLegacyCategoryModules();
 // with a random-selection play_media step. Must follow the media migration, which
 // is what gives the quack sounds the asset ids this binds to.
 migrateQuackCommandIntoAction();
-// Alerts, Media and TTS on first run (once per database), before anything can enqueue.
-seedPlaybackQueues();
+// Alerts, Media and TTS on first run (once per database), before anything can enqueue,
+// then (once) every existing Action into its default queue. After every migration above
+// that creates Actions, so a fresh install's !quack lands in Media too.
+migrateActionsIntoQueues();
 initAutomation(runtimeState);
 // The four commands the dashboard chat bar used to parse client-side, seeded as
 // ordinary editable Action + trigger rows rather than special-cased code paths.

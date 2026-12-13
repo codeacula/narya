@@ -22,7 +22,7 @@ function file(label: string, kind: MediaFile['kind'] = 'video'): MediaFile {
 
 function playAction(id: string, assetId: string, extra: Partial<Action> = {}, step: Record<string, unknown> = {}): Action {
   return {
-    id, name: `Play ${id}`, description: '', enabled: true, quickDisable: false, createdAt: '', updatedAt: '',
+    id, name: `Play ${id}`, description: '', enabled: true, quickDisable: false, queueId: null, createdAt: '', updatedAt: '',
     steps: [{ id: `${id}-s`, position: 0, enabled: true, delayMs: 0, type: 'play_media', payload: { assetIds: [assetId], selection: 'first' }, ...step } as Action['steps'][number]],
     ...extra,
   };

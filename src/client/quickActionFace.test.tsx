@@ -93,7 +93,7 @@ function step(id: string, type: 'adjust_counter' | 'show_text', counterId = '', 
 }
 
 function action(id: string, steps: ActionStep[], extra: Partial<Action> = {}): Action {
-  return { id, name: id, description: '', enabled: true, quickDisable: false, steps, createdAt: '', updatedAt: '', ...extra };
+  return { id, name: id, description: '', enabled: true, quickDisable: false, queueId: null, steps, createdAt: '', updatedAt: '', ...extra };
 }
 
 const entry = (actionId: string, position: number, enabled = true): TriggerAction => ({ actionId, position, enabled });

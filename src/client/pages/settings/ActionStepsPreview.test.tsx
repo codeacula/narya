@@ -14,6 +14,7 @@ const raid: Action = {
   description: '',
   enabled: true,
   quickDisable: false,
+  queueId: null,
   createdAt: '',
   updatedAt: '',
   steps: [

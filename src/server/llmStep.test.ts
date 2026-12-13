@@ -24,6 +24,7 @@ function actionWith(llmPayload: LlmResponsePayload): Action {
     description: '',
     enabled: true,
     quickDisable: false,
+    queueId: null,
     steps: [{ id: 'step-1', position: 0, enabled: true, delayMs: 0, type: 'llm_response', payload: llmPayload }],
     createdAt: '2026-07-20T00:00:00.000Z',
     updatedAt: '2026-07-20T00:00:00.000Z',

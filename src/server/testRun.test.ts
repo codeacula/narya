@@ -102,7 +102,7 @@ function stepOf(type: ActionStepType, index = 0): ActionStep {
 
 function actionOf(steps: ActionStep[]): Action {
   return {
-    id: 'action-1', name: 'Everything', description: '', enabled: true, quickDisable: false, steps,
+    id: 'action-1', name: 'Everything', description: '', enabled: true, quickDisable: false, queueId: null, steps,
     createdAt: '2026-12-10T00:00:00.000Z', updatedAt: '2026-12-10T00:00:00.000Z',
   };
 }

@@ -1383,6 +1383,11 @@ export type Action = {
   enabled: boolean;
   /** When true, the master media mute ("Mute media commands") silences this Action. */
   quickDisable: boolean;
+  /**
+   * The playback queue the whole run waits in, as one item (see playbackQueue.ts).
+   * Null = no queue: the run starts at once, as it always did.
+   */
+  queueId: string | null;
   steps: ActionStep[];
   createdAt: string;
   updatedAt: string;
@@ -1393,6 +1398,12 @@ export type ActionUpsert = {
   description: string;
   enabled: boolean;
   quickDisable: boolean;
+  /**
+   * Absent on create = the default for its steps (show_text → Alerts, else play_media
+   * → Media, else tts_speak → TTS, else none; quickDisable → Media). Absent on update =
+   * keep the current queue. Null = no queue. An unknown id is a 400.
+   */
+  queueId?: string | null;
   steps: ActionStepInput[];
 };
 

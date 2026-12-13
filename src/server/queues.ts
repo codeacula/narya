@@ -96,6 +96,63 @@ export function seedPlaybackQueues(): void {
   });
 }
 
+/**
+ * The queue an Action lands in when nobody picked one (Code's rule, 2026-12):
+ * `quickDisable` → Media (that flag meant "silenced by the media mute"); else any
+ * show_text → Alerts (a banner and its sound play together as one item); else any
+ * play_media → Media; else any tts_speak → TTS; else none (chat replies, OBS, Twitch
+ * moderation run at once). Disabled steps count: they are still what the Action is.
+ *
+ * A seeded queue the operator has since deleted is not recreated: the Action gets no
+ * queue instead of pointing at one that is gone.
+ */
+export function defaultQueueIdForAction(
+  steps: ReadonlyArray<{ type: string }>,
+  quickDisable: boolean,
+  exists: (queueId: string) => boolean = queueId => queueStore.get(queueId) !== null,
+): string | null {
+  const has = (type: string) => steps.some(step => step.type === type);
+  let queueId: string | null = null;
+  if (quickDisable) queueId = SEEDED_QUEUE_IDS.media;
+  else if (has('show_text')) queueId = SEEDED_QUEUE_IDS.alerts;
+  else if (has('play_media')) queueId = SEEDED_QUEUE_IDS.media;
+  else if (has('tts_speak')) queueId = SEEDED_QUEUE_IDS.tts;
+  return queueId !== null && exists(queueId) ? queueId : null;
+}
+
+export const ACTIONS_INTO_QUEUES_MIGRATION = '2026-12-actions-into-playback-queues';
+
+/**
+ * Gives every Action that has no queue yet its default queue. Only touches rows whose
+ * queue_id is null, so it never overrides a choice. Returns how many it moved.
+ */
+export function mapActionsToQueues(database: Database = db): number {
+  const exists = (queueId: string) => database.prepare('select 1 from queues where id = ?').get(queueId) !== null;
+  const actions = database.prepare('select id, quick_disable as quickDisable from actions where queue_id is null')
+    .all() as Array<{ id: string; quickDisable: number }>;
+  const stepTypes = database.prepare('select step_type as type from action_steps where action_id = ?');
+  const assign = database.prepare('update actions set queue_id = ? where id = ? and queue_id is null');
+  let moved = 0;
+  for (const action of actions) {
+    const steps = stepTypes.all(action.id) as Array<{ type: string }>;
+    const queueId = defaultQueueIdForAction(steps, action.quickDisable === 1, exists);
+    if (queueId) moved += (assign.run(queueId, action.id) as { changes: number }).changes;
+  }
+  return moved;
+}
+
+/**
+ * Once per database: the queues exist first (an Action must never point at a queue that
+ * is not there yet), then every existing Action gets its default queue. runOnce, so an
+ * Action the operator later sets to "no queue" stays that way across restarts. Run after
+ * every migration that creates Actions (index.ts), so a fresh install's seeded !quack
+ * lands in Media too.
+ */
+export function migrateActionsIntoQueues(): void {
+  seedPlaybackQueues();
+  runOnce(ACTIONS_INTO_QUEUES_MIGRATION, () => { mapActionsToQueues(db); });
+}
+
 export function createQueue(rawName: unknown): QueueRow {
   const name = parseName(rawName);
   if (selectByName.get(name)) nameTaken(name);
@@ -144,8 +201,8 @@ export function reorderQueues(value: unknown): QueueRow[] {
 }
 
 /**
- * How many Actions send their run through this queue. Actions get their queue column in
- * a later change; until that column exists no Action can use a queue, so this is 0.
+ * How many Actions send their run through this queue. Read through pragma so it also
+ * works on a database (or a test fixture) that predates the actions.queue_id column.
  */
 export function countActionsUsingQueue(queueId: string, database: Database = db): number {
   const columns = database.prepare('pragma table_info(actions)').all() as Array<{ name: string }>;

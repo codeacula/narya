@@ -31,6 +31,7 @@ import { parseCounterAmount } from './counters';
 import { db, isUniqueConstraintError } from './db';
 import { handle, HttpRouteError } from './http';
 import { clamp } from './numeric';
+import { defaultQueueIdForAction, queueStore } from './queues';
 
 const MAX_STEPS = 20;
 const MAX_NAME_LENGTH = 120;
@@ -109,6 +110,7 @@ type ActionRow = {
   description: string;
   enabled: number;
   quickDisable: number;
+  queueId: string | null;
   createdAt: string;
   updatedAt: string;
 };
@@ -123,13 +125,13 @@ type StepRow = {
 };
 
 const listActionRows = db.prepare(`
-  select id, name, description, enabled, quick_disable as quickDisable, created_at as createdAt, updated_at as updatedAt
+  select id, name, description, enabled, quick_disable as quickDisable, queue_id as queueId, created_at as createdAt, updated_at as updatedAt
   from actions
   order by name collate nocase
 `);
 
 const getActionRow = db.prepare(`
-  select id, name, description, enabled, quick_disable as quickDisable, created_at as createdAt, updated_at as updatedAt
+  select id, name, description, enabled, quick_disable as quickDisable, queue_id as queueId, created_at as createdAt, updated_at as updatedAt
   from actions
   where id = ?
 `);
@@ -148,13 +150,13 @@ const listStepRows = db.prepare(`
 `);
 
 const insertActionRow = db.prepare(`
-  insert into actions (id, name, description, enabled, quick_disable, created_at, updated_at)
-  values (?, ?, ?, ?, ?, ?, ?)
+  insert into actions (id, name, description, enabled, quick_disable, queue_id, created_at, updated_at)
+  values (?, ?, ?, ?, ?, ?, ?, ?)
 `);
 
 const updateActionRow = db.prepare(`
   update actions
-  set name = ?, description = ?, enabled = ?, quick_disable = ?, updated_at = ?
+  set name = ?, description = ?, enabled = ?, quick_disable = ?, queue_id = ?, updated_at = ?
   where id = ?
 `);
 
@@ -415,6 +417,19 @@ function normalizeSteps(value: unknown): ActionStepInput[] {
   });
 }
 
+/**
+ * `queueId`: absent stays absent (create picks the default, update keeps the current
+ * queue), null is "no queue", and a string must name a queue that exists.
+ */
+function normalizeQueueId(value: unknown): { queueId?: string | null } {
+  if (value === undefined) return {};
+  if (value === null) return { queueId: null };
+  if (typeof value !== 'string') throw new HttpRouteError(400, 'queueId must be a queue id or null.');
+  const queueId = value.trim();
+  if (!queueId || !queueStore.get(queueId)) throw new HttpRouteError(400, `Unknown queue: ${queueId || '(empty)'}.`);
+  return { queueId };
+}
+
 export function normalizeActionUpsert(body: unknown): ActionUpsert {
   const value = (body && typeof body === 'object' ? body : {}) as Partial<ActionUpsert>;
 
@@ -433,6 +448,7 @@ export function normalizeActionUpsert(body: unknown): ActionUpsert {
     description,
     enabled: typeof value.enabled === 'boolean' ? value.enabled : true,
     quickDisable: typeof value.quickDisable === 'boolean' ? value.quickDisable : false,
+    ...normalizeQueueId(value.queueId),
     steps: normalizeSteps(value.steps),
   };
 }
@@ -457,14 +473,21 @@ function saveSteps(actionId: string, steps: ActionStepInput[], now: string) {
 const createActionRecord = db.transaction((settings: ActionUpsert) => {
   const now = new Date().toISOString();
   const id = crypto.randomUUID();
-  insertActionRow.run(id, settings.name, settings.description, settings.enabled ? 1 : 0, settings.quickDisable ? 1 : 0, now, now);
+  // No queue named: the same default the migration gave existing Actions, so a new
+  // "Play: X" lands in Media and a new alert in Alerts.
+  const queueId = settings.queueId !== undefined
+    ? settings.queueId
+    : defaultQueueIdForAction(settings.steps, settings.quickDisable);
+  insertActionRow.run(id, settings.name, settings.description, settings.enabled ? 1 : 0, settings.quickDisable ? 1 : 0, queueId, now, now);
   saveSteps(id, settings.steps, now);
   return id;
 });
 
-const updateActionRecord = db.transaction((id: string, settings: ActionUpsert) => {
+const updateActionRecord = db.transaction((id: string, settings: ActionUpsert, currentQueueId: string | null) => {
   const now = new Date().toISOString();
-  updateActionRow.run(settings.name, settings.description, settings.enabled ? 1 : 0, settings.quickDisable ? 1 : 0, now, id);
+  // Absent = keep: an editor that does not send the field must not clear it on save.
+  const queueId = settings.queueId !== undefined ? settings.queueId : currentQueueId;
+  updateActionRow.run(settings.name, settings.description, settings.enabled ? 1 : 0, settings.quickDisable ? 1 : 0, queueId, now, id);
   saveSteps(id, settings.steps, now);
 });
 
@@ -499,6 +522,7 @@ function rowToAction(row: ActionRow): Action {
     description: row.description,
     enabled: row.enabled === 1,
     quickDisable: row.quickDisable === 1,
+    queueId: row.queueId ?? null,
     steps: (listStepRows.all(row.id) as StepRow[]).map(rowToStep),
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
@@ -529,10 +553,11 @@ export function createAction(body: unknown): Action {
 }
 
 export function updateAction(id: string, body: unknown): Action {
-  if (!getActionRow.get(id)) throw new HttpRouteError(404, 'Action not found.');
+  const current = getActionRow.get(id) as ActionRow | null;
+  if (!current) throw new HttpRouteError(404, 'Action not found.');
   const settings = normalizeActionUpsert(body);
   try {
-    updateActionRecord(id, settings);
+    updateActionRecord(id, settings, current.queueId ?? null);
   } catch (error) {
     if (isUniqueConstraintError(error)) throw new HttpRouteError(409, `An action named "${settings.name}" already exists.`);
     throw error;

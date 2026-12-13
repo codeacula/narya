@@ -213,6 +213,7 @@ describe('actionToUpsert', () => {
       description: '',
       enabled: true,
       quickDisable: false,
+      queueId: null,
       steps: [
         { id: 's1', position: 0, enabled: true, delayMs: 0, type: 'obs_transition', payload: {} },
         { id: 's2', position: 1, enabled: false, delayMs: 500, type: 'tts_speak', payload: { template: 'hi' } },
@@ -234,6 +235,7 @@ describe('actionToUpsert', () => {
       description: '',
       enabled: true,
       quickDisable: true,
+      queueId: null,
       steps: [],
       createdAt: '2026-01-01T00:00:00.000Z',
       updatedAt: '2026-01-01T00:00:00.000Z',
@@ -1273,6 +1275,7 @@ describe('REDIS_SAFE_STEP_TYPES / redisUnsafeStepWarning', () => {
       description: '',
       enabled: true,
       quickDisable: false,
+      queueId: null,
       steps: [],
       createdAt: '2026-01-01T00:00:00.000Z',
       updatedAt: '2026-01-01T00:00:00.000Z',

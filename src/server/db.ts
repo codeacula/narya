@@ -1000,6 +1000,7 @@ const allowedMigrationColumns = new Set([
   'token_hash',
   'active_provider',
   'max_duration_ms',
+  'queue_id',
 ]);
 const allowedMigrationDefinitions: Record<string, string> = {
   account_user_id: 'text',
@@ -1079,6 +1080,9 @@ const allowedMigrationDefinitions: Record<string, string> = {
   active_provider: "text not null default 'local'",
   // Play only the first N ms of a media asset. Null = play to the end.
   max_duration_ms: 'integer',
+  // The playback queue an Action's run waits in (queues.id). Null = none: the run
+  // starts at once. Existing rows get theirs from migrateActionsIntoQueues (queues.ts).
+  queue_id: 'text',
 };
 
 function assertMigrationIdentifier(kind: 'table' | 'column', value: string) {
@@ -1132,6 +1136,7 @@ addColumnIfMissing('app_config', 'sound_button_volume', 'real not null default 0
 // Redis stream target for the automation event bus (see redis.ts).
 addColumnIfMissing('app_config', 'redis_url', "text not null default ''");
 addColumnIfMissing('actions', 'quick_disable', 'integer not null default 0');
+addColumnIfMissing('actions', 'queue_id', 'text');
 addColumnIfMissing('stream_sessions', 'discord_announce_error', 'text');
 // A failed go-live announcement used to be suppressed forever. Track how many
 // attempts a session has burned, and whether the failure was terminal (bad token,

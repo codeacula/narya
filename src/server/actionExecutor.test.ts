@@ -72,6 +72,7 @@ function action(steps: ActionStep[], overrides: Partial<Action> = {}): Action {
     description: '',
     enabled: true,
     quickDisable: false,
+    queueId: null,
     steps: steps.map((s, index) => ({ ...s, id: s.id === 'step-1' ? `step-${index + 1}` : s.id, position: index })),
     createdAt: '2026-01-01T00:00:00.000Z',
     updatedAt: '2026-01-01T00:00:00.000Z',
