@@ -50,6 +50,7 @@ import { ListUnavailable, SettingsAnnouncer, SettingsStatus } from './shared';
 import { asSentence, listFace, pickerConfirmedEmpty, PICKER_LOADING, type PickerLoad } from './listState';
 import { useDirtyGuard, useDraft, useLeaveGuard } from '../../ui/dirtyGuard';
 import { errorMessage } from '../../errors';
+import { newClientId } from '../../clientId';
 import { quickMediaOptions, resolveQuickMedia, type QuickMediaOption } from './quickMedia';
 import {
   Chip,
@@ -1034,14 +1035,14 @@ function ConditionsEditor({
   // an `in` condition, it would inherit row 2's still-mounted typed text instead of
   // its own. The parent keys this whole component by which trigger is being edited
   // (see TriggerEditor), so switching triggers gets a fresh id list for free.
-  const [rowIds, setRowIds] = useState<string[]>(() => conditions.map(() => crypto.randomUUID()));
+  const [rowIds, setRowIds] = useState<string[]>(() => conditions.map(() => newClientId()));
 
   const updateAt = (index: number, next: TriggerCondition) => {
     onChange(conditions.map((entry, i) => (i === index ? next : entry)));
   };
 
   const addRow = () => {
-    setRowIds(ids => [...ids, crypto.randomUUID()]);
+    setRowIds(ids => [...ids, newClientId()]);
     onChange([...conditions, newCondition(kind)]);
   };
 

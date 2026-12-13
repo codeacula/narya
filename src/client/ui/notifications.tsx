@@ -1,4 +1,5 @@
 import React from 'react';
+import { newClientId } from '../clientId';
 import { Icon } from './icons';
 import type { SettingsRoute } from '../routing';
 import { SettingsLink } from './settingsLink';
@@ -33,9 +34,7 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const pushToast = React.useCallback((toast: ToastInput) => {
-    const id = (typeof crypto !== 'undefined' && 'randomUUID' in crypto)
-      ? crypto.randomUUID()
-      : `${Date.now()}-${Math.random()}`;
+    const id = newClientId();
     const { durationMs, ...rest } = toast;
     setToasts((current) => [...current, { ...rest, id }]);
     const ttl = durationMs ?? DEFAULT_DURATION_MS;
