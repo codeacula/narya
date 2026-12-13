@@ -25,6 +25,7 @@ export type SettingsRoute =
   | 'scenes'
   | 'checklists'
   | 'speech'
+  | 'queues'
   | 'ai';
 
 /** The browser-source widgets. `main.tsx` maps each to a component. */
@@ -122,6 +123,7 @@ const PATH_BY_ROUTE: Record<Exclude<DashboardRoute, 'viewer'>, string> = {
   scenes: '/settings/scenes',
   checklists: '/settings/checklists',
   speech: '/settings/speech',
+  queues: '/settings/queues',
   ai: '/settings/ai',
 };
 
@@ -130,7 +132,7 @@ const ROUTE_BY_PATH = new Map<string, DashboardRoute>(
 );
 
 const SETTINGS_ROUTES: ReadonlySet<string> = new Set<SettingsRoute>([
-  'settings', 'apps', 'golive', 'winddown', 'categories', 'rewards', 'quotes', 'actions', 'automation', 'modules', 'counters', 'content', 'scenes', 'checklists', 'speech', 'ai',
+  'settings', 'apps', 'golive', 'winddown', 'categories', 'rewards', 'quotes', 'actions', 'automation', 'modules', 'counters', 'content', 'scenes', 'checklists', 'speech', 'queues', 'ai',
 ]);
 
 /** Whether a route lives inside the settings shell — which is what lights the top nav's settings link. */

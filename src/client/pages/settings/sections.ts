@@ -140,6 +140,14 @@ export const SETTINGS_SECTIONS: ReadonlyArray<SettingsSection> = [
     keywords: ['tts', 'speech engine', 'tengwar', 'kokoro', 'voice', 'text to speech'],
   },
   {
+    id: 'queues',
+    group: 'media',
+    label: 'Queues',
+    title: 'Playback queues',
+    blurb: 'Everything that takes the screen or the speakers waits its turn in a queue: one item at a time per queue, queues side by side, and one video on screen at a time across all of them. Pick an Action’s queue in its editor. A queue Actions still use cannot be deleted.',
+    keywords: ['queue', 'alerts', 'pause', 'skip', 'order', 'playback', 'waiting'],
+  },
+  {
     id: 'ai',
     group: 'media',
     label: 'AI',

@@ -26,6 +26,10 @@ import type {
   MediaPlayback,
   MediaStop,
   PlaybackQueueFinished,
+  PlaybackQueueCreate,
+  PlaybackQueueOrder,
+  PlaybackQueueRename,
+  PlaybackQueuesState,
   MusicInfo,
   StreamEvent,
   SessionShoutout,
@@ -497,6 +501,57 @@ export async function playClipButton(id: string): Promise<MediaPlayback> {
 /** Stop every sound and clip playing on stream (the overlays obey `media:stop`). */
 export async function stopAllMedia(): Promise<MediaStop> {
   return sendJson<MediaStop>('/api/media/stop', 'POST');
+}
+
+// --- Playback queues (operator-only; server/queues.ts) ---------------------------
+// Every write answers with the whole state, the same shape as `queues:updated`.
+
+const queuePath = (id: string) => `/api/queues/${encodeURIComponent(id)}`;
+
+export async function getPlaybackQueues(): Promise<PlaybackQueuesState> {
+  return fetchJson<PlaybackQueuesState>('/api/queues');
+}
+
+export async function pausePlaybackQueue(id: string): Promise<PlaybackQueuesState> {
+  return sendJson<PlaybackQueuesState>(`${queuePath(id)}/pause`, 'POST');
+}
+
+export async function resumePlaybackQueue(id: string): Promise<PlaybackQueuesState> {
+  return sendJson<PlaybackQueuesState>(`${queuePath(id)}/resume`, 'POST');
+}
+
+/** Ends what the queue is playing (the overlays take it down) and plays the next. */
+export async function skipPlaybackQueue(id: string): Promise<PlaybackQueuesState> {
+  return sendJson<PlaybackQueuesState>(`${queuePath(id)}/skip`, 'POST');
+}
+
+/** Drops everything waiting; what is playing keeps playing. */
+export async function clearPlaybackQueue(id: string): Promise<PlaybackQueuesState> {
+  return sendJson<PlaybackQueuesState>(`${queuePath(id)}/clear`, 'POST');
+}
+
+export async function removePlaybackQueueItem(id: string, itemId: string): Promise<PlaybackQueuesState> {
+  return sendJson<PlaybackQueuesState>(`${queuePath(id)}/items/${encodeURIComponent(itemId)}`, 'DELETE');
+}
+
+export async function createPlaybackQueue(name: string): Promise<PlaybackQueuesState> {
+  const body: PlaybackQueueCreate = { name };
+  return sendJson<PlaybackQueuesState>('/api/queues', 'POST', body);
+}
+
+export async function renamePlaybackQueue(id: string, name: string): Promise<PlaybackQueuesState> {
+  const body: PlaybackQueueRename = { name };
+  return sendJson<PlaybackQueuesState>(queuePath(id), 'PATCH', body);
+}
+
+export async function reorderPlaybackQueues(ids: string[]): Promise<PlaybackQueuesState> {
+  const body: PlaybackQueueOrder = { ids };
+  return sendJson<PlaybackQueuesState>('/api/queues/order', 'PUT', body);
+}
+
+/** Refused (409) while Actions use the queue; the error names them. */
+export async function deletePlaybackQueue(id: string): Promise<PlaybackQueuesState> {
+  return sendJson<PlaybackQueuesState>(queuePath(id), 'DELETE');
 }
 
 /**

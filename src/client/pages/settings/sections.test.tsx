@@ -21,7 +21,7 @@ describe('settings rail grouping', () => {
   test('each group holds the sections the workbench design puts in it, in rail order', () => {
     expect(labels('stream')).toEqual(['Go live', 'Scenes', 'Wind-down', 'Checklists', 'Categories']);
     expect(labels('automation')).toEqual(['Triggers', 'Actions', 'Modules', 'Counters', 'Quotes']);
-    expect(labels('media')).toEqual(['Media', 'Speech', 'AI']);
+    expect(labels('media')).toEqual(['Media', 'Speech', 'Queues', 'AI']);
     expect(labels('channel')).toEqual(['Connections', 'Viewer rewards', 'Apps']);
   });
 
@@ -70,7 +70,7 @@ describe('settings rail search', () => {
 
   test('the group name is searchable too', () => {
     expect(railGroups('voice').flatMap(group => group.sections.map(section => section.label)))
-      .toEqual(['Media', 'Speech', 'AI']);
+      .toEqual(['Media', 'Speech', 'Queues', 'AI']);
   });
 });
 

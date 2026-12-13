@@ -30,6 +30,7 @@ import { ChecklistsPage } from './ChecklistsPage';
 import { ViewerRewardsPage } from '../ViewerRewardsPage';
 import { StreamCategoriesPage } from '../StreamCategoriesPage';
 import { QuotesPage } from './QuotesPage';
+import { QueuesPage } from './QueuesPage';
 
 /**
  * Counts and dots for the rail, read from the same list endpoints the pages use. Each
@@ -232,6 +233,8 @@ function SettingsBody({
       return <ChecklistsPage />;
     case 'speech':
       return <><SettingsHeader section="speech" /><TtsSection /></>;
+    case 'queues':
+      return <QueuesPage />;
     case 'ai':
       return <><SettingsHeader section="ai" /><LlmSection /></>;
   }
