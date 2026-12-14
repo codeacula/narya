@@ -24,12 +24,12 @@ import type {
   DiscoveredMediaResponse,
   MediaFile,
   MediaPlayback,
-  MediaStop,
   PlaybackQueueFinished,
   PlaybackQueueCreate,
   PlaybackQueueOrder,
   PlaybackQueueRename,
   PlaybackQueuesState,
+  StopAllResult,
   MusicInfo,
   StreamEvent,
   SessionShoutout,
@@ -498,9 +498,17 @@ export async function playClipButton(id: string): Promise<MediaPlayback> {
   return sendJson<MediaPlayback>(`/api/clips/${encodeURIComponent(id)}/play`, 'POST');
 }
 
-/** Stop every sound and clip playing on stream (the overlays obey `media:stop`). */
-export async function stopAllMedia(): Promise<MediaStop> {
-  return sendJson<MediaStop>('/api/media/stop', 'POST');
+/**
+ * Stop all, a hold: what each queue plays goes back to the front of it, every queue that
+ * was playing pauses, and the overlays stop everything (`media:stop`), pads included.
+ */
+export async function stopAllMedia(): Promise<StopAllResult> {
+  return sendJson<StopAllResult>('/api/media/stop', 'POST');
+}
+
+/** Resume all: only the queues Stop all paused. A queue you paused stays paused. */
+export async function resumeAllPlaybackQueues(): Promise<PlaybackQueuesState> {
+  return sendJson<PlaybackQueuesState>('/api/queues/resume-all', 'POST');
 }
 
 // --- Playback queues (operator-only; server/queues.ts) ---------------------------
