@@ -108,6 +108,7 @@ import type {
   CounterInput,
   CounterUpdate,
   CountersResponse,
+  TriggerGatesResponse,
   TriggerOverride,
   TriggerOverrideInput,
   TriggerRunResult,
@@ -931,6 +932,11 @@ export async function deleteAutomationTrigger(id: string): Promise<void> {
 /** Fires a trigger's enabled actions, bypassing its cooldowns. Backs the manual Quick actions buttons. */
 export async function runAutomationTrigger(id: string): Promise<TriggerRunResult> {
   return sendJson<TriggerRunResult>(`/api/automation/triggers/${encodeURIComponent(id)}/run`, 'POST', {});
+}
+
+/** Why the trigger recently matched but didn't run, newest first (in memory on the server). */
+export async function getTriggerGates(id: string): Promise<TriggerGatesResponse> {
+  return fetchJson<TriggerGatesResponse>(`/api/automation/triggers/${encodeURIComponent(id)}/gates`);
 }
 
 /**

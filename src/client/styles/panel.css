@@ -4509,17 +4509,21 @@ button.settings-item-row.is-selected .settings-item-main b { color: var(--fg-acc
   letter-spacing: 0.06em;
   text-transform: uppercase;
 }
-.test-values > .set-sub { padding: 10px 14px 0; max-width: 90ch; }
+.test-values > .set-sub,
+.trigger-gates > .set-sub { padding: 10px 14px 0; max-width: 90ch; }
 .test-values form { display: grid; gap: 12px; padding: 12px 14px 14px; }
-.test-values-summary {
+.test-values-summary,
+.trigger-gates-summary {
   display: flex;
   align-items: center;
   gap: 10px;
   cursor: pointer;
   list-style-position: inside;
 }
-.test-values:not([open]) .test-values-summary { border-bottom: none; }
-.test-values-count {
+.test-values:not([open]) .test-values-summary,
+.trigger-gates:not([open]) .trigger-gates-summary { border-bottom: none; }
+.test-values-count,
+.trigger-gates-count {
   margin-left: auto;
   letter-spacing: 0.06em;
   text-transform: none;
@@ -4539,13 +4543,42 @@ button.settings-item-row.is-selected .settings-item-main b { color: var(--fg-acc
   text-transform: none;
   color: var(--fg-3);
 }
-.test-values-summary::-webkit-details-marker { display: none; }
-.test-values-summary::before {
+.test-values-summary::-webkit-details-marker,
+.trigger-gates-summary::-webkit-details-marker { display: none; }
+.test-values-summary::before,
+.trigger-gates-summary::before {
   content: '▸';
   font-size: 11px;
   color: var(--fg-3);
 }
-.test-values[open] > .test-values-summary::before { content: '▾'; }
+.test-values[open] > .test-values-summary::before,
+.trigger-gates[open] > .trigger-gates-summary::before { content: '▾'; }
+/* "Didn't fire": one row per skip — what stopped it, why, and when. */
+.trigger-gates-list {
+  list-style: none;
+  margin: 0;
+  padding: 10px 14px 4px;
+  display: grid;
+  gap: 6px;
+}
+.trigger-gate {
+  display: grid;
+  grid-template-columns: 9.5rem minmax(0, 1fr) auto;
+  gap: 10px;
+  align-items: baseline;
+  font-size: 12px;
+  color: var(--fg-1);
+}
+.trigger-gate-reason {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--warning-fg);
+}
+.trigger-gate-at { color: var(--fg-3); font-size: 11px; white-space: nowrap; }
+.trigger-gates-note { margin: 0; padding: 10px 14px 0; }
+.trigger-gates-refresh { margin: 8px 14px 14px; }
 
 /* ---- Triggers ---- */
 /* Scope is the thing to read at a glance: global = always armed. */

@@ -114,6 +114,7 @@ import { settingsSection } from './sections';
 import { Icon } from '../../ui/icons';
 import type { TestValueOverrides } from '../../../shared/testRun';
 import { RunStepList, TestValuesSection, TestValuesUsed } from './TestRunView';
+import { TriggerGatesSection } from './TriggerGates';
 
 /**
  * A blank trigger of the given kind, with the right config shape for the union. A kind
@@ -2220,6 +2221,8 @@ export function AutomationSettingsPage() {
               pendingOverrides={pendingOverrides}
               onPendingOverrides={setPendingOverrides}
             />
+            {/* Keyed per opening, so reopening a trigger fetches its skips afresh. */}
+            {editingId ? <TriggerGatesSection key={`${editingId}:${openCount}`} triggerId={editingId} /> : null}
             <TestValuesSection onConfirmed={setTestOverrides} />
           </WorkbenchEditor>
         )}
