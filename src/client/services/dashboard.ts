@@ -69,7 +69,6 @@ import type {
   GoLiveSettingsUpdate,
   GoLiveResult,
   ViewerRewardCategory,
-  RewardStreamCategory,
   SavedStreamCategory,
   SavedStreamCategoryInput,
   ViewerRewardCategoryToggleResult,
@@ -370,7 +369,7 @@ export async function createViewerRewardCategory(name: string): Promise<ViewerRe
 
 export async function updateViewerRewardCategory(
   id: string,
-  update: { name?: string; enabled?: boolean; defaultBackgroundColor?: string | null; games?: RewardStreamCategory[] },
+  update: { name?: string; enabled?: boolean; defaultBackgroundColor?: string | null },
 ): Promise<ViewerRewardCategoryToggleResult> {
   return sendJson<ViewerRewardCategoryToggleResult>(`/api/twitch/reward-categories/${encodeURIComponent(id)}`, 'PATCH', update);
 }

@@ -2676,6 +2676,7 @@ button.settings-item-row.is-selected .settings-item-main b { color: var(--fg-acc
   padding: 14px;
 }
 .reward-category-form .modbtn { min-height: 38px; }
+.reward-group-switch-note { margin: 0; padding: 0 14px 14px; color: var(--fg-3); font-size: 12px; line-height: 1.5; }
 .reward-editor { display: grid; gap: 14px; padding: 14px; }
 .reward-editor-head,
 .reward-group-head,
@@ -2820,152 +2821,6 @@ button.settings-item-row.is-selected .settings-item-main b { color: var(--fg-acc
   cursor: pointer;
 }
 .reward-toggle input { accent-color: var(--gold-500); }
-.reward-games {
-  padding: 10px 14px 12px;
-  border-bottom: 1px solid var(--border-1);
-  background: var(--bg-void);
-}
-.reward-games-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 3px 10px; margin-bottom: 8px; }
-.reward-games-label {
-  font-family: var(--font-mono);
-  font-size: 10px;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
-  color: var(--fg-2);
-}
-.reward-games-hint { color: var(--fg-3); font-size: 11px; }
-.reward-games-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
-.reward-game-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
-  height: 26px;
-  padding: 0 3px 0 11px;
-  border: 1px solid var(--border-3);
-  border-radius: var(--radius-1);
-  background: var(--warning-bg);
-  color: var(--gold-300);
-  font-size: 12px;
-  line-height: 1;
-}
-.reward-game-chip button {
-  display: grid;
-  place-items: center;
-  width: 18px;
-  height: 18px;
-  border: 0;
-  border-radius: 50%;
-  background: transparent;
-  color: var(--fg-3);
-  line-height: 1;
-  cursor: pointer;
-}
-.reward-game-chip button:hover { color: var(--danger-fg); }
-.reward-game-chip button:disabled { opacity: 0.5; cursor: default; }
-.reward-games-add { position: relative; }
-.reward-games-addbtn {
-  min-height: 26px;
-  padding: 4px 12px;
-  border: 1px dashed var(--border-2);
-  border-radius: var(--radius-2);
-  background: transparent;
-  color: var(--fg-2);
-  font: 12px var(--font-body);
-  cursor: pointer;
-}
-.reward-games-addbtn:hover { border-color: var(--border-3); color: var(--fg-1); }
-.reward-games-addbtn:disabled { opacity: 0.5; cursor: default; }
-/* Combobox dropdown: search to add + one-click saved picks. */
-.reward-combo {
-  position: absolute;
-  z-index: 14;
-  top: calc(100% + 5px);
-  left: 0;
-  width: 280px;
-  max-width: 80vw;
-  padding: 8px;
-  border: 1px solid var(--border-2);
-  border-radius: var(--radius-2);
-  background: var(--bg-1);
-  box-shadow: var(--shadow-3);
-}
-.reward-combo-search {
-  width: 100%;
-  min-height: 32px;
-  margin-bottom: 6px;
-  padding: 6px 9px;
-  border: 1px solid var(--border-1);
-  border-radius: var(--radius-2);
-  background: var(--bg-void);
-  color: var(--fg-1);
-  font: 12px var(--font-body);
-}
-.reward-combo-search:focus-visible { outline: 2px solid var(--gold-500); outline-offset: 1px; }
-.reward-combo-list { display: flex; flex-direction: column; max-height: 232px; overflow-y: auto; }
-/* Combo rows/empty reuse the shared .suggestion-item / .suggestion-empty styles;
-   these modifiers add the box art thumb and the per-row hide/toggle controls. */
-.reward-combo-list .suggestion-item { gap: 8px; padding: 0 6px; line-height: 1; }
-.reward-combo-list .suggestion-item.is-hidden { opacity: 0.65; }
-.suggestion-pick {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex: 1;
-  min-width: 0;
-  padding: 5px 0;
-  border: 0;
-  background: transparent;
-  color: inherit;
-  text-align: left;
-  font: inherit;
-  cursor: pointer;
-}
-.suggestion-art {
-  flex: none;
-  width: 24px;
-  height: 32px;
-  border-radius: 3px;
-  object-fit: cover;
-  background: var(--bg-3);
-}
-.suggestion-art.placeholder { border: 1px solid var(--border-1); }
-.suggestion-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.suggestion-tag {
-  flex: none;
-  margin-left: auto;
-  padding: 1px 7px;
-  border-radius: var(--radius-1);
-  background: var(--bg-3);
-  color: var(--fg-3);
-  font-family: var(--font-mono);
-  font-size: 9px;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-}
-.suggestion-hide {
-  flex: none;
-  padding: 4px 8px;
-  border: 0;
-  border-radius: var(--radius-2);
-  background: transparent;
-  color: var(--fg-3);
-  font: 11px var(--font-body);
-  cursor: pointer;
-}
-.suggestion-hide:hover { color: var(--fg-1); }
-.suggestion-toggle {
-  margin-top: 4px;
-  padding: 6px;
-  border: 0;
-  border-top: 1px solid var(--border-1);
-  background: transparent;
-  color: var(--fg-3);
-  font: 11px var(--font-mono);
-  letter-spacing: 0.06em;
-  text-align: left;
-  cursor: pointer;
-}
-.suggestion-toggle:hover { color: var(--fg-2); }
 .reward-list { display: grid; overflow: hidden; border-radius: 0 0 var(--radius-2) var(--radius-2); }
 .reward-row {
   display: grid;
@@ -3829,20 +3684,7 @@ button.settings-item-row.is-selected .settings-item-main b { color: var(--fg-acc
   text-wrap: balance;
 }
 .cat-card-note { margin-top: 6px; font-size: var(--step--1); color: var(--fg-3); }
-.cat-groups { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
-.cat-group {
-  padding: 2px 9px;
-  border-radius: var(--radius-1);
-  font-family: var(--font-mono);
-  font-size: 10px;
-  letter-spacing: var(--track-wide);
-  color: var(--fg-arcane);
-  background: var(--note-bg);
-  border: 1px solid var(--note-border);
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-}
+.cats-modules-note { margin: 0 0 var(--space-4); color: var(--fg-3); font-size: 12px; line-height: 1.5; }
 .cat-card-acts { display: flex; flex-direction: column; gap: 6px; flex: none; }
 
 .cat-tags-label {

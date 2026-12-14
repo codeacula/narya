@@ -1,5 +1,5 @@
 import type express from 'express';
-import type { SavedStreamCategory, SavedStreamCategoryInput, StreamCategoryRewardGroup } from '../shared/api';
+import type { SavedStreamCategory, SavedStreamCategoryInput } from '../shared/api';
 import { db } from './db';
 import { handle, HttpRouteError } from './http';
 import { normalizeTags, recordTagHistory, suggestTagHistory } from './tags';
@@ -22,12 +22,6 @@ const listCategoryTagsRow = db.prepare(`select game_id as gameId, tag from strea
 const deleteCategoryTagsRow = db.prepare(`delete from stream_category_tags where game_id = ?`);
 const insertCategoryTagRow = db.prepare(`insert or ignore into stream_category_tags (game_id, tag, created_at) values (?, ?, ?)`);
 const deleteStreamCategoryRow = db.prepare(`delete from stream_categories where game_id = ?`);
-const listRewardGroupsByGameRow = db.prepare(`
-  select g.game_id as gameId, c.id as id, c.name as name
-  from viewer_reward_category_games g
-  join viewer_reward_categories c on c.id = g.category_id
-  order by c.name collate nocase
-`);
 
 const replaceCategoryTagsTxn = db.transaction((gameId: string, tags: string[]) => {
   deleteCategoryTagsRow.run(gameId);
@@ -52,26 +46,14 @@ function tagsByGame(): Map<string, string[]> {
   return map;
 }
 
-function rewardGroupsByGame(): Map<string, StreamCategoryRewardGroup[]> {
-  const map = new Map<string, StreamCategoryRewardGroup[]>();
-  for (const row of listRewardGroupsByGameRow.all() as Array<{ gameId: string; id: string; name: string }>) {
-    const list = map.get(row.gameId) ?? [];
-    list.push({ id: row.id, name: row.name });
-    map.set(row.gameId, list);
-  }
-  return map;
-}
-
 export function listSavedStreamCategories(): SavedStreamCategory[] {
   const tags = tagsByGame();
-  const groups = rewardGroupsByGame();
   return (listStreamCategoriesRow.all() as StreamCategoryRow[]).map(row => ({
     id: row.id,
     name: row.name,
     boxArtUrl: row.boxArtUrl ?? null,
     hidden: row.hidden === 1,
     tags: tags.get(row.id) ?? [],
-    rewardGroups: groups.get(row.id) ?? [],
   }));
 }
 

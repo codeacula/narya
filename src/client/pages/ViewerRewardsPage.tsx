@@ -1,15 +1,10 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Icon } from '../ui/icons';
 import { useConfirm } from '../ui/confirm';
-import type { RewardStreamCategory, SavedStreamCategory, SavedStreamCategoryInput, TwitchCategorySuggestion, ViewerReward, ViewerRewardCategory, ViewerRewardsResponse, ViewerRewardUpsert } from '../../shared/api';
+import type { ViewerReward, ViewerRewardCategory, ViewerRewardsResponse, ViewerRewardUpsert } from '../../shared/api';
 import {
-  addSavedStreamCategory,
   applyViewerRewardCategoryColor,
   createViewerReward,
   getApps,
-  getCategorySuggestions,
-  getSavedStreamCategories,
-  setSavedStreamCategoryHidden,
   createViewerRewardCategory,
   deleteViewerReward,
   deleteViewerRewardCategory,
@@ -19,8 +14,6 @@ import {
 } from '../services/dashboard';
 import { useSocket } from '../realtime';
 import { errorMessage } from '../errors';
-import { formatBoxArtUrl, suggestionFace, suggestionFailedText, useDebouncedSuggestions } from '../suggestions';
-import { SUGGESTION_DISMISS_MS } from '../../shared/constants';
 import { ListUnavailable, SettingsHeader, SettingsStatus } from './settings/shared';
 import { StaleNotice, useRefreshHealth } from '../ui/staleNotice';
 import { neverLoaded } from './settings/listState';
@@ -431,172 +424,6 @@ function RewardRow({
   );
 }
 
-// One box-art row inside the combo dropdown: a clickable art+name pick plus a trailing control
-// (a status tag for search hits, or a hide/unhide button for saved entries).
-function SavedCategoryRow({
-  name,
-  boxArtUrl,
-  disabled,
-  className,
-  keepFocus,
-  onPick,
-  trailing,
-}: {
-  name: string;
-  boxArtUrl: string | null;
-  disabled: boolean;
-  className?: string;
-  keepFocus: (event: React.MouseEvent) => void;
-  onPick: () => void;
-  trailing?: React.ReactNode;
-}) {
-  const art = formatBoxArtUrl(boxArtUrl, 36, 48);
-  return (
-    <div className={'suggestion-item' + (className ? ' ' + className : '')}>
-      <button type="button" className="suggestion-pick" disabled={disabled} onMouseDown={keepFocus} onClick={onPick}>
-        {art ? <img className="suggestion-art" src={art} alt="" /> : <span className="suggestion-art placeholder" />}
-        <span className="suggestion-name">{name}</span>
-      </button>
-      {trailing}
-    </div>
-  );
-}
-
-function CategoryGamesEditor({
-  category,
-  busy,
-  saved,
-  onAssign,
-  onAddAndAssign,
-  onSetHidden,
-}: {
-  category: ViewerRewardCategory;
-  busy: boolean;
-  saved: SavedStreamCategory[];
-  onAssign: (games: RewardStreamCategory[]) => void;
-  onAddAndAssign: (game: SavedStreamCategoryInput) => void;
-  onSetHidden: (id: string, hidden: boolean) => void;
-}) {
-  const [open, setOpen] = useState(false);
-  const [query, setQuery] = useState('');
-  const [showHidden, setShowHidden] = useState(false);
-  const { suggestions, loading: searchLoading, error: searchError } = useDebouncedSuggestions(query, getCategorySuggestions);
-  const searchFace = suggestionFace({ loading: searchLoading, error: searchError, count: suggestions.length });
-
-  const assignedIds = new Set(category.games.map(game => game.id));
-  const savedIds = new Set(saved.map(cat => cat.id));
-  const searching = query.trim().length >= 2;
-  const visibleSaved = saved.filter(cat => !cat.hidden && !assignedIds.has(cat.id));
-  const hiddenSaved = saved.filter(cat => cat.hidden && !assignedIds.has(cat.id));
-
-  const close = () => { setOpen(false); setQuery(''); setShowHidden(false); };
-  const removeGame = (id: string) => onAssign(category.games.filter(game => game.id !== id));
-  const assignSaved = (cat: SavedStreamCategory) => { onAssign([...category.games, { id: cat.id, name: cat.name }]); close(); };
-  // Always route through the parent: it saves the category, then assigns it only if not already mapped.
-  const addFromSearch = (suggestion: TwitchCategorySuggestion) => {
-    onAddAndAssign({ id: suggestion.id, name: suggestion.name, boxArtUrl: suggestion.boxArtUrl });
-    close();
-  };
-  const keepFocus = (event: React.MouseEvent) => event.preventDefault();
-
-  return (
-    <div className="reward-games">
-      <div className="reward-games-head">
-        <span className="reward-games-label">Active for stream categories</span>
-        <span className="reward-games-hint">On when you stream one of these; off when you switch away. Leave empty to control this group by hand.</span>
-      </div>
-      <div className="reward-games-row">
-        {category.games.map(game => (
-          <span className="reward-game-chip" key={game.id}>
-            {game.name}
-            <button type="button" aria-label={`Remove ${game.name}`} disabled={busy} onClick={() => removeGame(game.id)}><Icon name="x" size={12} aria-hidden="true" /></button>
-          </span>
-        ))}
-        <div className="reward-games-add">
-          <button
-            type="button"
-            className="reward-games-addbtn"
-            disabled={busy}
-            aria-expanded={open}
-            onClick={() => (open ? close() : setOpen(true))}
-          >
-            + Add
-          </button>
-          {open && (
-            <div className="reward-combo">
-              <input
-                className="reward-combo-search"
-                type="text"
-                autoFocus
-                disabled={busy}
-                value={query}
-                placeholder="Search to add a new one…"
-                onBlur={() => window.setTimeout(close, SUGGESTION_DISMISS_MS)}
-                onChange={event => setQuery(event.target.value)}
-              />
-              <div className="reward-combo-list" onMouseDown={keepFocus}>
-                {searching ? (
-                  searchFace === 'searching' ? (
-                    <div className="suggestion-empty">Searching categories…</div>
-                  ) : searchFace === 'failed' ? (
-                    <div className="suggestion-empty suggestion-empty--error">{suggestionFailedText(searchError ?? '')}</div>
-                  ) : searchFace === 'none' ? (
-                    <div className="suggestion-empty">No matches</div>
-                  ) : suggestions.map(suggestion => (
-                    <SavedCategoryRow
-                      key={suggestion.id}
-                      name={suggestion.name}
-                      boxArtUrl={suggestion.boxArtUrl}
-                      disabled={busy}
-                      keepFocus={keepFocus}
-                      onPick={() => addFromSearch(suggestion)}
-                      trailing={assignedIds.has(suggestion.id) ? <span className="suggestion-tag">added</span>
-                        : savedIds.has(suggestion.id) ? <span className="suggestion-tag">saved</span> : null}
-                    />
-                  ))
-                ) : (
-                  <>
-                    {visibleSaved.length === 0 ? (
-                      <div className="suggestion-empty">No saved categories yet — search above to add one.</div>
-                    ) : visibleSaved.map(cat => (
-                      <SavedCategoryRow
-                        key={cat.id}
-                        name={cat.name}
-                        boxArtUrl={cat.boxArtUrl}
-                        disabled={busy}
-                        keepFocus={keepFocus}
-                        onPick={() => assignSaved(cat)}
-                        trailing={<button type="button" className="suggestion-hide" title="Hide from saved categories" disabled={busy} onMouseDown={keepFocus} onClick={() => onSetHidden(cat.id, true)}>Hide</button>}
-                      />
-                    ))}
-                    {hiddenSaved.length > 0 && (
-                      <button type="button" className="suggestion-toggle" disabled={busy} onMouseDown={keepFocus} onClick={() => setShowHidden(value => !value)}>
-                        {showHidden ? 'Hide hidden' : `Show hidden (${hiddenSaved.length})`}
-                      </button>
-                    )}
-                    {showHidden && hiddenSaved.map(cat => (
-                      <SavedCategoryRow
-                        key={cat.id}
-                        className="is-hidden"
-                        name={cat.name}
-                        boxArtUrl={cat.boxArtUrl}
-                        disabled={busy}
-                        keepFocus={keepFocus}
-                        onPick={() => assignSaved(cat)}
-                        trailing={<button type="button" className="suggestion-hide" title="Show in this list again" disabled={busy} onMouseDown={keepFocus} onClick={() => onSetHidden(cat.id, false)}>Unhide</button>}
-                      />
-                    ))}
-                  </>
-                )}
-              </div>
-            </div>
-          )}
-        </div>
-      </div>
-    </div>
-  );
-}
-
 export function ViewerRewardsPage() {
   const confirm = useConfirm();
   const [data, setData] = useState<ViewerRewardsResponse>({ categories: [], rewards: [] });
@@ -614,7 +441,6 @@ export function ViewerRewardsPage() {
     resetDraft: resetRewardForm,
     dirty: rewardFormDirty,
   } = useDraft<ViewerRewardUpsert>(EMPTY_REWARD);
-  const [savedCategories, setSavedCategories] = useState<SavedStreamCategory[]>([]);
   // 'narya' and 'manual' are reserved source sentinels (never rows in the apps registry);
   // the rest come from enabled apps registered in Settings → Apps.
   const [sources, setSources] = useState<string[]>(['narya', 'manual']);
@@ -643,10 +469,9 @@ export function ViewerRewardsPage() {
     setLoading(true);
     setError(null);
     try {
-      const [rewards, savedCats, apps] = await Promise.all([getViewerRewards(), getSavedStreamCategories(), getApps()]);
+      const [rewards, apps] = await Promise.all([getViewerRewards(), getApps()]);
       setData(rewards);
       rewardsSucceeded();
-      setSavedCategories(savedCats);
       setSources(['narya', 'manual', ...apps.filter(app => !app.disabledAt).map(app => app.name)]);
     } catch (loadError) {
       rewardsFailed();
@@ -784,55 +609,6 @@ export function ViewerRewardsPage() {
     }
   };
 
-  const handleCategoryGames = async (
-    category: ViewerRewardCategory,
-    games: RewardStreamCategory[],
-    failureMessage = 'Could not update stream categories.',
-  ) => {
-    setBusyId(category.id + '-games');
-    setError(null);
-    setMessage(null);
-    try {
-      applyRewards(await updateViewerRewardCategory(category.id, { games }));
-    } catch (updateError) {
-      setError(errorMessage(updateError, failureMessage));
-    } finally {
-      setBusyId(null);
-    }
-  };
-
-  const handleAddAndAssign = async (category: ViewerRewardCategory, game: SavedStreamCategoryInput) => {
-    setBusyId(category.id + '-games');
-    setError(null);
-    setMessage(null);
-    try {
-      setSavedCategories(await addSavedStreamCategory(game));
-    } catch (addError) {
-      setError(errorMessage(addError, 'Could not add that stream category.'));
-      setBusyId(null);
-      return;
-    }
-    // Save always succeeds first; only assign to the group when the game isn't already mapped there.
-    if (category.games.some(existing => existing.id === game.id)) {
-      setBusyId(null);
-      return;
-    }
-    await handleCategoryGames(
-      category,
-      [...category.games, { id: game.id, name: game.name }],
-      "Saved the stream category, but couldn't link it to this reward group.",
-    );
-  };
-
-  const handleSetCategoryHidden = async (id: string, hidden: boolean) => {
-    setError(null);
-    try {
-      setSavedCategories(await setSavedStreamCategoryHidden(id, hidden));
-    } catch (hideError) {
-      setError(errorMessage(hideError, 'Could not update the saved stream category.'));
-    }
-  };
-
   const handleCategoryCreate = async (event: React.FormEvent) => {
     event.preventDefault();
     setBusyId('create-category');
@@ -965,16 +741,6 @@ export function ViewerRewardsPage() {
             <button className="modbtn" type="button" disabled={Boolean(busyId)} onClick={() => startCreate(categoryId)}>Add reward</button>
           </div>
         </div>
-        {category ? (
-          <CategoryGamesEditor
-            category={category}
-            busy={Boolean(busyId)}
-            saved={savedCategories}
-            onAssign={games => void handleCategoryGames(category, games)}
-            onAddAndAssign={game => void handleAddAndAssign(category, game)}
-            onSetHidden={(id, hidden) => void handleSetCategoryHidden(id, hidden)}
-          />
-        ) : null}
         <div className="reward-list">
           {rewards.length === 0 ? (
             <EmptyState size="compact" title="No rewards in this group" />
@@ -1023,6 +789,9 @@ export function ViewerRewardsPage() {
             </label>
             <button className="modbtn gold" type="submit" disabled={Boolean(busyId)}>Add reward group</button>
           </form>
+          <p className="reward-group-switch-note" data-testid="reward-group-switch-note">
+            To turn a group on and off with the game you stream, give it to a module in <SettingsLink section="modules" />.
+          </p>
         </div>
 
         {showEditor ? (

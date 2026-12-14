@@ -42,13 +42,12 @@ describe('saved stream category tags', () => {
       .toEqual({ n: 0 });
   });
 
-  test('rewardGroups reflect viewer_reward_category_games mappings', () => {
+  // Reward groups never switched with a category (nothing read the link); modules do
+  // that. A saved category no longer claims linked groups (C7).
+  test('a saved category carries its tags and no reward-group links', () => {
     seedCategory('444', 'Mapped Game');
-    db.prepare('insert or replace into viewer_reward_categories (id, name, enabled, created_at, updated_at) values (?, ?, 1, ?, ?)')
-      .run('grp1', 'Combat Rewards', new Date().toISOString(), new Date().toISOString());
-    db.prepare('insert or replace into viewer_reward_category_games (category_id, game_id, game_name, created_at) values (?, ?, ?, ?)')
-      .run('grp1', '444', 'Mapped Game', new Date().toISOString());
+    setSavedStreamCategoryTags('444', ['Cozy']);
     const cat = listSavedStreamCategories().find(c => c.id === '444');
-    expect(cat?.rewardGroups).toEqual([{ id: 'grp1', name: 'Combat Rewards' }]);
+    expect(cat).toEqual({ id: '444', name: 'Mapped Game', boxArtUrl: null, hidden: false, tags: ['Cozy'] });
   });
 });

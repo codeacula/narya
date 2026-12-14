@@ -109,7 +109,7 @@ export function StreamInfoModal({
 
   React.useEffect(() => {
     if (form.categoryId && form.category) {
-      seenCategoriesRef.current.set(form.categoryId, { id: form.categoryId, name: form.category, boxArtUrl: null, hidden: false, tags: [], rewardGroups: [] });
+      seenCategoriesRef.current.set(form.categoryId, { id: form.categoryId, name: form.category, boxArtUrl: null, hidden: false, tags: [] });
     }
   }, [form.categoryId, form.category]);
 
@@ -178,7 +178,7 @@ export function StreamInfoModal({
   const savedIds = new Set(visibleSaved.map(cat => cat.id));
   const remembered = new Map(seenCategoriesRef.current);
   if (form.categoryId && form.category) {
-    remembered.set(form.categoryId, { id: form.categoryId, name: form.category, boxArtUrl: null, hidden: false, tags: [], rewardGroups: [] });
+    remembered.set(form.categoryId, { id: form.categoryId, name: form.category, boxArtUrl: null, hidden: false, tags: [] });
   }
   const categoryOptions: SavedStreamCategory[] = [
     ...[...remembered.values()].filter(cat => !savedIds.has(cat.id)),

@@ -1,6 +1,5 @@
 import type express from 'express';
 import type {
-  RewardStreamCategory,
   ViewerReward,
   ViewerRewardCategory,
   ViewerRewardCategoryToggleResult,
@@ -18,7 +17,6 @@ import {
 } from './rewardProvenance';
 
 import type { RuntimeState } from './runtime';
-import { parseTwitchGameId } from './streamCategories';
 import { getTwitchActionCredentials, twitchFetch } from './twitch/api';
 
 export const REWARD_SCOPE = ['channel:manage:redemptions'] as const;
@@ -88,20 +86,6 @@ const setRewardCategory = db.prepare(`
     updated_at = excluded.updated_at
 `);
 const clearRewardCategory = db.prepare(`delete from viewer_reward_category_members where reward_id = ?`);
-const listCategoryGames = db.prepare(`
-  select category_id as categoryId, game_id as id, game_name as name
-  from viewer_reward_category_games
-`);
-const deleteCategoryGames = db.prepare(`delete from viewer_reward_category_games where category_id = ?`);
-const insertCategoryGame = db.prepare(`
-  insert or ignore into viewer_reward_category_games (category_id, game_id, game_name, created_at)
-  values (?, ?, ?, ?)
-`);
-const replaceCategoryGames = db.transaction((categoryId: string, games: RewardStreamCategory[]) => {
-  deleteCategoryGames.run(categoryId);
-  const now = new Date().toISOString();
-  for (const game of games) insertCategoryGame.run(categoryId, game.id, game.name, now);
-});
 
 const JSON_CONTENT_TYPE = { 'Content-Type': 'application/json' };
 
@@ -176,19 +160,12 @@ function getCategories(rewards: ViewerReward[]): ViewerRewardCategory[] {
   for (const reward of rewards) {
     if (reward.categoryId) rewardCounts.set(reward.categoryId, (rewardCounts.get(reward.categoryId) ?? 0) + 1);
   }
-  const gamesByCategory = new Map<string, RewardStreamCategory[]>();
-  for (const row of listCategoryGames.all() as Array<{ categoryId: string; id: string; name: string }>) {
-    const list = gamesByCategory.get(row.categoryId) ?? [];
-    list.push({ id: row.id, name: row.name });
-    gamesByCategory.set(row.categoryId, list);
-  }
   return (listCategories.all() as CategoryRow[]).map(category => ({
     id: category.id,
     name: category.name,
     enabled: category.enabled === 1,
     rewardCount: rewardCounts.get(category.id) ?? 0,
     defaultBackgroundColor: category.default_background_color ?? null,
-    games: gamesByCategory.get(category.id) ?? [],
   }));
 }
 
@@ -448,23 +425,6 @@ function saveRewardCategory(rewardId: string, categoryId: string | null) {
   else clearRewardCategory.run(rewardId);
 }
 
-function normalizeCategoryGames(value: unknown): RewardStreamCategory[] {
-  if (!Array.isArray(value)) throw new HttpRouteError(400, 'Stream categories must be a list.');
-  if (value.length > 20) throw new HttpRouteError(400, 'A reward group can map to at most 20 stream categories.');
-  const seen = new Set<string>();
-  const games: RewardStreamCategory[] = [];
-  for (const item of value) {
-    const entry = item as { id?: unknown; name?: unknown };
-    const id = parseTwitchGameId(entry.id);
-    const name = typeof entry.name === 'string' ? entry.name.trim() : '';
-    if (!id || !name) throw new HttpRouteError(400, 'Each stream category needs a valid id and a name.');
-    if (seen.has(id)) continue;
-    seen.add(id);
-    games.push({ id, name: name.slice(0, 160) });
-  }
-  return games;
-}
-
 // Toggle every manageable reward in a group to `enabled` using a pre-fetched reward list.
 // Callers that already loaded rewards/credentials avoid an extra Twitch round-trip per group.
 // Rewards already in the target state are filtered out, so re-applying a group that is
@@ -515,12 +475,18 @@ export function registerViewerRewardRoutes(app: express.Express, state: RuntimeS
       }
       throw error;
     }
-    response.status(201).json({ id, name, enabled: true, rewardCount: 0, defaultBackgroundColor: null, games: [] } satisfies ViewerRewardCategory);
+    response.status(201).json({ id, name, enabled: true, rewardCount: 0, defaultBackgroundColor: null } satisfies ViewerRewardCategory);
   }));
 
   app.patch('/api/twitch/reward-categories/:id', handle<{ id: string }>(async (request, response) => {
     const current = getCategory.get(request.params.id) as CategoryRow | null;
     if (!current) throw new HttpRouteError(404, 'Reward group not found.');
+    // Reward groups used to list stream categories they were "active for", but nothing
+    // ever switched a group by them; a module does that (C7, 2026-12). Refuse the old
+    // field instead of dropping it silently, so a dashboard tab from before says so.
+    if (request.body?.games !== undefined) {
+      throw new HttpRouteError(400, 'Reward groups no longer link to stream categories. Add the group to a module to switch it with the game.');
+    }
     const name = request.body?.name === undefined ? current.name : normalizeCategoryName(request.body.name);
     const enabled = typeof request.body?.enabled === 'boolean' ? request.body.enabled : current.enabled === 1;
     const defaultBackgroundColor = request.body?.defaultBackgroundColor === undefined
@@ -528,7 +494,6 @@ export function registerViewerRewardRoutes(app: express.Express, state: RuntimeS
       : (typeof request.body.defaultBackgroundColor === 'string'
         ? normalizeHexColor(request.body.defaultBackgroundColor, current.default_background_color ?? '#9147FF')
         : null);
-    const games = request.body?.games === undefined ? undefined : normalizeCategoryGames(request.body.games);
 
     let updatedCount = 0;
     let skippedReadOnlyCount = 0;
@@ -552,8 +517,6 @@ export function registerViewerRewardRoutes(app: express.Express, state: RuntimeS
       throw error;
     }
 
-    if (games !== undefined) replaceCategoryGames(current.id, games);
-
     const payload = await getRewardsResponse(state) as ViewerRewardCategoryToggleResult;
     payload.updatedCount = updatedCount;
     payload.skippedReadOnlyCount = skippedReadOnlyCount;
@@ -562,9 +525,8 @@ export function registerViewerRewardRoutes(app: express.Express, state: RuntimeS
 
   app.delete('/api/twitch/reward-categories/:id', handle<{ id: string }>((request, response) => {
     if (!getCategory.get(request.params.id)) throw new HttpRouteError(404, 'Reward group not found.');
-    // Members and game mappings both cascade (see db.ts). Deleting members by
-    // hand here used to leave the game mappings orphaned, because the cascade
-    // the schema declared was never enabled.
+    // Members cascade (see db.ts). Deleting them by hand here used to leave rows
+    // orphaned, because the cascade the schema declared was never enabled.
     deleteCategory.run(request.params.id);
     response.status(204).send();
   }));

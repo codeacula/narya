@@ -76,7 +76,7 @@ export const SETTINGS_SECTIONS: ReadonlyArray<SettingsSection> = [
     group: 'stream',
     label: 'Categories',
     title: 'Stream categories',
-    blurb: 'Tags you set on a category replace your stream tags automatically when you switch to it in Stream Info. Linked reward groups flip on with it too.',
+    blurb: 'Tags you set on a category replace your stream tags automatically when you switch to it in Stream Info.',
     keywords: ['game', 'tags', 'stream info'],
   },
   {

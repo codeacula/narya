@@ -13,6 +13,7 @@ import {
 import { formatBoxArtUrl, suggestionFace, suggestionFailedText, useDebouncedSuggestions } from '../suggestions';
 import { SUGGESTION_DISMISS_MS } from '../../shared/constants';
 import { Icon } from '../ui/icons';
+import { SettingsLink } from '../ui/settingsLink';
 import { ListUnavailable, SettingsHeader, SettingsStatus } from './settings/shared';
 import { listFace } from './settings/listState';
 import { errorMessage } from '../errors';
@@ -91,15 +92,7 @@ function CategoryCard({
         </div>
         <div className="cat-card-id">
           <div className="cat-card-name">{category.name}</div>
-          {category.rewardGroups.length > 0 ? (
-            <div className="cat-groups">
-              {category.rewardGroups.map(group => (
-                <span className="cat-group" key={group.id} title="Reward group that switches on with this category"><Icon name="gem" size={10} aria-hidden="true" />{group.name}</span>
-              ))}
-            </div>
-          ) : (
-            <div className="cat-card-note">{category.hidden ? 'Hidden from pickers' : 'No reward groups linked'}</div>
-          )}
+          {category.hidden ? <div className="cat-card-note">Hidden from pickers</div> : null}
         </div>
         <div className="cat-card-acts">
           <button className="modbtn" type="button" disabled={busy} onClick={onToggleHidden}>
@@ -306,6 +299,9 @@ export function StreamCategoriesPage() {
             { value: hiddenCount, one: 'hidden', other: 'hidden', hideWhenZero: true },
           ]}
         />
+        <p className="cats-modules-note" data-testid="categories-modules-note">
+          Reward groups that switch with the game belong to a module: <SettingsLink section="modules" />.
+        </p>
 
         <AddCategoryControl
           busy={busy}

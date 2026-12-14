@@ -504,7 +504,6 @@ export type StreamCategoryRewardGroup = { id: string; name: string };
 export type SavedStreamCategory = TwitchCategorySuggestion & {
   hidden: boolean;
   tags: string[];
-  rewardGroups: StreamCategoryRewardGroup[];
 };
 
 export type StreamInfoUpdate = {
@@ -545,7 +544,6 @@ export type ViewerRewardCategory = {
   enabled: boolean;
   rewardCount: number;
   defaultBackgroundColor: string | null;
-  games: RewardStreamCategory[];
 };
 
 export type MediaKind = 'video' | 'audio';

@@ -383,6 +383,41 @@ describe('PATCH/DELETE /api/twitch/rewards/:id', () => {
     // And the membership was actually recorded.
     expect(readCategoryMember.get('r1')).toEqual({ categoryId });
   });
+
+  // C7: reward groups no longer list stream categories. Nothing ever switched a group by
+  // that list (a module does), so the field is refused, loudly, not silently stored.
+  test('PATCH a reward group with stream categories is refused and points to modules', async () => {
+    const categoryId = crypto.randomUUID();
+    const now = new Date().toISOString();
+    insertCategoryRow.run(categoryId, 'Group', 1, now, now);
+
+    const res = await fetch(url(`/api/twitch/reward-categories/${categoryId}`), {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ games: [{ id: '27471', name: 'Minecraft' }] }),
+    });
+    expect(res.status).toBe(400);
+    const body = await res.json() as { error?: string; message?: string };
+    expect(JSON.stringify(body)).toContain('module');
+    expect(twitchCalls('PATCH')).toHaveLength(0);
+  });
+
+  test('a reward group in the list carries no stream categories', async () => {
+    const categoryId = crypto.randomUUID();
+    const now = new Date().toISOString();
+    insertCategoryRow.run(categoryId, 'Group', 1, now, now);
+
+    const res = await fetch(url(`/api/twitch/reward-categories/${categoryId}`), {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: 'Renamed group' }),
+    });
+    expect(res.status).toBe(200);
+    const payload = await res.json() as { categories: Array<Record<string, unknown>> };
+    expect(payload.categories).toEqual([
+      { id: categoryId, name: 'Renamed group', enabled: true, rewardCount: 0, defaultBackgroundColor: null },
+    ]);
+  });
 });
 
 // C3: the one call that fulfills or refunds a redemption. fetch is stubbed: nothing
