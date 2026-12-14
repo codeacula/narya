@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import type { Action, ActionStep, Counter, TriggerAction, TriggerRunResult } from '../shared/api';
-import { disarmedReason, quickActionFace, triggerActionFacts, type QuickActionFacts, type QuickActionLive } from './quickActionFace';
+import { byGridOrder, disarmedReason, quickActionFace, triggerActionFacts, type QuickActionFacts, type QuickActionLive } from './quickActionFace';
 import { SOUNDS_COLLAPSED_COUNT, visibleSounds } from './ui/panels/SoundsRow';
 import { QuickActionButton } from './ui/panels/QuickActionsGrid';
 import { renderToStaticMarkup } from 'react-dom/server';
@@ -127,6 +127,19 @@ describe('trigger action facts', () => {
     expect(triggerActionFacts({ actions: [entry('quiet', 0), entry('banner', 1)] }, actions).heldScope).toBe('none');
     // With the Action list unknown there is nothing to say it waits in Media.
     expect(triggerActionFacts({ actions: [entry('loud', 0)] }, new Map()).heldScope).toBe('none');
+  });
+});
+
+describe('grid order', () => {
+  const button = (label: string, position: number | null) => ({ label, position });
+
+  test('placed buttons come first by position, then the rest by label', () => {
+    const buttons = [button('Zap', null), button('Quack 2', 1), button('Alpha', null), button('Dinosaur', 3), button('Quack 1', 0)];
+    expect([...buttons].sort(byGridOrder).map(entry => entry.label)).toEqual(['Quack 1', 'Quack 2', 'Dinosaur', 'Alpha', 'Zap']);
+  });
+
+  test('two buttons on the same position fall back to their labels', () => {
+    expect([button('b', 1), button('a', 1)].sort(byGridOrder).map(entry => entry.label)).toEqual(['a', 'b']);
   });
 });
 

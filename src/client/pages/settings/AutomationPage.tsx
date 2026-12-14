@@ -730,7 +730,8 @@ export function TriggerConfigFields({
             disabled={disabled}
             maxLength={60}
             placeholder="Hype train"
-            onChange={event => onChange({ ...draft, config: { label: event.target.value } })}
+            // Spread: a button's grid position rides along in config and must survive a rename.
+            onChange={event => onChange({ ...draft, config: { ...draft.config, label: event.target.value } })}
           />
           <small className="action-hint">Appears as a button on the dashboard and tablet Quick actions panel.</small>
         </label>

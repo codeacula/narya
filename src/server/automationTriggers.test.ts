@@ -183,6 +183,21 @@ describe('normalizeAutomationTriggerInput', () => {
     test('rejects an empty label', () => {
       expect(() => normalizeAutomationTriggerInput(input({ kind: 'manual', config: { label: '' } }))).toThrow('label');
     });
+
+    // A migrated pad keeps its place on the tablet through its grid position.
+    test('keeps a grid position as a whole number from 0, and survives a save round trip', () => {
+      const placed = createAutomationTrigger(input({ kind: 'manual', config: { label: 'Quack', position: 2.4 } }));
+      expect(placed.config).toEqual({ label: 'Quack', position: 2 });
+      expect(normalizeAutomationTriggerInput(input({ kind: 'manual', config: { label: 'x', position: -3 } })).config)
+        .toEqual({ label: 'x', position: 0 });
+      expect(getAutomationTrigger(placed.id)?.config).toEqual({ label: 'Quack', position: 2 });
+    });
+
+    test('no position (or null) stores none; a non-number is refused', () => {
+      expect(normalizeAutomationTriggerInput(input({ kind: 'manual', config: { label: 'x' } })).config).toEqual({ label: 'x' });
+      expect(normalizeAutomationTriggerInput(input({ kind: 'manual', config: { label: 'x', position: null } })).config).toEqual({ label: 'x' });
+      expect(() => normalizeAutomationTriggerInput(input({ kind: 'manual', config: { label: 'x', position: 'first' } }))).toThrow('position');
+    });
   });
 
   describe('redis_event', () => {

@@ -1733,7 +1733,11 @@ export type ChatPhraseTriggerConfig = {
 export type ViewerCommandTriggerConfig = { command: string; aliases: string[]; roles: TriggerRole[] };
 /** Private `/command` typed by the operator in the dashboard. Never sent to Twitch. */
 export type DashboardSlashTriggerConfig = { command: string; aliases: string[] };
-export type ManualTriggerConfig = { label: string };
+/**
+ * A button on the dashboard and tablet grid. `position` is its place in that grid
+ * (lowest first); a button without one comes after every placed button, by label.
+ */
+export type ManualTriggerConfig = { label: string; position?: number };
 export type ModuleLifecycleTriggerConfig = Record<string, never>;
 /** Bound to an app's declared event — see appExistsById/isDeclaredEvent (src/server/apps.ts). */
 export type RedisEventTriggerConfig = { appId: string; eventName: string };

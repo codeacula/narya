@@ -77,6 +77,17 @@ export function quickActionFace(action: QuickActionFacts, live: QuickActionLive)
 type ManualTrigger = Extract<AutomationTrigger, { kind: 'manual' }>;
 
 /**
+ * The button grid's order: placed buttons first, by position (a migrated pad keeps the
+ * place it had on the tablet), then every unplaced one by label.
+ */
+export function byGridOrder(a: { label: string; position: number | null }, b: { label: string; position: number | null }): number {
+  if (a.position !== null && b.position !== null && a.position !== b.position) return a.position - b.position;
+  if (a.position !== null && b.position === null) return -1;
+  if (a.position === null && b.position !== null) return 1;
+  return a.label.localeCompare(b.label);
+}
+
+/**
  * What a trigger's Actions tell the face: the counters they adjust and how much of the
  * trigger waits in the Media queue (and so is held while it is paused). Only enabled
  * trigger entries, enabled Actions and enabled steps count, which is what the executor

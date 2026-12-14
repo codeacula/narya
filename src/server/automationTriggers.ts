@@ -188,6 +188,17 @@ function normalizeAliases(value: unknown, prefix: '!' | '/', command: string): s
   return aliases;
 }
 
+const MAX_GRID_POSITION = 100_000;
+
+/** A manual button's place in the grid: absent (or null) = none; else a whole number from 0. */
+function normalizeGridPosition(value: unknown): number | null {
+  if (value === undefined || value === null) return null;
+  if (typeof value !== 'number' || !Number.isFinite(value)) {
+    throw new HttpRouteError(400, 'A button position must be a number.');
+  }
+  return Math.min(MAX_GRID_POSITION, Math.max(0, Math.round(value)));
+}
+
 function normalizeConfig(kind: AutomationTriggerKind, value: unknown): AutomationTriggerInput['config'] {
   const config = asRecord(value);
 
@@ -233,7 +244,8 @@ function normalizeConfig(kind: AutomationTriggerKind, value: unknown): Automatio
 
     case 'manual': {
       const label = requireText(config.label, MAX_LABEL_LENGTH, 'A manual trigger needs a label.');
-      return { label } satisfies ManualTriggerConfig;
+      const position = normalizeGridPosition(config.position);
+      return (position === null ? { label } : { label, position }) satisfies ManualTriggerConfig;
     }
 
     case 'module_activate':

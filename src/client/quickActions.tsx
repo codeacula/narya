@@ -6,7 +6,7 @@ import type { Action, AutomationTrigger, CategoryModulesResponse, Counter, Count
 import { getActions, getAutomationTriggers, getCategoryModules, getCounters, runAutomationTrigger } from './services/dashboard';
 import { useSocket } from './realtime';
 import { useLiveValueState } from './liveValue';
-import { triggerActionFacts, type HeldScope } from './quickActionFace';
+import { byGridOrder, triggerActionFacts, type HeldScope } from './quickActionFace';
 import { errorMessage } from './errors';
 
 export type QuickAction = {
@@ -21,6 +21,8 @@ export type QuickAction = {
   counterIds: string[];
   /** How much of the trigger waits in the Media queue ('none' when unknown). */
   heldScope: HeldScope;
+  /** Place in the grid (ManualTriggerConfig.position); null = after the placed ones, by label. */
+  position: number | null;
 };
 
 const NO_COUNTERS: CountersResponse = { counters: [] };
@@ -119,9 +121,10 @@ export function useQuickActions(): QuickActionsState {
         moduleId: trigger.moduleId,
         moduleName: trigger.moduleId ? moduleNames.get(trigger.moduleId) ?? 'Unknown module' : null,
         armed: trigger.moduleId === null || trigger.moduleId === activeModuleId,
+        position: typeof trigger.config.position === 'number' ? trigger.config.position : null,
         ...triggerActionFacts(trigger, actionsById),
       }))
-      .sort((a, b) => a.label.localeCompare(b.label));
+      .sort(byGridOrder);
   }, [triggers, modules, actionList]);
 
   const counterList = counterState.value.counters;
