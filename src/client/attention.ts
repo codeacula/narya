@@ -156,7 +156,27 @@ export function projectAttentionItems(input: {
   }
 
   items.sort((a, b) => b.at.localeCompare(a.at));
-  return items.slice(0, MAX_ITEMS);
+  // The cap trims only the event and chat rows. A pending AutoMod hold is never cut:
+  // Needs you is the only place to Allow or Deny one, so a raid's worth of newer rows
+  // must not push a hold out of reach.
+  let kept = 0;
+  return items.filter(item => item.source === 'automod' || kept++ < MAX_ITEMS);
+}
+
+/**
+ * The row the nav's "N held" alert brings into view: the first AutoMod hold in Needs
+ * you, in its popped-out window when it is popped out, else in the docked panel.
+ * Null when no hold row is rendered.
+ */
+export function findFirstHoldRow<T>(
+  root: { querySelector(selector: string): T | null },
+  attentionPopped: boolean,
+): T | null {
+  return root.querySelector(
+    attentionPopped
+      ? '.popwin[data-pop-id="attention"] .att-row--automod'
+      : '.panel[data-panel-id="attention"] .att-row--automod',
+  );
 }
 
 /**

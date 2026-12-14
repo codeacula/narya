@@ -4,7 +4,7 @@ import { AttentionDismissAll, AttentionPanel, AttentionSettingsButton, ChatInput
 import { useChecklistControls } from '../checklists';
 import { TweaksPanel, TweakSection } from '../ui/tweaks';
 import { OverlayBoundsToggle } from '../overlayPlaceholders';
-import { useAttention, useAttentionSettings } from '../attention';
+import { findFirstHoldRow, useAttention, useAttentionSettings } from '../attention';
 import type { AttentionActionDeps } from '../attentionRows';
 import { useChatFeed, type ChatFeedHelpers } from '../chatFeed';
 import { openViewerPopout } from '../viewerPopout';
@@ -94,6 +94,8 @@ export function DashboardPage({ initialPage = 'dashboard' }: { initialPage?: Das
   const [viewerLogin, setViewerLogin] = useState<string | null>(() => viewerLoginFromPath(window.location.pathname));
   const [tweaksOpen, setTweaksOpen] = useState(false);
   const [popped, setPopped] = useState<Record<string, PoppedState>>({});
+  // Bumped by the nav's "N held" alert; the effect below answers each bump once.
+  const [holdRevealRequest, setHoldRevealRequest] = useState(0);
   const [events, setEvents] = useState<StreamEvent[]>([]);
   const [status, setStatus] = useState<DashboardStatus>(EMPTY_STATUS);
   // False while `status` is still EMPTY_STATUS: its "no channel" and "OBS offline" are
@@ -635,6 +637,18 @@ export function DashboardPage({ initialPage = 'dashboard' }: { initialPage?: Das
     });
   };
 
+  // Answer the "N held" alert: once the dashboard shows, scroll the first hold row into
+  // view in whichever Needs you is showing (the popped-out window or the docked panel).
+  const poppedAttention = !!popped['attention'];
+  useEffect(() => {
+    if (holdRevealRequest === 0 || page !== 'dashboard') return;
+    const frame = requestAnimationFrame(() => {
+      findFirstHoldRow(document, poppedAttention)?.scrollIntoView({ block: 'nearest' });
+    });
+    return () => cancelAnimationFrame(frame);
+    // Only a new request scrolls; a later page or popout change must not.
+  }, [holdRevealRequest]);
+
   function slot(id: string, className = '') {
     const m = MODULES[id];
     if (!m) return null;
@@ -819,13 +833,9 @@ export function DashboardPage({ initialPage = 'dashboard' }: { initialPage?: Das
       title="Held messages awaiting review, in Needs you"
       onClick={() => {
         void changePage('dashboard').then(moved => {
-          if (!moved) return;
-          // Holds are rows in Needs you. Bring the first one into view (in the docked
-          // panel or its popped-out window, whichever is showing), after the dashboard
-          // has rendered.
-          requestAnimationFrame(() => {
-            document.querySelector('.att-row--automod')?.scrollIntoView({ block: 'nearest' });
-          });
+          // Holds are rows in Needs you. The effect below brings the first one into view
+          // once the dashboard has rendered.
+          if (moved) setHoldRevealRequest(n => n + 1);
         });
       }}
     >

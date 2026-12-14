@@ -12,6 +12,7 @@ const store = new Map<string, string>();
 
 import {
   DEFAULT_ATTENTION_TAG,
+  findFirstHoldRow,
   isAttentionAcked,
   loadAckedIds,
   loadAttentionSettings,
@@ -215,6 +216,58 @@ describe('projectAttentionItems: mentions, first messages, AutoMod', () => {
       id: 'automod:h1', source: 'automod', kind: 'automod', actor: 'Halcyon_Kid', login: 'halcyon_kid',
       detail: 'link to my discord', at: '2026-07-09T10:00:00Z', amount: null, targetId: 'h1',
     }]);
+  });
+
+  // Needs you is the only place to Allow or Deny a hold, so the 30-row cap must never
+  // push one out: a raid easily brings 30 first-time chatters.
+  test('the 30-row cap never cuts a pending hold, however many newer rows arrive', () => {
+    const chat: ChatEntry[] = Array.from({ length: 40 }, (_, i) => ({
+      ...chatEntry(`c${i}`, `raider${i}`, `hello ${i}`, `2026-07-09T11:${String(i).padStart(2, '0')}:00Z`),
+      highlight: 'first-ever' as const,
+    }));
+    const holds = [hold('h1', '2026-07-09T10:00:00Z'), hold('h2', '2026-07-09T10:05:00Z')];
+    const items = projectAttentionItems({ ...base, chat, automodHolds: holds });
+    // Every hold stays, and the cap still trims the chat rows to the newest 30.
+    expect(items.filter(i => i.source === 'automod').map(i => i.id)).toEqual(['automod:h2', 'automod:h1']);
+    const chatRows = items.filter(i => i.source === 'chat');
+    expect(chatRows).toHaveLength(30);
+    expect(chatRows[0]?.id).toBe('c39');
+    expect(chatRows[29]?.id).toBe('c10');
+    // Newest first, holds in their place by time (here, after the chat).
+    expect(items.slice(-2).map(i => i.id)).toEqual(['automod:h2', 'automod:h1']);
+  });
+
+  test('a hold newer than the 30th row keeps its place among them', () => {
+    const chat: ChatEntry[] = Array.from({ length: 35 }, (_, i) => ({
+      ...chatEntry(`c${i}`, `raider${i}`, `hello ${i}`, `2026-07-09T11:${String(i).padStart(2, '0')}:00Z`),
+      highlight: 'first-ever' as const,
+    }));
+    const items = projectAttentionItems({ ...base, chat, automodHolds: [hold('h1', '2026-07-09T11:30:30Z')] });
+    expect(items).toHaveLength(31);
+    expect(items.map(i => i.id).indexOf('automod:h1')).toBe(4);
+  });
+});
+
+describe('findFirstHoldRow (the nav "N held" alert)', () => {
+  function root(rows: Record<string, string>) {
+    const asked: string[] = [];
+    return { asked, querySelector: (selector: string) => { asked.push(selector); return rows[selector] ?? null; } };
+  }
+  const docked = '.panel[data-panel-id="attention"] .att-row--automod';
+  const popped = '.popwin[data-pop-id="attention"] .att-row--automod';
+
+  test('finds the hold in the docked Needs you', () => {
+    expect(findFirstHoldRow(root({ [docked]: 'docked-row' }), false)).toBe('docked-row');
+  });
+
+  test('finds the hold in the popped-out Needs you window, not the docked ghost', () => {
+    const r = root({ [popped]: 'popped-row' });
+    expect(findFirstHoldRow(r, true)).toBe('popped-row');
+    expect(r.asked).toEqual([popped]);
+  });
+
+  test('null when no hold row is rendered', () => {
+    expect(findFirstHoldRow(root({}), false)).toBeNull();
   });
 });
 

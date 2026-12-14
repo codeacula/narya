@@ -466,7 +466,7 @@ export function Panel({
 }) {
   if (popped) {
     return (
-      <div className={'panel ghost ' + className}>
+      <div className={'panel ghost ' + className} data-panel-id={id}>
         <div className="ghost-inner">
           <Icon name="popout" size={20} />
           <div className="gi-title">{title} · popped out</div>
@@ -477,7 +477,7 @@ export function Panel({
     );
   }
   return (
-    <div className={'panel ' + className}>
+    <div className={'panel ' + className} data-panel-id={id}>
       <div className="panel-head">
         <span className="panel-title">
           {dot && <span className="tdot" />}
@@ -551,6 +551,7 @@ export function PopWindow({
   return (
     <div
       className={'popwin' + (dragging ? ' dragging' : '')}
+      data-pop-id={id}
       style={{ left: pos.x, top: pos.y, width: pos.w, height: pos.h }}
     >
       <div className="popwin-head" onPointerDown={onPointerDown}>
