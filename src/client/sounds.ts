@@ -1,12 +1,8 @@
-import React from 'react';
-import type { MediaStop, SoundPlayback } from '../shared/api';
-import { useSocket } from './realtime';
-
-export const quackSoundSources = [
-  '/sounds/quacks/075176_duck-quack-40345.mp3',
-  '/sounds/quacks/duck-quack-112941.mp3',
-  '/sounds/quacks/duck-quacking-37392.mp3',
-];
+/**
+ * The operator's cue tones (mentions, whispers, the attention feed, AutoMod holds),
+ * synthesized in the dashboard and tablet. Stream audio is not here: clips and sounds
+ * play in /overlay/clips (`media:play`), and /overlay/sounds speaks TTS (tts.ts).
+ */
 
 /** Synthesized cue tone. Dashboard uses these for mentions, whispers, and the attention feed. */
 export function playTone(freq: number, durationMs: number, volume: number) {
@@ -48,73 +44,4 @@ export function playAttentionChime() {
 export function playAutomodAlert() {
   playTone(587, 120, 0.26);
   setTimeout(() => playTone(880, 170, 0.24), 130);
-}
-
-/** The parts of an <audio> element the sound bank drives (a fake in tests). */
-export type SoundElement = {
-  volume: number;
-  currentTime: number;
-  ontimeupdate: ((this: GlobalEventHandlers, ev: Event) => unknown) | null;
-  onended: ((this: GlobalEventHandlers, ev: Event) => unknown) | null;
-  play: () => Promise<void>;
-  pause: () => void;
-};
-
-/**
- * What /overlay/sounds plays: each `sound:play` on an element (a preloaded one for its
- * src, or a fresh one), with the asset's play limit, and every element still sounding
- * remembered so `media:stop` can silence all of them at once.
- */
-export function createSoundBank(elementFor: (src: string) => SoundElement) {
-  const sounding = new Set<SoundElement>();
-  return {
-    play(sound: SoundPlayback): SoundElement {
-      const audio = elementFor(sound.src);
-      audio.volume = Math.max(0, Math.min(1, sound.volume ?? 1));
-      audio.currentTime = 0;
-      // Elements are reused per src, so always overwrite: a replay without a limit
-      // must not inherit the last one's cut-off.
-      const limitMs = sound.maxDurationMs;
-      audio.ontimeupdate = limitMs
-        ? () => {
-          if (audio.currentTime * 1000 < limitMs) return;
-          audio.pause();
-          audio.ontimeupdate = null;
-          sounding.delete(audio);
-        }
-        : null;
-      audio.onended = () => { sounding.delete(audio); };
-      sounding.add(audio);
-      void audio.play().catch((err: unknown) => {
-        sounding.delete(audio);
-        console.error('Failed to play sound:', err);
-      });
-      return audio;
-    },
-    /** `media:stop`: pause everything still sounding. Returns how many were stopped. */
-    stopAll(): number {
-      const count = sounding.size;
-      for (const audio of sounding) {
-        audio.ontimeupdate = null;
-        audio.pause();
-        audio.currentTime = 0;
-      }
-      sounding.clear();
-      return count;
-    },
-    /** How many elements are sounding right now. */
-    size: () => sounding.size,
-  };
-}
-
-export function useSoundEvents(audioRefs: React.RefObject<Record<string, HTMLAudioElement | null>>) {
-  const [bank] = React.useState(() => createSoundBank(src => audioRefs.current?.[src] ?? new Audio(src)));
-  useSocket<SoundPlayback>(
-    'sound:play',
-    React.useCallback((sound) => { bank.play(sound); }, [bank]),
-  );
-  useSocket<MediaStop>(
-    'media:stop',
-    React.useCallback(() => { bank.stopAll(); }, [bank]),
-  );
 }

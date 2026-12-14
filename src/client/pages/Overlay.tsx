@@ -12,28 +12,19 @@ import { MusicPanel } from '../music';
 import { BottomBar, TopBar } from '../overlayBars';
 import { OverlayTextStage, useOverlayTextQueue } from '../overlayText';
 import { ShoutoutTicker, useSessionShoutouts } from '../shoutouts';
-import { quackSoundSources, useSoundEvents } from '../sounds';
 import { useStreamStatus } from '../streamStatus';
 import { useTtsEvents } from '../tts';
 import { useWindDownOverlay } from '../windDown';
 import { formatWindDownCountdown } from '../windDownCountdown';
 
+/**
+ * /overlay/sounds speaks TTS (`tts:speak`) and nothing else. Tablet sound pads used to
+ * play here too (`sound:play`); they are Manual buttons now and play in /overlay/clips
+ * (`media:play`) like every other clip or sound. The URL stays: it is in OBS.
+ */
 export function OverlaySoundsPage() {
-  const audioRefs = React.useRef<Record<string, HTMLAudioElement | null>>({});
-  useSoundEvents(audioRefs);
   useTtsEvents();
-  return (
-    <main className="sound-bank" aria-label="Sound playback overlay">
-      {quackSoundSources.map(src => (
-        <audio
-          key={src}
-          preload="auto"
-          ref={audio => { audioRefs.current[src] = audio; }}
-          src={src}
-        />
-      ))}
-    </main>
-  );
+  return <main className="sound-bank" aria-label="Speech playback overlay" />;
 }
 
 export function OverlayChatPage() {

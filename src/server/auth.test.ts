@@ -497,6 +497,11 @@ describe('overlay event scope', () => {
     expect(isOverlayEvent('media:play')).toBe(true);
   });
 
+  // Nothing sends sound:play since the tablet pads became Manual buttons (media:play).
+  test('the retired sound:play is no longer an overlay event', () => {
+    expect(isOverlayEvent('sound:play')).toBe(false);
+  });
+
   test('overlay connections never receive private or control-plane events', () => {
     expect(isOverlayEvent('whisper:message')).toBe(false);
     expect(isOverlayEvent('dashboard:status')).toBe(false);

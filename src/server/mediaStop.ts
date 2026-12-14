@@ -12,7 +12,7 @@ import { broadcast } from './realtime';
  * already (and remember that Stop all paused it), cut what each queue is playing, and
  * put that item back at the front of its queue, so it plays again from the start on
  * Resume all. Waiting items stay held. Every item it cut gets its own `playback:stop`.
- * Then `media:stop` tells `/overlay/sounds` to pause every sound and TTS line it started
+ * Then `media:stop` tells `/overlay/sounds` to pause every TTS line it started
  * and `/overlay/clips` to stop everything it is playing, including a video waiting for
  * the screen: that is what stops output no queue owns (tablet pads, Settings tests).
  *

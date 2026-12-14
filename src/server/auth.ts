@@ -88,7 +88,6 @@ const OVERLAY_EVENTS = new Set([
   'chat:message',
   'chat:moderated',
   'music:updated',
-  'sound:play',
   'media:play',
   // One timestamp: stop the sounds and clips already playing. The POST that sends it is
   // operator-only (/api/media/stop is not on OVERLAY_PATHS).

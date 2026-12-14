@@ -66,14 +66,6 @@ export type MusicInfo = {
   updatedAt: string;
 };
 
-export type SoundPlayback = {
-  id: string;
-  src: string;
-  volume?: number;
-  /** Stop playback this many ms in. Absent = play to the end. */
-  maxDurationMs?: number;
-};
-
 /**
  * `media:stop` (POST /api/media/stop, operator-only): stop every sound, clip and TTS line
  * playing on stream, and any clip waiting for the screen. Overlays obey it; nothing else
