@@ -388,7 +388,7 @@ export function getQueueParts(): QueueParts {
   return parts;
 }
 
-/** The real queues, in the shape producers (the executor, !tts) enqueue through. */
+/** The real queues, in the shape producers (the action executor) enqueue through. */
 export function playbackQueuePort(): {
   enqueue: PlaybackEngine['enqueue'];
   queueName: (queueId: string) => string | null;

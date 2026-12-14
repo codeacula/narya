@@ -61,7 +61,7 @@ export function itemTitle(item: PlaybackQueueItemView): string {
   return item.action?.name ?? item.label;
 }
 
-/** "Subs (twitch event)", but "Manual run" and "!tts (chat)" without repeating the kind. */
+/** "Subs (twitch event)", but "Manual run" without repeating the kind. */
 export function triggerText(trigger: { name: string; kind: string }): string {
   const kind = trigger.kind.replace(/_/g, ' ');
   return trigger.name.toLowerCase().includes(kind.toLowerCase()) ? trigger.name : `${trigger.name} (${kind})`;

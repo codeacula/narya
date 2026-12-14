@@ -5,15 +5,12 @@ import { getTriggerDispatcher } from './automation';
 import { db } from './db';
 import { clearPinnedCardForAuthor, clearPinnedCardForMessage, clearPinnedQuestion } from './pinnedCard';
 import { broadcast } from './realtime';
-import { speakInTtsQueue } from './queuedSpeech';
-import { playbackQueuePort } from './queues';
 import type { RuntimeState } from './runtime';
 import {
   getCurrentStreamSessionId,
   hasSeenChatterBefore,
   recordCurrentSessionChatter,
 } from './streamSession';
-import { speakText } from './tts';
 import { getTwitchChannel } from './twitchIdentity';
 import { isLoginIgnored } from './viewerIdentity';
 
@@ -273,16 +270,8 @@ export function handleChatMessage(
     return;
   }
 
-  const ttsMatch = /^!tts\s+(.+)/i.exec(message.trim());
-  if (ttsMatch?.[1]) {
-    const role = getRoleFromBadges(badgesRecord);
-    if (role === 'broadcaster' || role === 'moderator' || role === 'vip') {
-      // Waits its turn in the TTS queue (pausing TTS holds it), like a tts_speak step.
-      speakInTtsQueue(ttsMatch[1], { login: username }, { port: playbackQueuePort(), speak: speakText });
-    }
-  }
-
-  // Drives both viewer !commands and chat-phrase triggers. The dispatcher ignores
+  // Drives every viewer !command (!tts included: a seeded trigger and Action since 2026-12,
+  // never a branch here) and chat-phrase triggers. The dispatcher ignores
   // Narya's own bot login, deduplicates on the chat message id, and applies each
   // trigger's cooldowns, so a redelivered message cannot fire an Action twice.
   if (runtimeState) {

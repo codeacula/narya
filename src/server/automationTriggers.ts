@@ -19,6 +19,7 @@ import type {
   TriggerCondition,
   TriggerGatesResponse,
   TriggerRole,
+  TtsSpeakPayload,
   TwitchEventTriggerConfig,
   ViewerCommandTriggerConfig,
 } from '../shared/api';
@@ -27,6 +28,7 @@ import { normalizeProfileTag } from '../shared/viewerTags';
 import { appExistsById, isDeclaredEvent } from './apps';
 import { db, runOnce } from './db';
 import { handle, HttpRouteError } from './http';
+import { SEEDED_QUEUE_IDS } from './queues';
 import { CONDITIONS_UNREADABLE } from './triggerConditions';
 import type { TriggerDispatcher } from './triggerDispatcher';
 
@@ -707,11 +709,70 @@ function viewerCommandWordTaken(word: string): boolean {
 }
 
 /**
- * Idempotent via runOnce, and skipped when a trigger already answers to `!commands`:
- * an operator who built their own keeps it, and a second trigger on the same word
- * would answer every `!commands` twice.
+ * `!tts <text>`: a broadcaster, mod or VIP has Narya say a line. It used to be a branch
+ * in chat.ts plus a one-off queue producer (queuedSpeech.ts), with no run history, no
+ * editing, and no place in `!commands`. Now it is an ordinary trigger and Action, so
+ * there is exactly one path that speaks it.
+ *
+ * Cooldowns 0/0, as the built-in had none; the operator can add some. "Show in
+ * !commands" stays on, so mods and VIPs see it and plain viewers (whom the roles refuse)
+ * do not. The Action waits its turn in the TTS queue; if that queue was deleted, it has
+ * none and speaks at once, as the built-in did.
+ */
+export const SEED_TTS_COMMAND = {
+  actionName: 'Speak',
+  description: 'Say a line out loud through the speech engine. Usage: !tts <text>',
+  triggerName: 'TTS',
+  command: '!tts',
+  template: '{input}',
+  roles: ['broadcaster', 'mod', 'vip'] as TriggerRole[],
+} as const;
+
+export const SEED_TTS_COMMAND_MIGRATION = 'seed-builtin-viewer-command-tts';
+
+const queueExists = db.prepare('select 1 as present from queues where id = ?');
+const insertSeedActionWithQueue = db.prepare(`
+  insert into actions (id, name, description, enabled, queue_id, created_at, updated_at)
+  values (?, ?, ?, 1, ?, ?, ?)
+`);
+
+function seedTtsCommand(): void {
+  const seed = SEED_TTS_COMMAND;
+  // A viewer command already on !tts (the operator's own, enabled or not) would speak
+  // every line twice next to this one.
+  if (viewerCommandWordTaken(seed.command)) return;
+  const now = new Date().toISOString();
+  const actionId = crypto.randomUUID();
+  const queueId = queueExists.get(SEEDED_QUEUE_IDS.tts) ? SEEDED_QUEUE_IDS.tts : null;
+  insertSeedActionWithQueue.run(actionId, availableActionName(seed.actionName), seed.description, queueId, now, now);
+  const payload: TtsSpeakPayload = { template: seed.template };
+  insertSeedStep.run(crypto.randomUUID(), actionId, 'tts_speak', JSON.stringify(payload), now, now);
+  const triggerId = crypto.randomUUID();
+  insertTriggerRow.run(
+    triggerId,
+    'viewer_command',
+    seed.triggerName,
+    actionId,
+    null,
+    1,
+    JSON.stringify({ command: seed.command, aliases: [], roles: [...seed.roles] } satisfies ViewerCommandTriggerConfig),
+    JSON.stringify([]),
+    0,
+    0,
+    1,
+    now,
+    now,
+  );
+  insertTriggerActionRow.run(triggerId, actionId, 0, 1);
+}
+
+/**
+ * Idempotent via runOnce, and each command is skipped when a trigger already answers to
+ * its word: an operator who built their own keeps it, and a second trigger on the same
+ * word would answer it twice. Runs after the playback queues are seeded (index.ts).
  */
 export function seedBuiltInViewerCommands(): void {
+  runOnce(SEED_TTS_COMMAND_MIGRATION, seedTtsCommand);
   runOnce(SEED_COMMANDS_LIST_MIGRATION, () => {
     const seed = SEED_COMMANDS_LIST;
     if (viewerCommandWordTaken(seed.command)) return;

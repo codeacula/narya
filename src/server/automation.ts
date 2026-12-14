@@ -1,4 +1,4 @@
-import type { ActionExecutor } from './actionExecutor';
+import type { ActionExecutor, ActionExecutorDeps } from './actionExecutor';
 import { createActionExecutor } from './actionExecutor';
 import { getCategoryModule, getCategoryModulesResponse } from './categoryModules';
 import { createCommandsResolver } from './commandList';
@@ -34,6 +34,12 @@ export type AutomationOptions = {
    * (viewerRewards.ts). Tests stub it: they must never reach Twitch.
    */
   updateRedemptionStatus?: (ref: RedemptionRef, status: RedemptionStatusUpdate) => Promise<void>;
+  /**
+   * Seam for tests: what speaks a tts_speak line. Defaults to the speech engine (tts.ts).
+   * Tests stub it so nothing reaches a real engine; whether Speech is on still comes
+   * from the stored TTS settings.
+   */
+  speakText?: ActionExecutorDeps['speakText'];
 };
 
 /**
@@ -83,6 +89,7 @@ export function initAutomation(state: RuntimeState, options: AutomationOptions =
     // {commands}: read at render time against the same active module the dispatcher
     // arms triggers by, so the list matches what the viewer could fire.
     resolveCommands: createCommandsResolver({ getActiveModuleId }),
+    ...(options.speakText ? { speakText: options.speakText } : {}),
   });
   dispatcher = createTriggerDispatcher({
     runAction: (actionId, context, runOptions) => executor!.runAction(actionId, context, runOptions),

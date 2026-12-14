@@ -144,7 +144,7 @@ export type PlaybackQueueItemView = {
   plays: PlaybackQueuePlayPart[];
   /** The Action this item runs, when it is one. */
   action: { id: string; name: string } | null;
-  /** The trigger that fired it ("Manual run", a reward, `!tts`), when known. */
+  /** The trigger that fired it ("Manual run", a reward, the `!tts` viewer command), when known. */
   trigger: { name: string; kind: string } | null;
   /** The viewer it is for, when known. */
   viewer: { login: string | null; displayName: string | null } | null;
@@ -891,7 +891,7 @@ export type TtsPlayback = {
   audioBase64: string;
   mimeType: string;
   volume: number;
-  /** See MediaPlayback.queueItemId. Absent for !tts outside a queue and the Settings test. */
+  /** See MediaPlayback.queueItemId. Absent for a tts_speak with no queue and the Settings test. */
   queueItemId?: string;
 };
 

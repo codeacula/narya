@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, test } from 'bun:test';
+import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { DEFAULT_GLOBAL_COOLDOWN_MS, DEFAULT_USER_COOLDOWN_MS } from '../shared/api';
 import { createAction, getActionById, listActions } from './actions';
 import { createApp, declareAppEvent } from './apps';
@@ -10,6 +10,7 @@ import {
   listEnabledTriggersOfKind,
   normalizeAutomationTriggerInput,
   SEED_COMMANDS_LIST_MIGRATION,
+  SEED_TTS_COMMAND_MIGRATION,
   seedBuiltInSlashCommands,
   seedBuiltInViewerCommands,
   updateAutomationTrigger,
@@ -833,5 +834,101 @@ describe('seedBuiltInViewerCommands', () => {
     createAction({ name: 'Command list', description: '', enabled: true, steps: [{ type: 'obs_transition', enabled: true, delayMs: 0, payload: {} }] });
     expect(() => seedBuiltInViewerCommands()).not.toThrow();
     expect(getActionById(commandsTriggers()[0]!.actions[0]!.actionId)!.name).toBe('Command list (2)');
+  });
+});
+
+describe('seedBuiltInViewerCommands: !tts', () => {
+  type QueueRowDump = { id: string; name: string; position: number; paused: number; max_waiting: number | null; created_at: string; updated_at: string };
+  /** The TTS queue row as this file found it, put back after each case. */
+  let ttsQueueBefore: QueueRowDump | null = null;
+  const ttsQueueRow = () => db.prepare("select * from queues where id = 'tts'").get() as QueueRowDump | null;
+
+  beforeEach(() => {
+    db.exec(`delete from schema_migrations where id = '${SEED_TTS_COMMAND_MIGRATION}'`);
+    ttsQueueBefore = ttsQueueRow();
+    // Whatever earlier files left, the TTS queue is there (this file's own copy if not).
+    db.prepare("insert or ignore into queues (id, name, position, paused, created_at, updated_at) values ('tts', 'TTS', 2, 0, '', '')").run();
+  });
+
+  afterEach(() => {
+    db.exec("delete from queues where id = 'tts'");
+    if (ttsQueueBefore) {
+      const row = ttsQueueBefore;
+      db.prepare('insert into queues (id, name, position, paused, max_waiting, created_at, updated_at) values (?, ?, ?, ?, ?, ?, ?)')
+        .run(row.id, row.name, row.position, row.paused, row.max_waiting, row.created_at, row.updated_at);
+    }
+  });
+
+  function ttsTriggers() {
+    return listAutomationTriggers().filter(item => item.kind === 'viewer_command'
+      && (item.config.command === '!tts' || item.config.aliases.includes('!tts')));
+  }
+
+  test('seeds "Speak" (one tts_speak {input} on the TTS queue) behind a "TTS" trigger on !tts for broadcaster/mod/VIP, 0/0', () => {
+    seedBuiltInViewerCommands();
+
+    const [trigger, ...rest] = ttsTriggers();
+    expect(rest).toHaveLength(0);
+    if (trigger?.kind !== 'viewer_command') throw new Error('expected the seeded !tts trigger');
+    expect(trigger).toMatchObject({
+      name: 'TTS',
+      enabled: true,
+      moduleId: null,
+      conditions: [],
+      globalCooldownMs: 0,
+      userCooldownMs: 0,
+      showInCommands: true,
+      config: { command: '!tts', aliases: [], roles: ['broadcaster', 'mod', 'vip'] },
+    });
+    expect(trigger.actions).toEqual([{ actionId: trigger.actions[0]!.actionId, position: 0, enabled: true }]);
+
+    const action = getActionById(trigger.actions[0]!.actionId)!;
+    expect(action).toMatchObject({ name: 'Speak', enabled: true, queueId: 'tts' });
+    expect(action.description).toContain('!tts');
+    expect(action.steps).toHaveLength(1);
+    expect(action.steps[0]).toMatchObject({ type: 'tts_speak', enabled: true, delayMs: 0, payload: { template: '{input}' } });
+  });
+
+  test('is idempotent, and a deleted !tts stays deleted', () => {
+    seedBuiltInViewerCommands();
+    seedBuiltInViewerCommands();
+    expect(ttsTriggers()).toHaveLength(1);
+    expect(listActions().filter(action => action.name.startsWith('Speak'))).toHaveLength(1);
+
+    deleteAutomationTrigger(ttsTriggers()[0]!.id);
+    seedBuiltInViewerCommands();
+    expect(ttsTriggers()).toHaveLength(0);
+  });
+
+  test('skips when a viewer command already answers to !tts, as its command or an alias (enabled or not)', () => {
+    createAutomationTrigger(input({ kind: 'viewer_command', name: 'My TTS', config: { command: '!tts', aliases: [], roles: [] } }));
+    seedBuiltInViewerCommands();
+    expect(ttsTriggers().map(item => item.name)).toEqual(['My TTS']);
+    expect(listActions().filter(action => action.name.startsWith('Speak'))).toHaveLength(0);
+
+    db.exec('delete from automation_triggers');
+    db.exec(`delete from schema_migrations where id = '${SEED_TTS_COMMAND_MIGRATION}'`);
+    createAutomationTrigger(input({ kind: 'viewer_command', name: 'Say', enabled: false, config: { command: '!say', aliases: ['!tts'], roles: ['mod'] } }));
+    seedBuiltInViewerCommands();
+    expect(ttsTriggers().map(item => item.name)).toEqual(['Say']);
+  });
+
+  test('with the TTS queue deleted, the Action has no queue (it speaks at once)', () => {
+    db.exec("delete from queues where id = 'tts'");
+    seedBuiltInViewerCommands();
+    const action = getActionById(ttsTriggers()[0]!.actions[0]!.actionId)!;
+    expect(action.queueId).toBeNull();
+  });
+
+  test('a renamed TTS queue is still the one it uses (by id)', () => {
+    db.exec("update queues set name = 'Voice' where id = 'tts'");
+    seedBuiltInViewerCommands();
+    expect(getActionById(ttsTriggers()[0]!.actions[0]!.actionId)!.queueId).toBe('tts');
+  });
+
+  test('does not collide with an Action the operator already named "Speak"', () => {
+    createAction({ name: 'Speak', description: '', enabled: true, steps: [{ type: 'obs_transition', enabled: true, delayMs: 0, payload: {} }] });
+    expect(() => seedBuiltInViewerCommands()).not.toThrow();
+    expect(getActionById(ttsTriggers()[0]!.actions[0]!.actionId)!.name).toBe('Speak (2)');
   });
 });
