@@ -7,7 +7,7 @@ import { db } from './db';
 import { RuntimeState } from './runtime';
 import type { TwitchUserToken } from './runtime';
 import { getRewardSource, setRewardSource } from './rewardProvenance';
-import { fetchRewards, REWARD_SCOPE, registerViewerRewardRoutes, type TwitchRewardCredentials } from './viewerRewards';
+import { fetchRewards, REWARD_SCOPE, registerViewerRewardRoutes, updateTwitchRedemptionStatus, type TwitchRewardCredentials } from './viewerRewards';
 
 // --- fetch stub --------------------------------------------------------------
 // Modeled on src/server/twitch/api.test.ts: a host-aware globalThis.fetch swap
@@ -382,5 +382,40 @@ describe('PATCH/DELETE /api/twitch/rewards/:id', () => {
     expect(sent.is_paused).toBe(false);
     // And the membership was actually recorded.
     expect(readCategoryMember.get('r1')).toEqual({ categoryId });
+  });
+});
+
+// C3: the one call that fulfills or refunds a redemption. fetch is stubbed: nothing
+// reaches Twitch.
+describe('updateTwitchRedemptionStatus', () => {
+  test('PATCHes the redemption with its reward and broadcaster, and only the status', async () => {
+    saveAppConfig({ twitchChannel: 'tester', twitchClientId: 'cid', twitchClientSecret: 'secret' });
+    reloadAppConfig();
+    const state = new RuntimeState();
+    state.runtimeUserToken = { accessToken: 'user-access', refreshToken: 'user-refresh', scopes: [...REWARD_SCOPE], tokenType: 'bearer', expiresAtMs: null };
+    state.broadcasterId = 'bid';
+    installFetch(({ url, method }) => {
+      if (url.pathname === '/helix/channel_points/custom_rewards/redemptions' && method === 'PATCH') return jsonResponse({ data: [{}] });
+      return null;
+    });
+
+    await updateTwitchRedemptionStatus(state, 'reward-1', 'redemption-1', 'CANCELED');
+
+    expect(fetchCalls).toHaveLength(1);
+    const [call] = fetchCalls;
+    expect(call!.method).toBe('PATCH');
+    expect(Object.fromEntries(call!.url.searchParams)).toEqual({ id: 'redemption-1', broadcaster_id: 'bid', reward_id: 'reward-1' });
+    expect(JSON.parse(call!.body!)).toEqual({ status: 'CANCELED' });
+  });
+
+  test('a refusal (another app made the reward) rejects, for the caller to log and show', async () => {
+    saveAppConfig({ twitchChannel: 'tester', twitchClientId: 'cid', twitchClientSecret: 'secret' });
+    reloadAppConfig();
+    const state = new RuntimeState();
+    state.runtimeUserToken = { accessToken: 'user-access', refreshToken: 'user-refresh', scopes: [...REWARD_SCOPE], tokenType: 'bearer', expiresAtMs: null };
+    state.broadcasterId = 'bid';
+    installFetch(() => jsonResponse({ message: 'The ID in header Client-Id must match the client ID used to create the custom reward.' }, 403));
+
+    await expect(updateTwitchRedemptionStatus(state, 'reward-1', 'redemption-1', 'FULFILLED')).rejects.toThrow('Client-Id');
   });
 });

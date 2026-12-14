@@ -21,6 +21,8 @@ const { db } = await import('./db');
 const { createMediaAsset } = await import('./mediaAssets');
 const { getPlaybackEngine, getQueueParts, seedPlaybackQueues } = await import('./queues');
 const { RuntimeState } = await import('./runtime');
+const { setRewardSource, clearRewardSource } = await import('./rewardProvenance');
+const { naryaCreatedReward } = await import('./automation');
 
 const OWN_TABLES = ['automation_runs', 'trigger_overrides', 'automation_triggers', 'action_steps', 'actions', 'media_assets'];
 
@@ -154,5 +156,151 @@ describe('a queued Action through the real automation wiring', () => {
       [second, 'played', row().id],
       [first, 'stopped', row().id],
     ]);
+  });
+});
+
+/**
+ * C3 through the real wiring: the real dispatcher, executor and engine, with Twitch's
+ * Update Redemption Status stubbed (initAutomation's seam). Nothing reaches Twitch.
+ */
+describe('a Narya reward\'s redeem through the real automation wiring', () => {
+  type Call = { redemptionId: string; rewardId: string; status: string };
+  let calls: Call[];
+  let failNext: boolean;
+
+  beforeEach(() => {
+    clearOwnRows();
+    emitted.length = 0;
+    calls = [];
+    failNext = false;
+    db.exec('delete from queues');
+    db.exec("delete from schema_migrations where id = 'seed-playback-queues'");
+    seedPlaybackQueues();
+    getPlaybackEngine().dropAll();
+    initAutomation(new RuntimeState(), {
+      updateRedemptionStatus: async (ref, status) => {
+        calls.push({ ...ref, status });
+        if (failNext) {
+          failNext = false;
+          throw new Error('Twitch is down');
+        }
+      },
+    });
+    setRewardSource('reward-dino', 'narya');
+  });
+
+  afterEach(() => {
+    getPlaybackEngine().dropAll();
+    clearRewardSource('reward-dino');
+  });
+
+  afterAll(() => {
+    getPlaybackEngine().dropAll();
+    clearOwnRows();
+    // Leave the real wiring as other files expect it: Twitch's real updater, which
+    // without a signed-in token can only fail locally.
+    initAutomation(new RuntimeState());
+  });
+
+  function dinoRedeem() {
+    const asset = createMediaAsset({ label: 'dinosaur', kind: 'video', sourceType: 'local', src: '/clips/dinosaur.mp4', volume: 1, enabled: true });
+    const action = createAction({
+      name: 'Play: dinosaur', description: '', enabled: true,
+      steps: [{ type: 'play_media', enabled: true, delayMs: 0, payload: { assetIds: [asset.id], selection: 'first' } }],
+    });
+    createAutomationTrigger({
+      kind: 'reward', name: 'Dinosaur redeem', moduleId: null, enabled: true, globalCooldownMs: 0, userCooldownMs: 0,
+      config: { rewardId: 'reward-dino' }, actions: [{ actionId: action.id, position: 0, enabled: true }], conditions: [],
+    });
+  }
+  const media = () => getPlaybackEngine().snapshot().queues.find(queue => queue.id === 'media')!;
+  const tick = () => new Promise(resolve => setTimeout(resolve, 0));
+  const redeem = (n: number) => getTriggerDispatcher().handleRewardRedemption({
+    eventId: `msg-${n}`, rewardId: 'reward-dino', rewardTitle: 'Dinosaur', actor: 'Sorlus', login: 'sorlus',
+    redemptionId: `redemption-${n}`, redemptionStatus: 'unfulfilled',
+  });
+
+  test('only rewards Narya created are Narya\'s to mark', () => {
+    expect(naryaCreatedReward('reward-dino')).toBe(true);
+    setRewardSource('reward-hand', 'manual');
+    expect(naryaCreatedReward('reward-hand')).toBe(false);
+    expect(naryaCreatedReward('reward-never-seen')).toBe(false);
+    clearRewardSource('reward-hand');
+  });
+
+  test('the item shows pending, then fulfilled, after its ack; one FULFILLED call', async () => {
+    dinoRedeem();
+    await redeem(1);
+    expect(media().current!.redemption).toEqual({ id: 'redemption-1', status: 'pending', detail: null });
+    const part = emitted.find(entry => entry.event === 'media:play')!.queueItemId!;
+    getQueueParts().ack(part);
+    getQueueParts().ack(part);
+    await tick();
+    expect(calls).toEqual([{ redemptionId: 'redemption-1', rewardId: 'reward-dino', status: 'FULFILLED' }]);
+    expect(media().history[0]).toMatchObject({ outcome: 'played', redemption: { id: 'redemption-1', status: 'fulfilled' } });
+  });
+
+  test('Skip refunds it; Stop all does not, and the replay that plays fulfills it once', async () => {
+    dinoRedeem();
+    await redeem(1);
+    getPlaybackEngine().skip('media');
+    await tick();
+    expect(calls.map(call => [call.redemptionId, call.status])).toEqual([['redemption-1', 'CANCELED']]);
+    expect(media().history[0]).toMatchObject({ outcome: 'skipped', redemption: { status: 'refunded' } });
+
+    await redeem(2);
+    getPlaybackEngine().stopAll();
+    await tick();
+    expect(calls).toHaveLength(1);
+    getPlaybackEngine().resumeAll();
+    await tick();
+    const replayPart = emitted.filter(entry => entry.event === 'media:play').at(-1)!.queueItemId!;
+    getQueueParts().ack(replayPart);
+    await tick();
+    expect(calls.map(call => [call.redemptionId, call.status])).toEqual([['redemption-1', 'CANCELED'], ['redemption-2', 'FULFILLED']]);
+  });
+
+  test('a failed status update shows on the item and the next redeem still plays', async () => {
+    dinoRedeem();
+    await redeem(1);
+    await redeem(2);
+    failNext = true;
+    getQueueParts().ack(emitted.find(entry => entry.event === 'media:play')!.queueItemId!);
+    await tick();
+    // The next one started, untouched by the failure.
+    expect(media().current!.redemption).toMatchObject({ id: 'redemption-2', status: 'pending' });
+    expect(media().history[0]).toMatchObject({
+      outcome: 'played',
+      redemption: { status: 'error', detail: 'Could not mark it fulfilled on Twitch: Twitch is down' },
+    });
+    getQueueParts().ack(emitted.filter(entry => entry.event === 'media:play').at(-1)!.queueItemId!);
+    await tick();
+    expect(calls.map(call => call.status)).toEqual(['FULFILLED', 'FULFILLED']);
+    expect(media().history[0]).toMatchObject({ redemption: { id: 'redemption-2', status: 'fulfilled' } });
+  });
+
+  test('a reward Narya did not create is never touched', async () => {
+    clearRewardSource('reward-dino');
+    dinoRedeem();
+    await redeem(1);
+    expect(media().current!.redemption).toMatchObject({ id: 'redemption-1', status: 'untouched' });
+    getPlaybackEngine().skip('media');
+    await tick();
+    expect(calls).toEqual([]);
+  });
+
+  test('EventSub\'s event.id rides onto the run row and the queue item, and settles the redeem', async () => {
+    const { handleEventSubNotification } = await import('./eventsub');
+    dinoRedeem();
+    await handleEventSubNotification(new RuntimeState(), 'channel.channel_points_custom_reward_redemption.add', {
+      id: 'redemption-from-eventsub', status: 'unfulfilled', user_id: '42', user_name: 'Sorlus', user_login: 'sorlus',
+      user_input: '', reward: { id: 'reward-dino', title: 'Dinosaur' },
+    }, 'eventsub-message-1');
+    const run = db.prepare('select redemption_id as redemptionId, status from automation_runs').get() as { redemptionId: string; status: string };
+    expect(run).toEqual({ redemptionId: 'redemption-from-eventsub', status: 'queued' });
+    expect(media().current!.redemption).toMatchObject({ id: 'redemption-from-eventsub', status: 'pending' });
+    getPlaybackEngine().skip('media');
+    await tick();
+    expect(calls).toEqual([{ redemptionId: 'redemption-from-eventsub', rewardId: 'reward-dino', status: 'CANCELED' }]);
   });
 });

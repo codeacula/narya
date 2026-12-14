@@ -409,6 +409,32 @@ export async function deleteTwitchReward(credentials: TwitchRewardCredentials, r
   });
 }
 
+const REDEMPTIONS_URL = 'https://api.twitch.tv/helix/channel_points/custom_rewards/redemptions';
+
+/**
+ * Helix Update Redemption Status: FULFILLED, or CANCELED (which refunds the viewer). Twitch
+ * allows it only for a reward this app created and only while the redemption is
+ * UNFULFILLED; anything else is an error the caller logs (redemptionStatus.ts), never a
+ * reason to stop playback. Needs `channel:manage:redemptions` (REWARD_SCOPE), which the
+ * broadcaster sign-in already requests.
+ */
+export async function updateTwitchRedemptionStatus(
+  state: RuntimeState,
+  rewardId: string,
+  redemptionId: string,
+  status: 'FULFILLED' | 'CANCELED',
+): Promise<void> {
+  const credentials = await getTwitchActionCredentials(state, REWARD_SCOPE);
+  const params = new URLSearchParams({ id: redemptionId, broadcaster_id: credentials.broadcasterId, reward_id: rewardId });
+  await twitchFetch(`${REDEMPTIONS_URL}?${params.toString()}`, {
+    credentials,
+    method: 'PATCH',
+    body: { status },
+    errorMessage: `Twitch did not update the redemption to ${status}.`,
+    passthroughStatuses: [400, 401, 403, 404],
+  });
+}
+
 /** Local rows that must not outlive the Twitch reward: group membership and provenance.
  *  Called only after Twitch confirms the delete, so a failed delete leaves the reward
  *  attributed rather than orphaned. */

@@ -324,6 +324,10 @@ export async function handleEventSubNotification(
         actor: event.user_name as string,
         login: loginOf(event) ?? null,
         userInput,
+        // Narya's own rewards are fulfilled or refunded by how the run ends; `status` is
+        // `fulfilled` already for a reward that skips the request queue.
+        redemptionId,
+        redemptionStatus: typeof event.status === 'string' ? event.status : null,
       }));
       publishRedeem({
         sourceId: messageId, channel: channelOf(event),

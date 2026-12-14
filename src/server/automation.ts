@@ -3,10 +3,13 @@ import { createActionExecutor } from './actionExecutor';
 import { getCategoryModule, getCategoryModulesResponse } from './categoryModules';
 import { createCommandsResolver } from './commandList';
 import { resolveMediaAssetForPlayback } from './mediaAssets';
-import { playbackQueuePort } from './queues';
+import { getPlaybackEngine, playbackQueuePort } from './queues';
+import type { RedemptionPort, RedemptionRef, RedemptionStatusUpdate } from './redemptionStatus';
+import { getRewardSource } from './rewardProvenance';
 import type { RuntimeState } from './runtime';
 import type { TriggerDispatcher } from './triggerDispatcher';
 import { createTriggerDispatcher } from './triggerDispatcher';
+import { updateTwitchRedemptionStatus } from './viewerRewards';
 
 /**
  * Composition root for the automation platform.
@@ -24,8 +27,36 @@ import { createTriggerDispatcher } from './triggerDispatcher';
 let executor: ActionExecutor | null = null;
 let dispatcher: TriggerDispatcher | null = null;
 
-export function initAutomation(state: RuntimeState): void {
-  const getActiveModuleId = () => getCategoryModulesResponse().activeModuleId;
+export type AutomationOptions = {
+  /**
+   * Seam for tests: what sets a redemption's status on Twitch. Defaults to Helix
+   * (viewerRewards.ts). Tests stub it: they must never reach Twitch.
+   */
+  updateRedemptionStatus?: (ref: RedemptionRef, status: RedemptionStatusUpdate) => Promise<void>;
+};
+
+/**
+ * Twitch lets only the app that created a reward update its redemptions. Narya made the
+ * ones tagged 'narya' or with a registered app's name (it mints those for the app); a
+ * 'manual' reward was made on Twitch's dashboard, and an unknown one has no row at all.
+ */
+export function naryaCreatedReward(rewardId: string): boolean {
+  const source = getRewardSource(rewardId);
+  return source !== null && source !== 'manual';
+}
+
+export function initAutomation(state: RuntimeState, options: AutomationOptions = {}): void {
+  const getActiveModuleId = () => getActiveModuleIdNow();
+  const update = options.updateRedemptionStatus
+    ?? ((ref: RedemptionRef, status: RedemptionStatusUpdate) => updateTwitchRedemptionStatus(state, ref.rewardId, ref.redemptionId, status));
+  const redemptions: RedemptionPort = {
+    manages: naryaCreatedReward,
+    update,
+    // What happened shows on the item in the Queues panel (history included).
+    mark: (itemIds, redemption) => {
+      for (const itemId of itemIds) getPlaybackEngine().setRedemption(itemId, redemption);
+    },
+  };
   executor = createActionExecutor({
     resolveMedia: resolveMediaAssetForPlayback,
     state,
@@ -39,13 +70,20 @@ export function initAutomation(state: RuntimeState): void {
     resolveCommands: createCommandsResolver({ getActiveModuleId }),
   });
   dispatcher = createTriggerDispatcher({
-    runAction: (actionId, context, options) => executor!.runAction(actionId, context, options),
+    runAction: (actionId, context, runOptions) => executor!.runAction(actionId, context, runOptions),
     getActiveModuleId,
     getModuleName: moduleId => getCategoryModule(moduleId)?.name ?? null,
     // Loop prevention: without this, a send_chat step whose text matches its own
     // chat_phrase trigger would re-fire itself forever.
     getBotLogin: () => state.twitchBotLogin,
+    // Narya's own redeems are fulfilled when they play and refunded when they do not
+    // (redemptionStatus.ts).
+    redemptions,
   });
+}
+
+function getActiveModuleIdNow(): string | null {
+  return getCategoryModulesResponse().activeModuleId;
 }
 
 function requireInit<T>(value: T | null, name: string): T {

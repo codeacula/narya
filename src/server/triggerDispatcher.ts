@@ -35,6 +35,14 @@ import type { RunActionOptions } from './actionExecutor';
 import { buildTestContext, isTestSkipDetail, type TestValues } from '../shared/testRun';
 import { getResolvedTestValues } from './testValues';
 import { enforcedCooldowns } from '../shared/triggerCooldowns';
+import {
+  openRedemption,
+  partEndForOutcome,
+  partEndForRun,
+  type RedemptionPart,
+  type RedemptionPort,
+  type RedemptionTicket,
+} from './redemptionStatus';
 
 /**
  * The safe subset an inbound external event (a Redis trigger) is allowed to run:
@@ -65,6 +73,11 @@ export type TriggerDispatcherDeps = {
   /** Counters port, for the reserved /counter built-in. Seams for tests. */
   findCounterByKey?: (key: string) => Counter | null;
   adjustCounterByKey?: (key: string, mode: CounterAdjustMode, amount: number) => Counter | null;
+  /**
+   * Marks Narya's channel-point redemptions FULFILLED or CANCELED by how their run ended
+   * (redemptionStatus.ts). Absent = no status is ever changed (the dispatcher's tests).
+   */
+  redemptions?: RedemptionPort;
 };
 
 /** One Twitch alert-shaped event. `eventId` is the EventSub message id — the dedupe key. */
@@ -86,6 +99,10 @@ export type RewardRedemptionSignal = {
   actor: string;
   login?: string | null;
   userInput?: string;
+  /** Twitch's redemption id (EventSub `event.id`): carried onto the run and queue item. */
+  redemptionId?: string | null;
+  /** EventSub `event.status`: `unfulfilled`, or `fulfilled` for a reward that skips the queue. */
+  redemptionStatus?: string | null;
 };
 
 /**
@@ -150,8 +167,8 @@ export function formatRemaining(ms: number): string {
 }
 
 const insertRun = db.prepare(`
-  insert into automation_runs (id, trigger_id, dedupe_key, actor_login, status, detail, ran_at)
-  values (?, ?, ?, ?, ?, ?, ?)
+  insert into automation_runs (id, trigger_id, dedupe_key, actor_login, status, detail, ran_at, redemption_id)
+  values (?, ?, ?, ?, ?, ?, ?, ?)
 `);
 const finishRun = db.prepare('update automation_runs set status = ?, detail = ?, queue_item_ids = ? where id = ?');
 const lastRunAt = db.prepare('select ran_at as ranAt from automation_runs where trigger_id = ? order by ran_at desc limit 1');
@@ -347,6 +364,7 @@ export function createTriggerDispatcher(deps: TriggerDispatcherDeps): TriggerDis
     adjustCounterByKey = adjustCounterByKeyRow,
     loadTestValues = getResolvedTestValues,
     getModuleName = () => null,
+    redemptions,
   } = deps;
 
   /** A trigger with a moduleId is armed only while that module is the live one. */
@@ -431,10 +449,10 @@ export function createTriggerDispatcher(deps: TriggerDispatcherDeps): TriggerDis
    * legitimately match one chat message, and each must be allowed to claim the same
    * source event exactly once.
    */
-  function claim(runId: string, trigger: AutomationTrigger, eventId: string | null, actorLogin: string | null, at: Date): boolean {
+  function claim(runId: string, trigger: AutomationTrigger, eventId: string | null, actorLogin: string | null, at: Date, redemptionId: string | null): boolean {
     const dedupeKey = eventId ? `${trigger.id}:${eventId}` : null;
     try {
-      insertRun.run(runId, trigger.id, dedupeKey, actorLogin, PROVISIONAL_STATUS, PROVISIONAL_DETAIL, at.toISOString());
+      insertRun.run(runId, trigger.id, dedupeKey, actorLogin, PROVISIONAL_STATUS, PROVISIONAL_DETAIL, at.toISOString(), redemptionId);
       return true;
     } catch (error) {
       if (isUniqueViolation(error)) return false;
@@ -455,6 +473,9 @@ export function createTriggerDispatcher(deps: TriggerDispatcherDeps): TriggerDis
     allowedStepTypes?: ReadonlySet<ActionStepType>;
     /** A Settings test run: no run row, dry-run steps. See ManualRunOptions. */
     test?: boolean;
+    /** The channel-point redemption this run serves: its id goes on the run row and the
+     *  queue item, and each Action's ending counts toward its Twitch status. */
+    redemption?: { id: string; ticket: RedemptionTicket | null } | null;
   };
 
   /** A matched trigger either ran (a summary) or was gated (why not). */
@@ -503,9 +524,11 @@ export function createTriggerDispatcher(deps: TriggerDispatcherDeps): TriggerDis
     if (cooling) return gated(cooling.reason, { remainingMs: cooling.remainingMs });
 
     const runId = crypto.randomUUID();
+    const redemption = test ? null : options.redemption ?? null;
+    const ticket = redemption?.ticket ?? null;
     // A test writes no run row: automation_runs is the cooldown source, so a test
     // press would otherwise put the real trigger on cooldown with a fake viewer.
-    if (!test && !claim(runId, trigger, eventId, actorLogin, at)) return gated('duplicate');
+    if (!test && !claim(runId, trigger, eventId, actorLogin, at, redemption?.id ?? null)) return gated('duplicate');
     const finish = (status: AutomationRunStatus, detail: string, itemIds: string | null = null) => {
       if (!test) finishRun.run(status, detail.slice(0, MAX_DETAIL_LENGTH), itemIds, runId);
     };
@@ -519,27 +542,34 @@ export function createTriggerDispatcher(deps: TriggerDispatcherDeps): TriggerDis
 
     // The run's Actions, as its row tracks them. A queued Action's item reports back
     // when it leaves its queue (queueHooks), so the row moves from `queued` to how it
-    // ended; until `results` are final, a report is only recorded (written below).
-    let slots: RunSlot[] = [];
+    // ended; until `results` are final, a report is only recorded (written below). Each
+    // Action is also one part of the redemption, if this run serves one.
+    let slots: Array<RunSlot & { part: RedemptionPart | null }> = [];
     let written = false;
     const writeRow = () => {
       finish(runRowStatus(slots), runRowDetail(slots, detailPrefix), runItemIds(slots));
     };
     const runOne = (actionId: string): Promise<ActionRunResult> => {
-      const slot: RunSlot = { result: null, itemId: null, outcome: null, error: null };
+      const part = ticket?.part() ?? null;
+      const slot = { result: null, itemId: null, outcome: null, error: null, part } as RunSlot & { part: RedemptionPart | null };
       slots.push(slot);
       const options: RunActionOptions = test ? runOptions : {
         ...runOptions,
         runId,
+        ...(redemption ? { redemption: ticket?.view ?? { id: redemption.id, status: 'untouched', detail: null } } : {}),
         queueHooks: {
           settled: (itemId, outcome, error) => {
             slot.itemId = itemId;
             slot.outcome = outcome;
             slot.error = error;
+            part?.item(itemId);
+            part?.end(partEndForOutcome(outcome));
             if (written && slots.includes(slot)) writeRow();
           },
           requeued: (_previousId, itemId) => {
+            // Stop all: the item is held and will play, so the redemption waits for it.
             slot.itemId = itemId;
+            part?.item(itemId);
             if (written && slots.includes(slot)) writeRow();
           },
         },
@@ -547,7 +577,13 @@ export function createTriggerDispatcher(deps: TriggerDispatcherDeps): TriggerDis
       return runAction(actionId, context, options).then(result => {
         slot.result = result;
         if (result.queued && slot.itemId === null) slot.itemId = result.queued.itemId;
+        if (result.queued) part?.item(slot.itemId!);
+        // Ran at once (no queue), or skipped before it was ever queued.
+        else part?.end(partEndForRun(result.status));
         return result;
+      }, (error: unknown) => {
+        part?.end('refund');
+        throw error;
       });
     };
 
@@ -571,6 +607,7 @@ export function createTriggerDispatcher(deps: TriggerDispatcherDeps): TriggerDis
         const skipReason = detailOf(results[0]!);
         detailPrefix = `Override for ${actorLogin} skipped${skipReason ? ` (${skipReason})` : ''}; ran the base actions. `;
         // The skipped override queued nothing, so only the fallback's Actions count.
+        for (const slot of slots) slot.part?.discard();
         slots = [];
         results = await Promise.all(enabled.map(action => runOne(action.actionId)));
         status = rollUpActions(results);
@@ -701,7 +738,21 @@ export function createTriggerDispatcher(deps: TriggerDispatcherDeps): TriggerDis
       .filter(trigger => trigger.kind === 'reward' && trigger.config.rewardId === signal.rewardId)
       .map(trigger => ({ trigger, context }));
 
-    return invokeAll(candidates, { eventId: signal.eventId, actorLogin: login || null });
+    // One ticket per redemption, across every trigger it fires: its Twitch status is
+    // decided once every Action it ran (or queued) has ended (redemptionStatus.ts).
+    const redemptionId = signal.redemptionId?.trim() || null;
+    const ticket = redemptionId && redemptions && candidates.length > 0
+      ? openRedemption({ redemptionId, rewardId: signal.rewardId }, signal.redemptionStatus, redemptions)
+      : null;
+    try {
+      return await invokeAll(candidates, {
+        eventId: signal.eventId,
+        actorLogin: login || null,
+        redemption: redemptionId ? { id: redemptionId, ticket } : null,
+      });
+    } finally {
+      ticket?.close();
+    }
   }
 
   async function handleModuleLifecycle(
