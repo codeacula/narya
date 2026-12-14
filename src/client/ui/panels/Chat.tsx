@@ -511,8 +511,8 @@ export function ChatInput({ channel }: { channel: string }) {
     // sendChatMessage, so a typo like "/soutout bob" was published to chat.
     const task: Promise<unknown> = message.startsWith('/')
       ? runSlashCommand(message).then(result => {
-        // A rejected command (unknown, cooling down, missing an argument) resolves
-        // 200 with ok:false — surface it in the input, not as a thrown request.
+        // A rejected command (unknown, its module not active, a gate that stopped it)
+        // resolves 200 with ok:false — surface it in the input, not as a thrown request.
         if (!result.ok) throw new Error(result.message);
         return result;
       })

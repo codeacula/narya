@@ -1296,11 +1296,12 @@ function ConditionsEditor({
  * endpoint — they are separate resources, deliberately outside the trigger form's
  * draft/save cycle so an override edit cannot be lost to an unsaved trigger draft.
  */
-function TriggerOverridesSection({
+export function TriggerOverridesSection({
   triggerId,
   overrides,
   actions,
   disabled,
+  sharesCooldowns,
   onSave,
   onDelete,
   pending = false,
@@ -1309,6 +1310,8 @@ function TriggerOverridesSection({
   overrides: TriggerOverride[];
   actions: Action[];
   disabled: boolean;
+  /** The trigger's kind has cooldowns (hasCooldowns), so an override run counts against them. */
+  sharesCooldowns: boolean;
   onSave: (triggerId: string, input: TriggerOverrideInput) => Promise<boolean>;
   onDelete: (id: string) => Promise<boolean>;
   /** A trigger not saved yet: rows are held in the draft and saved with it, so Remove
@@ -1424,7 +1427,7 @@ function TriggerOverridesSection({
       <small className="action-hint">
         {pending ? 'Saved together with the trigger. ' : ''}
         If the override's action can't run (skipped), the trigger's normal action plays
-        instead. Cooldowns are shared with this trigger.
+        instead.{sharesCooldowns ? ' Cooldowns are shared with this trigger.' : ''}
       </small>
     </div>
   );
@@ -1640,6 +1643,7 @@ function TriggerEditor({
               overrides={overrides}
               actions={actions}
               disabled={saving || overrideBusy}
+              sharesCooldowns={hasCooldowns(draft)}
               onSave={onSaveOverride}
               onDelete={onDeleteOverride}
             />
@@ -1650,6 +1654,7 @@ function TriggerEditor({
               overrides={pendingOverrideRows(pendingOverrides)}
               actions={actions}
               disabled={saving}
+              sharesCooldowns={hasCooldowns(draft)}
               pending
               onSave={async (_triggerId, input) => { onPendingOverrides(upsertPendingOverride(pendingOverrides, input)); return true; }}
               onDelete={async id => { onPendingOverrides(removePendingOverride(pendingOverrides, id)); return true; }}

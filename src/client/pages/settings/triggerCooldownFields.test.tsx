@@ -2,7 +2,9 @@ import { describe, expect, test } from 'bun:test';
 import { renderToStaticMarkup } from 'react-dom/server';
 import type { AutomationTriggerKind, ViewerReward } from '../../../shared/api';
 import { COOLDOWN_DROPS_NOTE, describeCooldowns, rewardLimitFacts, type TriggerDraft } from './automation';
-import { CooldownFields, newTrigger, TriggerConfigFields } from './AutomationPage';
+import { CooldownFields, newTrigger, TriggerConfigFields, TriggerOverridesSection } from './AutomationPage';
+import { ConfirmProvider } from '../../ui/confirm';
+import { DirtyGuardProvider } from '../../ui/dirtyGuard';
 
 /**
  * C2: the editor shows only the cooldowns a kind has (the dispatcher's own rule,
@@ -139,5 +141,30 @@ describe('the list row names only the cooldowns that apply', () => {
       .toBe('cooldown 30s, 1m per viewer');
     expect(describeCooldowns({ ...base, kind: 'twitch_event', config: { eventKind: 'follow' } })).toBe('1m per viewer');
     expect(describeCooldowns({ ...base, kind: 'twitch_event', config: { eventKind: 'sub' } })).toBe('');
+  });
+});
+
+// The per-viewer override hint said "Cooldowns are shared with this trigger." on reward
+// and sub/cheer/raid editors too, which have no cooldowns at all since C2.
+describe('the per-viewer override hint', () => {
+  const overrides = (sharesCooldowns: boolean) => renderToStaticMarkup(
+    <ConfirmProvider>
+      <DirtyGuardProvider>
+        <TriggerOverridesSection
+          triggerId="t1"
+          overrides={[]}
+          actions={[]}
+          disabled={false}
+          sharesCooldowns={sharesCooldowns}
+          onSave={async () => true}
+          onDelete={async () => true}
+        />
+      </DirtyGuardProvider>
+    </ConfirmProvider>,
+  );
+
+  test('mentions shared cooldowns only on a kind that has them', () => {
+    expect(overrides(true)).toContain('Cooldowns are shared with this trigger.');
+    expect(overrides(false)).not.toContain('Cooldowns');
   });
 });
