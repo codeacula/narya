@@ -242,7 +242,7 @@ function SettingsBody({
         />
       );
     case 'apps':
-      return <AppsPage />;
+      return <AppsPage statusKnown={freshness !== 'unknown'} redisConnected={status.redisConnected} />;
     case 'golive':
       return <><SettingsHeader section="golive" /><GoLiveSection /></>;
     case 'winddown':

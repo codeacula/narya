@@ -16,6 +16,7 @@ import { listFace } from './listState';
 import { errorMessage } from '../../errors';
 import { useDirtyGuard } from '../../ui/dirtyGuard';
 import { EmptyState } from '../../ui/emptyState';
+import { RedisSection } from './RedisSection';
 
 /**
  * An app's declared inbound event names: what a redis_event trigger's event picker
@@ -344,7 +345,11 @@ function AppTokenControls({
  * disable (see apps.ts), so a disabled app's redeems still carry its name in history
  * rather than losing provenance.
  */
-export function AppsPage() {
+/**
+ * Apps, under Advanced: the Redis connection first (apps reach Narya only through it),
+ * then the registered apps.
+ */
+export function AppsPage({ statusKnown = false, redisConnected = false }: { statusKnown?: boolean; redisConnected?: boolean } = {}) {
   const [apps, setApps] = useState<App[]>([]);
   const [name, setName] = useState('');
   const [loading, setLoading] = useState(true);
@@ -419,6 +424,8 @@ export function AppsPage() {
       />
 
       <SettingsStatus message={message} error={error} />
+
+      <RedisSection statusKnown={statusKnown} redisConnected={redisConnected} />
 
       <form className="counter-editor" onSubmit={handleCreate}>
         <label className="field settings-wide-field">

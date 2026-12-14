@@ -176,7 +176,6 @@ export function ConnectionsSettingsPage({
       <ConnectionsSection
         statusKnown={!unknown}
         eventSubConnected={status.eventSubConnected}
-        redisConnected={status.redisConnected}
       />
     </>
   );

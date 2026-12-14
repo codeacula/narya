@@ -156,7 +156,7 @@ export const SETTINGS_SECTIONS: ReadonlyArray<SettingsSection> = [
     label: 'Connections',
     title: 'Connections',
     blurb: 'Sign in to Twitch, then point Narya at OBS and Discord. Saving reconnects only the service you changed — no restart.',
-    keywords: ['twitch', 'obs', 'discord', 'sign in', 'oauth', 'credentials', 'redis', 'channel'],
+    keywords: ['twitch', 'obs', 'discord', 'sign in', 'oauth', 'credentials', 'channel'],
   },
   {
     id: 'rewards',
@@ -171,8 +171,8 @@ export const SETTINGS_SECTIONS: ReadonlyArray<SettingsSection> = [
     group: 'advanced',
     label: 'Apps',
     title: 'Apps',
-    blurb: 'External apps allowed to publish onto the Redis event bus. \'narya\' and \'manual\' are reserved source names; register anything else here, then tag it on a reward in Viewer rewards.',
-    keywords: ['redis', 'external', 'token', 'events'],
+    blurb: 'External apps that trade events with Narya over Redis: the Redis connection, then the apps allowed on it. \'narya\' and \'manual\' are reserved source names; register anything else here, then tag it on a reward in Viewer rewards.',
+    keywords: ['redis', 'external', 'token', 'events', 'event bus'],
   },
   {
     id: 'modules',

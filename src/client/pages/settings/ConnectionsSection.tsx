@@ -1,6 +1,5 @@
 import React, { useEffect, useState } from 'react';
 import { Icon } from '../../ui/icons';
-import { SettingsLink } from '../../ui/settingsLink';
 import type { AppConfig } from '../../../shared/api';
 import { getAppConfig, updateAppConfig } from '../../services/dashboard';
 import { errorMessage } from '../../errors';
@@ -28,10 +27,6 @@ type AppConfigForm = {
   musicPollIntervalMs: number;
   musicPlayerctlPlayer: string;
   soundVolume: number;
-  // Write-only: the server never returns the URL itself, only whether one is stored.
-  redisUrl: string;
-  redisConfigured: boolean;
-  clearRedisUrl: boolean;
 };
 
 function appConfigToForm(config: AppConfig): AppConfigForm {
@@ -54,9 +49,6 @@ function appConfigToForm(config: AppConfig): AppConfigForm {
     musicPollIntervalMs: config.musicPollIntervalMs,
     musicPlayerctlPlayer: config.musicPlayerctlPlayer,
     soundVolume: config.soundVolume,
-    redisUrl: '',
-    redisConfigured: config.redisConfigured,
-    clearRedisUrl: false,
   };
 }
 
@@ -79,23 +71,23 @@ const EMPTY_APP_CONFIG_FORM: AppConfigForm = {
   musicPollIntervalMs: 2000,
   musicPlayerctlPlayer: '',
   soundVolume: 0.2,
-  redisUrl: '',
-  redisConfigured: false,
-  clearRedisUrl: false,
 };
 
+/**
+ * Twitch, OBS and Discord credentials, the channel, and music polling. The Redis URL is
+ * on the Apps page (RedisSection.tsx), with the apps that use it; this form never sends
+ * it, so saving here cannot change it.
+ */
 export function ConnectionsSection({
   statusKnown,
   eventSubConnected,
-  redisConnected,
 }: {
   /**
-   * False until the dashboard has heard a status. Before then `eventSubConnected` and
-   * `redisConnected` are placeholders, and the "offline" alerts would state them as fact.
+   * False until the dashboard has heard a status. Before then `eventSubConnected` is a
+   * placeholder, and the "offline" alert would state it as fact.
    */
   statusKnown: boolean;
   eventSubConnected: boolean;
-  redisConnected: boolean;
 }) {
   const {
     draft: appConfigForm,
@@ -165,8 +157,6 @@ export function ConnectionsSection({
       musicPollIntervalMs: appConfigForm.musicPollIntervalMs,
       musicPlayerctlPlayer: appConfigForm.musicPlayerctlPlayer,
       soundVolume: appConfigForm.soundVolume,
-      redisUrl: appConfigForm.redisUrl || undefined,
-      clearRedisUrl: appConfigForm.clearRedisUrl,
     })
       .then(config => {
         resetAppConfigForm(appConfigToForm(config));
@@ -217,25 +207,6 @@ export function ConnectionsSection({
           <span>
             Twitch app credentials are set but Twitch EventSub is offline. Use “Login with Twitch”
             above to authorize, then events will start flowing.
-          </span>
-        </div>
-      )}
-      {face === 'form' && !appConfigForm.redisConfigured && (
-        <div className="settings-alert settings-alert--info">
-          <Icon name="info" className="settings-alert-icon" aria-hidden="true" />
-          <span>
-            Redis is optional. Set a Redis URL below to publish redeems and other events onto a
-            stream for external apps (see <SettingsLink section="apps" />) to consume — Narya works exactly the
-            same without it.
-          </span>
-        </div>
-      )}
-      {face === 'form' && statusKnown && appConfigForm.redisConfigured && !redisConnected && (
-        <div className="settings-alert settings-alert--warn">
-          <Icon name="alert" className="settings-alert-icon" aria-hidden="true" />
-          <span>
-            Redis is configured but offline — check the URL and credentials. Events are not
-            being published until the connection recovers.
           </span>
         </div>
       )}
@@ -376,34 +347,6 @@ export function ConnectionsSection({
               </label>
             )}
           </div>
-        </div>
-
-        <div>
-          <label className="field">
-            <span>Redis URL</span>
-            <input
-              type="password"
-              value={appConfigForm.redisUrl}
-              disabled={appConfigLoading || appConfigSaving || appConfigForm.clearRedisUrl}
-              placeholder={appConfigForm.redisConfigured ? 'Configured — leave blank to keep' : 'redis://127.0.0.1:6379'}
-              onChange={event => setAppConfigForm(current => ({ ...current, redisUrl: event.target.value, clearRedisUrl: false }))}
-            />
-            <small className="field-note">
-              Optional. Publishes reward redeems and other events onto a Redis stream for
-              registered apps (<SettingsLink section="apps" />) to consume.
-            </small>
-          </label>
-          {appConfigForm.redisConfigured && (
-            <label className="command-enabled secret-clear">
-              <input
-                type="checkbox"
-                checked={appConfigForm.clearRedisUrl}
-                disabled={appConfigLoading || appConfigSaving}
-                onChange={event => setAppConfigForm(current => ({ ...current, clearRedisUrl: event.target.checked, redisUrl: '' }))}
-              />
-              <span>Clear stored Redis URL</span>
-            </label>
-          )}
         </div>
 
         <div className="llm-settings-grid">
