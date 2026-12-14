@@ -2334,6 +2334,16 @@ button.settings-item-row.is-selected .settings-item-main b { color: var(--fg-acc
 .ctrl-media-section { flex-wrap: wrap; align-items: center; }
 /* Wind-down shares the same wrap-and-warning layout as the Media pause. */
 .ctrl-winddown-section { flex-wrap: wrap; align-items: center; }
+/* Stop all / Resume all: the same wrap-and-warning layout; Resume all is gold like the
+   paused Media button, since it is what lets held redeems play. */
+.ctrl-stopall-section { flex-wrap: wrap; align-items: center; }
+.ctrl-stopall-buttons { display: flex; flex-wrap: wrap; gap: 6px; }
+.ctrl-resume-all,
+.ctrl-resume-all:hover:not(:disabled) {
+  border-color: var(--warning-border);
+  background: var(--warning-bg);
+  color: var(--warning-fg);
+}
 .ctrl-toggle {
   display: flex;
   align-items: center;

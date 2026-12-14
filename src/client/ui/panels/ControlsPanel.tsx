@@ -6,7 +6,7 @@ import { usePinnedCardControls } from '../../pinnedCard';
 import { useToast } from '../notifications';
 import { sceneLabel, switchableScenes } from '../../scenes';
 import { mediaPauseLabel, mediaPausedLine, NO_MEDIA_QUEUE, useMediaPause, type MediaPause } from '../../mediaPause';
-import type { PlaybackQueuesController } from '../../playbackQueues';
+import { useStopAll, type PlaybackQueuesController } from '../../playbackQueues';
 import { useWindDown } from '../../windDown';
 import { useDirtyGuard } from '../dirtyGuard';
 import { ControlProblem } from '../controlProblem';
@@ -192,7 +192,47 @@ export function ControlsPanel({
       <div className="lc-section lc-switches">
         <WindDownToggle />
         <MediaPauseToggle media={media} />
+        <StopAllControl queues={playbackQueues} />
       </div>
+    </div>
+  );
+}
+
+/**
+ * Stop all, a hold: what each queue plays goes back to the front of it, every queue that
+ * was playing pauses, and the overlays stop everything (pads and Settings tests too).
+ * Resume all shows while Stop all holds a queue, and resumes only those: a queue you had
+ * paused yourself stays paused.
+ */
+function StopAllControl({ queues }: { queues: PlaybackQueuesController }) {
+  const { held, line, stopping, resuming, error, stopAll, resumeAll } = useStopAll(queues);
+  return (
+    <div className="ctrl-section ctrl-stopall-section">
+      <span className="ctrl-label">all output</span>
+      <div className="ctrl-stopall-buttons">
+        <button
+          type="button"
+          className="modbtn ctrl-stop-all"
+          disabled={stopping}
+          title="Stop what is playing, put it back at the front of its queue, and pause every queue"
+          onClick={event => stopAll(event.detail)}
+        >
+          <span aria-hidden="true">■</span> Stop all
+        </button>
+        {held ? (
+          <button
+            type="button"
+            className="modbtn ctrl-resume-all"
+            disabled={resuming}
+            title="Resume the queues Stop all paused"
+            onClick={event => resumeAll(event.detail)}
+          >
+            <span aria-hidden="true">▶</span> Resume all
+          </button>
+        ) : null}
+      </div>
+      {line ? <p className="ctrl-inline-warning" role="status">{line}. What was cut plays again first.</p> : null}
+      <ControlProblem unreadable={null} error={error} />
     </div>
   );
 }

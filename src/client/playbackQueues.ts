@@ -3,6 +3,7 @@ import type {
   PlaybackQueueHistoryItem,
   PlaybackQueueItemView,
   PlaybackQueueOutcome,
+  PlaybackQueueRedemptionStatus,
   PlaybackQueuesState,
   PlaybackQueueView,
 } from '../shared/api';
@@ -13,8 +14,10 @@ import {
   getPlaybackQueues,
   pausePlaybackQueue,
   removePlaybackQueueItem,
+  resumeAllPlaybackQueues,
   resumePlaybackQueue,
   skipPlaybackQueue,
+  stopAllMedia,
 } from './services/dashboard';
 
 /**
@@ -93,6 +96,46 @@ export const OUTCOME_TONES: Record<PlaybackQueueOutcome, 'good' | 'warn' | 'bad'
   cleared: 'off',
   stopped: 'off',
 };
+
+/** The queues Stop all paused and Resume all will resume, in queue order. */
+export function heldQueues(state: PlaybackQueuesState): PlaybackQueueView[] {
+  return state.queues.filter(queue => queue.paused && queue.heldByStopAll);
+}
+
+/** "Media", "Alerts and Media", "Alerts, Media and Speech". */
+function nameList(names: string[]): string {
+  return names.length <= 1 ? (names[0] ?? '') : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`;
+}
+
+/**
+ * What Stop all is holding, for the line beside Resume all: "Stop all paused Alerts and
+ * Media · 3 waiting" (a cut item counts: it went back to the front). Null when Stop all
+ * holds nothing, which is when Resume all is hidden.
+ */
+export function holdLine(state: PlaybackQueuesState): string | null {
+  const held = heldQueues(state);
+  if (held.length === 0) return null;
+  const waiting = held.reduce((sum, queue) => sum + queue.waiting.length, 0);
+  return `Stop all paused ${nameList(held.map(queue => queue.name))}${waiting > 0 ? ` · ${waiting} waiting` : ''}`;
+}
+
+/** How a queued redeem's Twitch status reads on its item. */
+export const REDEMPTION_LABELS: Record<PlaybackQueueRedemptionStatus, string> = {
+  pending: 'marked in Twitch when it ends',
+  fulfilled: 'fulfilled in Twitch',
+  refunded: 'refunded (canceled in Twitch)',
+  unconfirmed: "not confirmed — left in Twitch's queue",
+  untouched: 'left as is (not a Narya reward, or Twitch already fulfilled it)',
+  error: 'Twitch did not take the status change',
+};
+
+/** The item's redeem line, or null when no redeem is behind it. */
+export function redemptionText(item: Pick<PlaybackQueueItemView, 'redemption'>): string | null {
+  const redemption = item.redemption;
+  if (!redemption) return null;
+  const label = REDEMPTION_LABELS[redemption.status];
+  return redemption.detail ? `${label}: ${redemption.detail}` : label;
+}
 
 /** "3 waiting" while paused; null otherwise (the list says it). */
 export function heldCount(queue: PlaybackQueueView): string | null {
@@ -190,10 +233,14 @@ export function createInFlightGuard() {
 
 export type QueueCommand =
   | { kind: 'pause' | 'resume' | 'skip' | 'clear'; queueId: string }
-  | { kind: 'remove'; queueId: string; itemId: string };
+  | { kind: 'remove'; queueId: string; itemId: string }
+  /** Every queue at once: Stop all (a hold) and Resume all (only what Stop all paused). */
+  | { kind: 'stop-all' | 'resume-all' };
 
 export function commandKey(command: QueueCommand): string {
-  return command.kind === 'remove' ? `remove:${command.queueId}:${command.itemId}` : `${command.kind}:${command.queueId}`;
+  if (!('queueId' in command)) return command.kind;
+  if (command.kind === 'remove') return `remove:${command.queueId}:${command.itemId}`;
+  return `${command.kind}:${command.queueId}`;
 }
 
 function send(command: QueueCommand): Promise<PlaybackQueuesState> {
@@ -203,6 +250,8 @@ function send(command: QueueCommand): Promise<PlaybackQueuesState> {
     case 'skip': return skipPlaybackQueue(command.queueId);
     case 'clear': return clearPlaybackQueue(command.queueId);
     case 'remove': return removePlaybackQueueItem(command.queueId, command.itemId);
+    case 'stop-all': return stopAllMedia().then(result => result.queues);
+    case 'resume-all': return resumeAllPlaybackQueues();
   }
 }
 
@@ -268,6 +317,57 @@ export function usePlaybackQueues(): PlaybackQueuesController {
   const clearError = React.useCallback(() => setError(null), []);
 
   return { state: live.value, status: live.status, stale: live.stale, retry: live.retry, pending, error, clearError, run, request };
+}
+
+export type StopAllControls = {
+  /** Stop all is holding queues: show Resume all. */
+  held: boolean;
+  /** holdLine(): what it holds, or null. */
+  line: string | null;
+  stopping: boolean;
+  resuming: boolean;
+  error: string | null;
+  clearError: () => void;
+  stopAll: (detail?: number) => void;
+  resumeAll: (detail?: number) => void;
+};
+
+/**
+ * Stop all and Resume all for the dashboard and the tablet, on the page's one queues
+ * controller. Once-guarded (a double-click sends once). A failure goes to `onError`
+ * when given, else to `error`; never to the queue panel's own error.
+ */
+export function useStopAll(queues: PlaybackQueuesController, onError?: (message: string) => void): StopAllControls {
+  const guard = React.useRef(createInFlightGuard());
+  const [error, setError] = React.useState<string | null>(null);
+  const { request, pending, state } = queues;
+
+  const send = React.useCallback((kind: 'stop-all' | 'resume-all', detail: number, fallback: string) => {
+    if (!guard.current.tryStart(kind, detail)) return;
+    setError(null);
+    request({ kind })
+      .catch((caught: unknown) => {
+        const message = errorMessage(caught, fallback);
+        if (onError) onError(message);
+        else setError(message);
+      })
+      .finally(() => guard.current.done(kind));
+  }, [request, onError]);
+
+  const stopAll = React.useCallback((detail = 1) => send('stop-all', detail, 'Could not stop everything'), [send]);
+  const resumeAll = React.useCallback((detail = 1) => send('resume-all', detail, 'Could not resume the queues'), [send]);
+  const clearError = React.useCallback(() => setError(null), []);
+  const line = holdLine(state);
+  return {
+    held: line !== null,
+    line,
+    stopping: pending.has('stop-all'),
+    resuming: pending.has('resume-all'),
+    error,
+    clearError,
+    stopAll,
+    resumeAll,
+  };
 }
 
 /** A clock that ticks once a second while `active`, for elapsed times. */

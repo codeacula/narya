@@ -366,8 +366,15 @@ input:checked + .tb-switch::after { left: 18px; background: var(--ivory-50); }
   color: var(--fg-2);
 }
 .tb-pad--more::before,
-.tb-pad--stop::before { display: none; }
-.tb-pads-section.is-dimmed .tb-pad:not(.tb-pad--stop) { opacity: 0.45; }
+.tb-pad--stop::before,
+.tb-pad--resume::before { display: none; }
+/* Resume all: shown only while Stop all holds queues; gold, since it lets them play. */
+.tb-shell .tb-pad--resume {
+  border-color: var(--warning-border);
+  background: var(--warning-bg);
+  color: var(--warning-fg);
+}
+.tb-pads-section.is-dimmed .tb-pad:not(.tb-pad--stop):not(.tb-pad--resume) { opacity: 0.45; }
 .tb-pads-section.is-dimmed .tb-eyebrow { color: var(--warning-fg); }
 
 /* ---------- Dock: checklist, with the pinned card and status stacked beside it ----------

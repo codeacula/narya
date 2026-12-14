@@ -28,7 +28,6 @@ import {
   runPrerollAds,
   sendChatMessage,
   sendViewerShoutout,
-  stopAllMedia,
   switchObsScene,
   triggerObsTransition,
 } from '../services/dashboard';
@@ -42,7 +41,7 @@ import { categoryReading, tabletAdLine, UNKNOWN_VALUE } from '../ui/statBarText'
 import { QuickActionsGrid } from '../ui/panels/QuickActionsGrid';
 import { AttentionDismissAll, AttentionPanel } from '../ui/panels/AttentionPanel';
 import { QueuesPanel } from '../ui/panels/QueuesPanel';
-import { usePlaybackQueues, type PlaybackQueuesController } from '../playbackQueues';
+import { usePlaybackQueues, useStopAll, type PlaybackQueuesController } from '../playbackQueues';
 import { useAttention, useAttentionSettings } from '../attention';
 import type { AttentionActionDeps } from '../attentionRows';
 import { useAutomodQueue, type AutomodQueueController } from '../automod';
@@ -322,7 +321,7 @@ const SOUND_ACCENTS = ['var(--gold-500)', 'var(--danger-base)', 'var(--note-base
 /** Portrait shows this many tiles of pads (the last one "more") before the stop-all tile. */
 const PORTRAIT_PAD_SLOTS = 11;
 
-function TabletPads({ portrait, dimmed, onError }: { portrait: boolean; dimmed: boolean; onError: (message: string) => void }) {
+function TabletPads({ portrait, dimmed, queues, onError }: { portrait: boolean; dimmed: boolean; queues: PlaybackQueuesController; onError: (message: string) => void }) {
   const sounds = useSoundButtons();
   const clips = useClipButtons();
   // Only for the stop-after lengths: without it the pads still play, they just show
@@ -332,7 +331,7 @@ function TabletPads({ portrait, dimmed, onError }: { portrait: boolean; dimmed: 
   const durations = useFileDurations(React.useMemo(() => pads.map(pad => pad.src), [pads]));
   const playback = usePadPlayback(durations);
   const [expanded, setExpanded] = React.useState(false);
-  const [stopping, setStopping] = React.useState(false);
+  const hold = useStopAll(queues, onError);
 
   const lengthOf = (pad: Pad) => padLengthMs({ fileMs: durations.get(pad.src), stopAfterMs: stopAfterForSrc(assets.items, pad.src) });
 
@@ -341,12 +340,10 @@ function TabletPads({ portrait, dimmed, onError }: { portrait: boolean; dimmed: 
     void request.then(playback.note).catch((caught: unknown) => onError(errorMessage(caught, `Could not play ${pad.label}`)));
   };
 
-  const stopAll = () => {
-    setStopping(true);
-    playback.clear();
-    void stopAllMedia()
-      .catch((caught: unknown) => onError(errorMessage(caught, 'Could not stop the media')))
-      .finally(() => setStopping(false));
+  // Stop all is a hold (useStopAll): the pads' own progress bars stop with it.
+  const stopAll = (detail: number) => {
+    if (detail <= 1) playback.clear();
+    hold.stopAll(detail);
   };
 
   const loading = (sounds.loading && sounds.items.length === 0 && !sounds.error) || (clips.loading && clips.items.length === 0 && !clips.error);
@@ -398,18 +395,30 @@ function TabletPads({ portrait, dimmed, onError }: { portrait: boolean; dimmed: 
             <span className="tb-pad-name">fewer</span>
           </button>
         ) : null}
-        {pads.length > 0 ? (
+        {/* Always shown: Stop all also holds the queues, so it matters with no pads. */}
+        <button
+          type="button"
+          className="tb-pad tb-pad--stop"
+          disabled={hold.stopping}
+          onClick={event => { blurIfPointer(event); stopAll(event.detail); }}
+          title="Stop every sound and clip on stream, put what each queue was playing back at its front, and pause the queues"
+        >
+          <span className="tb-pad-name"><span aria-hidden="true">■ </span>stop all</span>
+        </button>
+        {hold.held ? (
           <button
             type="button"
-            className="tb-pad tb-pad--stop"
-            disabled={stopping}
-            onClick={event => { blurIfPointer(event); stopAll(); }}
-            title="Stop every sound and clip playing on stream, and drop the clip queue"
+            className="tb-pad tb-pad--resume"
+            disabled={hold.resuming}
+            aria-label={`Resume all. ${hold.line ?? ''}`}
+            onClick={event => { blurIfPointer(event); hold.resumeAll(event.detail); }}
+            title={hold.line ?? 'Resume the queues Stop all paused'}
           >
-            <span className="tb-pad-name"><span aria-hidden="true">■ </span>stop all</span>
+            <span className="tb-pad-name"><span aria-hidden="true">▶ </span>resume all</span>
           </button>
         ) : null}
       </div>
+      {hold.line ? <p className="tb-note" role="status">{hold.line}. What was cut plays again first.</p> : null}
     </section>
   );
 }
@@ -954,7 +963,7 @@ export function TabletPage() {
             </div>
             <QuickActionsGrid mediaPaused={media.paused} />
           </section>
-          <TabletPads portrait={portrait} dimmed={onBreak && pausedNow === true} onError={reportProblem} />
+          <TabletPads portrait={portrait} dimmed={onBreak && pausedNow === true} queues={queues} onError={reportProblem} />
           <div className="tb-dock">
             <TabletChecklistCard onError={reportProblem} />
             <div className="tb-dock-side">

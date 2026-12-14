@@ -7,11 +7,14 @@ import {
   elapsedMs,
   formatClock,
   heldCount,
+  heldQueues,
+  holdLine,
   itemTitle,
   itemViewer,
   overlaySources,
   playingClock,
   queueChip,
+  redemptionText,
   sheetOwnsEscape,
   totalWaiting,
   triggerText,
@@ -220,5 +223,56 @@ describe('the once-guard (Pause, Skip, Remove, Clear)', () => {
   test('commandKey keeps each item its own control', () => {
     expect(commandKey({ kind: 'pause', queueId: 'media' })).toBe('pause:media');
     expect(commandKey({ kind: 'remove', queueId: 'media', itemId: 'a' })).not.toBe(commandKey({ kind: 'remove', queueId: 'media', itemId: 'b' }));
+  });
+
+  test('Stop all and Resume all are one control each, apart from any queue pause', () => {
+    expect(commandKey({ kind: 'stop-all' })).toBe('stop-all');
+    expect(commandKey({ kind: 'resume-all' })).toBe('resume-all');
+    expect(commandKey({ kind: 'resume-all' })).not.toBe(commandKey({ kind: 'resume', queueId: 'media' }));
+  });
+});
+
+describe('what Stop all holds', () => {
+  const alerts = (overrides: Partial<PlaybackQueueView> = {}) => queue({ id: 'alerts', name: 'Alerts', ...overrides });
+
+  test('only queues Stop all paused are held; one the operator paused is not', () => {
+    const state = {
+      queues: [
+        alerts({ paused: true, heldByStopAll: true, waiting: [item({ id: 'cut' })] }),
+        queue({ paused: true, heldByStopAll: false, waiting: [item({ id: 'mine' })] }),
+        queue({ id: 'speech', name: 'Speech' }),
+      ],
+    };
+    expect(heldQueues(state).map(entry => entry.id)).toEqual(['alerts']);
+    expect(holdLine(state)).toBe('Stop all paused Alerts · 1 waiting');
+  });
+
+  test('names every held queue and counts their waiting items (the cut one included)', () => {
+    const state = {
+      queues: [
+        alerts({ paused: true, heldByStopAll: true, waiting: [item({ id: 'a' }), item({ id: 'b' })] }),
+        queue({ paused: true, heldByStopAll: true, waiting: [item({ id: 'c' })] }),
+        queue({ id: 'speech', name: 'Speech', paused: true, heldByStopAll: true }),
+      ],
+    };
+    expect(holdLine(state)).toBe('Stop all paused Alerts, Media and Speech · 3 waiting');
+  });
+
+  test('nothing held (Resume all hidden): no queues, none paused, or only operator pauses', () => {
+    expect(holdLine({ queues: [] })).toBeNull();
+    expect(holdLine({ queues: [queue(), alerts()] })).toBeNull();
+    expect(holdLine({ queues: [queue({ paused: true })] })).toBeNull();
+    // A stale mark on a running queue holds nothing.
+    expect(holdLine({ queues: [queue({ paused: false, heldByStopAll: true })] })).toBeNull();
+  });
+});
+
+describe('a redeem on a queue item', () => {
+  test('says what Narya did with its Twitch status, with the reason when there is one', () => {
+    expect(redemptionText(item({ redemption: null }))).toBeNull();
+    expect(redemptionText(item({ redemption: { id: 'r1', status: 'fulfilled', detail: null } }))).toBe('fulfilled in Twitch');
+    expect(redemptionText(item({ redemption: { id: 'r1', status: 'refunded', detail: null } }))).toContain('refunded');
+    expect(redemptionText(item({ redemption: { id: 'r1', status: 'unconfirmed', detail: null } }))).toBe("not confirmed — left in Twitch's queue");
+    expect(redemptionText(item({ redemption: { id: 'r1', status: 'error', detail: 'Twitch said 403' } }))).toBe('Twitch did not take the status change: Twitch said 403');
   });
 });

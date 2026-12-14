@@ -13,6 +13,7 @@ import {
   queueChip,
   sheetOwnsEscape,
   triggerText,
+  redemptionText,
   useSecondTick,
   type PlaybackQueuesController,
   type QueueCommand,
@@ -435,6 +436,13 @@ function ItemDetail({ id, item, finished }: { id: string; item: PlaybackQueueIte
   rows.push(['Queued', formatTime(item.enqueuedAt)]);
   if (item.startedAt) rows.push(['Started', formatTime(item.startedAt)]);
   if (finished) rows.push(['Finished', `${formatTime(finished.finishedAt)} · ${OUTCOME_LABELS[finished.outcome]}`]);
+  if (finished?.outcome === 'stopped') rows.push(['Stopped', 'Stop all cut it and put it back at the front of its queue, so it plays again on resume (unless its queue was deleted)']);
+  const redeem = redemptionText(item);
+  if (redeem) {
+    rows.push(['Redeem', item.redemption?.status === 'error' || item.redemption?.status === 'unconfirmed'
+      ? <span className="qp-problem">{redeem}</span>
+      : redeem]);
+  }
   rows.push(['Length', item.expectedMs !== null
     ? `${formatClock(item.expectedMs)} (gives up after ${formatClock(item.timeoutMs)})`
     : `unknown (gives up after ${formatClock(item.timeoutMs)})`]);
