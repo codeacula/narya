@@ -24,8 +24,8 @@ config change, so install Bun and use it for everything below.
 - `http://localhost:5173/overlay` - combined transparent OBS browser source overlay (chat + now-playing)
 - `http://localhost:5173/overlay/chat` - chat-only overlay
 - `http://localhost:5173/overlay/nowplaying` - now-playing-only overlay
-- `http://localhost:5173/overlay/clips` - centered portrait/landscape clip playback overlay
-- `http://localhost:5173/overlay/sounds` - dedicated OBS browser source for TTS and sound effects
+- `http://localhost:5173/overlay/clips` - centered portrait/landscape clip playback overlay; also plays every sound (tablet pads, alerts, redeems), so its OBS source must have audio on
+- `http://localhost:5173/overlay/sounds` - dedicated OBS browser source for TTS
 - `http://localhost:5173/overlay/shoutouts` - session shoutout ticker
 - `http://localhost:5173/overlay/status` - live counters and status readout
 - `http://localhost:5173/overlay/text` - Action-driven text banners (also serves `/overlay/alerts`, kept as an alias for existing OBS sources)
@@ -36,7 +36,7 @@ config change, so install Bun and use it for everything below.
 
 The overlay is designed for a `1920x1080` browser source, with Twitch chat in the top right and now-playing music in the bottom left.
 Use `/overlay/clips` as its own `1920x1080` browser source. Clips stay centered, preserve their full frame, and scale automatically for portrait or landscape video while the rest of the source remains transparent.
-Keep the sound overlay loaded as a separate OBS browser source. Broadcast TTS and sound effects play only through that source, independently of the dashboard and visual overlays.
+Keep the sound overlay loaded as a separate OBS browser source. Broadcast TTS plays only through that source. Clips and sound effects (tablet pads, alert and redeem sounds) play through `/overlay/clips`, so that source's audio must be on in OBS.
 
 Music display uses `playerctl` from the backend process. Install `playerctl` on the host and run the app in the same desktop session as Strawberry.
 It reads from the `strawberry` playerctl player; this is a code default (`src/server/music.ts`), not an environment variable.
@@ -130,7 +130,7 @@ taken literally.
 
 ## Configuration
 
-Almost everything is configured from **Settings → "Connections & credentials"** and stored in the database (`data/streamer-tools.sqlite`): the Twitch channel and client credentials, OBS WebSocket URL and password, the OBS scene prefix, Discord, the Tengwar URL and API key, music polling, and sound volume. The app boots fine with none of it set, and saving reconnects only the affected services — no restart.
+Almost everything is configured from **Settings → "Connections & credentials"** and stored in the database (`data/streamer-tools.sqlite`): the Twitch channel and client credentials, OBS WebSocket URL and password, the OBS scene prefix, Discord, the Tengwar URL and API key, and music polling. The app boots fine with none of it set, and saving reconnects only the affected services — no restart.
 
 `.env` holds only what cannot come from the database. Copy `.env.example` to `.env`:
 
