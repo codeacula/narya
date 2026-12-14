@@ -4573,6 +4573,18 @@ button.settings-item-row.is-selected .settings-item-main b { color: var(--fg-acc
   cursor: pointer;
 }
 .trigger-role input { accent-color: var(--gold-500); }
+/* Hints that belong to a group of fields rather than one: a <p> needs its margin reset. */
+.trigger-cooldown-note { margin: -4px 0 0; }
+/* A reward's own Twitch limits, read-only: label above value, in a row. */
+.trigger-reward-limit-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 22px;
+  margin: 2px 0 4px;
+}
+.trigger-reward-limit { display: grid; gap: 2px; }
+.trigger-reward-limit dt { color: var(--fg-3); font-size: 11px; }
+.trigger-reward-limit dd { margin: 0; color: var(--fg-1); font-family: var(--font-mono); font-size: 13px; }
 .trigger-editor {
   border: 1px solid var(--border-3);
   border-radius: var(--radius-2);

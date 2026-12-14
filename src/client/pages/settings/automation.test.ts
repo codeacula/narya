@@ -47,7 +47,6 @@ import {
   runResultTone,
   summarizeActionRunResult,
   summarizeRunResult,
-  supportsCooldowns,
   supportsOverrides,
   triggerScopeLabel,
   triggerToInput,
@@ -505,23 +504,12 @@ describe('validateTrigger', () => {
   });
 });
 
-describe('isLifecycleKind / supportsCooldowns', () => {
+describe('isLifecycleKind', () => {
   test('only lifecycle triggers require a module', () => {
     expect(isLifecycleKind('module_activate')).toBe(true);
     expect(isLifecycleKind('module_deactivate')).toBe(true);
     expect(isLifecycleKind('manual')).toBe(false);
     expect(isLifecycleKind('reward')).toBe(false);
-  });
-
-  // A manual button is operator-only, and lifecycle triggers fire from a category
-  // switch — neither is a surface a viewer can spam.
-  test('operator-only and lifecycle sources have no cooldowns', () => {
-    expect(supportsCooldowns('manual')).toBe(false);
-    expect(supportsCooldowns('dashboard_slash')).toBe(false);
-    expect(supportsCooldowns('module_activate')).toBe(false);
-    expect(supportsCooldowns('chat_phrase')).toBe(true);
-    expect(supportsCooldowns('viewer_command')).toBe(true);
-    expect(supportsCooldowns('reward')).toBe(true);
   });
 });
 

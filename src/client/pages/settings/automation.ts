@@ -27,7 +27,9 @@ import type {
   TriggerCondition,
   TriggerRole,
   TriggerRunResult,
+  ViewerReward,
 } from '../../../shared/api';
+import { cooldownFields, enforcedCooldowns } from '../../../shared/triggerCooldowns';
 import {
   MAX_LLM_CHAT_HISTORY_LINES,
   MAX_LLM_EXAMPLE_LENGTH,
@@ -266,9 +268,40 @@ export function isLifecycleKind(kind: AutomationTriggerKind): boolean {
   return kind === 'module_activate' || kind === 'module_deactivate';
 }
 
-/** Cooldowns only make sense where a viewer can spam the source. */
-export function supportsCooldowns(kind: AutomationTriggerKind): boolean {
-  return kind === 'reward' || kind === 'chat_phrase' || kind === 'viewer_command' || kind === 'twitch_event';
+/**
+ * Said under every cooldown field: a repeat inside the window is dropped, not held for
+ * later the way a paused queue holds a run.
+ */
+export const COOLDOWN_DROPS_NOTE = "A cooldown drops a repeat; it doesn't queue it. Nothing plays or replies for it later.";
+
+/** The list row's cooldown text: only the fields the kind has, as the dispatcher enforces them. */
+export function describeCooldowns(trigger: Pick<AutomationTrigger, 'kind' | 'config' | 'globalCooldownMs' | 'userCooldownMs'>): string {
+  const fields = cooldownFields(trigger);
+  const { globalMs, userMs } = enforcedCooldowns(trigger);
+  const parts: string[] = [];
+  if (fields.global) parts.push(`cooldown ${formatCooldown(globalMs)}`);
+  if (fields.perViewer) parts.push(`${formatCooldown(userMs)} per viewer`);
+  return parts.join(', ');
+}
+
+/** A bound reward's own Twitch limits, read-only, in the trigger editor. */
+export function rewardLimitFacts(reward: Pick<ViewerReward, 'globalCooldown' | 'maxPerStream' | 'maxPerUserPerStream'>): Array<{ label: string; value: string }> {
+  return [
+    {
+      label: 'Global cooldown',
+      value: reward.globalCooldown.enabled && reward.globalCooldown.seconds > 0
+        ? formatCooldown(reward.globalCooldown.seconds * 1000)
+        : 'Off',
+    },
+    {
+      label: 'Max per stream',
+      value: reward.maxPerStream.enabled && reward.maxPerStream.max > 0 ? String(reward.maxPerStream.max) : 'No limit',
+    },
+    {
+      label: 'Max per viewer per stream',
+      value: reward.maxPerUserPerStream.enabled && reward.maxPerUserPerStream.max > 0 ? String(reward.maxPerUserPerStream.max) : 'No limit',
+    },
+  ];
 }
 
 /** Kinds where a real viewer arrives on the signal, so a per-viewer override can match. */

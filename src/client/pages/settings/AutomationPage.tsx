@@ -25,6 +25,7 @@ import type {
   ViewerReward,
 } from '../../../shared/api';
 import { DEFAULT_GLOBAL_COOLDOWN_MS, DEFAULT_USER_COOLDOWN_MS } from '../../../shared/api';
+import { cooldownFields, hasCooldowns } from '../../../shared/triggerCooldowns';
 import {
   createAction,
   createAutomationTrigger,
@@ -99,7 +100,9 @@ import {
   runResultTone,
   summarizeRunResult,
   testValuesPreview,
-  supportsCooldowns,
+  COOLDOWN_DROPS_NOTE,
+  describeCooldowns,
+  rewardLimitFacts,
   supportsOverrides,
   triggerScopeLabel,
   validateTrigger,
@@ -129,8 +132,9 @@ export function newTrigger(kind: AutomationTriggerKind): TriggerDraft {
     conditions: [] as TriggerCondition[],
     moduleId: null,
     enabled: true,
-    globalCooldownMs: supportsCooldowns(kind) ? DEFAULT_GLOBAL_COOLDOWN_MS : 0,
-    userCooldownMs: supportsCooldowns(kind) ? DEFAULT_USER_COOLDOWN_MS : 0,
+    // Every kind starts with no cooldown (Code's call); he adds one where he wants it.
+    globalCooldownMs: DEFAULT_GLOBAL_COOLDOWN_MS,
+    userCooldownMs: DEFAULT_USER_COOLDOWN_MS,
   };
 
   switch (kind) {
@@ -188,7 +192,12 @@ function RoleAllowlist({
   );
 }
 
-function CooldownFields({
+/**
+ * Only the fields the trigger's kind has (cooldownFields, the same rule the dispatcher
+ * enforces). A kind without them shows a line saying what limits it instead, so the
+ * operator never edits a number that does nothing.
+ */
+export function CooldownFields({
   draft,
   disabled,
   onChange,
@@ -197,41 +206,85 @@ function CooldownFields({
   disabled: boolean;
   onChange: (next: TriggerDraft) => void;
 }) {
+  const fields = cooldownFields(draft);
+  const isFollow = draft.kind === 'twitch_event' && draft.config.eventKind === 'follow';
   return (
     <>
-      <label className="field">
-        <span>Global cooldown (seconds)</span>
-        <input
-          type="number"
-          min={0}
-          step={1}
-          value={draft.globalCooldownMs / 1000}
-          disabled={disabled}
-          onChange={event => onChange({ ...draft, globalCooldownMs: Math.max(0, Math.round(Number(event.target.value) * 1000)) })}
-        />
-        <small className="action-hint">
-          {draft.globalCooldownMs === 0
-            ? 'Zero disables this cooldown — anyone can fire it back to back.'
-            : `One firing per ${formatCooldown(draft.globalCooldownMs)} across the whole channel.`}
-        </small>
-      </label>
-      <label className="field">
-        <span>Per-viewer cooldown (seconds)</span>
-        <input
-          type="number"
-          min={0}
-          step={1}
-          value={draft.userCooldownMs / 1000}
-          disabled={disabled}
-          onChange={event => onChange({ ...draft, userCooldownMs: Math.max(0, Math.round(Number(event.target.value) * 1000)) })}
-        />
-        <small className="action-hint">
-          {draft.userCooldownMs === 0
-            ? 'Zero disables this cooldown — one viewer can fire it repeatedly.'
-            : `One firing per viewer per ${formatCooldown(draft.userCooldownMs)}.`}
-        </small>
-      </label>
+      {fields.global && (
+        <label className="field">
+          <span>Global cooldown (seconds)</span>
+          <input
+            type="number"
+            min={0}
+            step={1}
+            value={draft.globalCooldownMs / 1000}
+            disabled={disabled}
+            onChange={event => onChange({ ...draft, globalCooldownMs: Math.max(0, Math.round(Number(event.target.value) * 1000)) })}
+          />
+          <small className="action-hint">
+            {draft.globalCooldownMs === 0
+              ? 'Zero disables this cooldown — anyone can fire it back to back.'
+              : `One firing per ${formatCooldown(draft.globalCooldownMs)} across the whole channel.`}
+          </small>
+        </label>
+      )}
+      {fields.perViewer && (
+        <label className="field">
+          <span>{isFollow ? 'Per-viewer limit (seconds)' : 'Per-viewer cooldown (seconds)'}</span>
+          <input
+            type="number"
+            min={0}
+            step={1}
+            value={draft.userCooldownMs / 1000}
+            disabled={disabled}
+            onChange={event => onChange({ ...draft, userCooldownMs: Math.max(0, Math.round(Number(event.target.value) * 1000)) })}
+          />
+          <small className="action-hint">
+            {isFollow
+              ? draft.userCooldownMs === 0
+                ? 'Zero: every follow alerts, even a viewer who unfollows and follows again.'
+                : `A viewer who follows again within ${formatCooldown(draft.userCooldownMs)} gets no second alert.`
+              : draft.userCooldownMs === 0
+                ? 'Zero disables this cooldown — one viewer can fire it repeatedly.'
+                : `One firing per viewer per ${formatCooldown(draft.userCooldownMs)}.`}
+          </small>
+        </label>
+      )}
+      {(fields.global || fields.perViewer) && (
+        <p className="action-hint settings-wide-field trigger-cooldown-note">{COOLDOWN_DROPS_NOTE}</p>
+      )}
+      {!fields.global && !fields.perViewer && draft.kind === 'twitch_event' && (
+        <p className="action-hint settings-wide-field trigger-cooldown-note">
+          No cooldown: every event alerts. If its action has a queue, the alerts play one at a time, in order.
+        </p>
+      )}
     </>
+  );
+}
+
+/**
+ * A reward's limits live on Twitch, which stops a redeem before the points are spent.
+ * Shown read-only here so the operator sees them where the trigger is, and changes them
+ * in Viewer rewards.
+ */
+function RewardTwitchLimits({ reward }: { reward: ViewerReward }) {
+  const limits = rewardLimitFacts(reward);
+  return (
+    <div className="field settings-wide-field trigger-reward-limits">
+      <span>Twitch limits</span>
+      <dl className="trigger-reward-limit-list">
+        {limits.map(limit => (
+          <div key={limit.label} className="trigger-reward-limit">
+            <dt>{limit.label}</dt>
+            <dd>{limit.value}</dd>
+          </div>
+        ))}
+      </dl>
+      <small className="action-hint">
+        Twitch enforces these before a viewer spends points, so Narya adds no cooldown of its own.
+        Change them in <SettingsLink section="rewards" />.
+      </small>
+    </div>
   );
 }
 
@@ -494,39 +547,44 @@ export function TriggerConfigFields({
   onChange: (next: TriggerDraft) => void;
 }) {
   switch (draft.kind) {
-    case 'reward':
+    case 'reward': {
+      const bound = rewards.find(reward => reward.id === draft.config.rewardId);
       return (
-        <label className="field settings-wide-field">
-          <span>Channel-point reward</span>
-          <select
-            value={draft.config.rewardId}
-            disabled={disabled}
-            onChange={event => onChange({ ...draft, config: { rewardId: event.target.value } })}
-          >
-            <option value="">Select a reward…</option>
-            {/* A reward this app cannot see (deleted, or owned by another app) still
-                has to stay selected, or saving would silently re-point the trigger. */}
-            {/* "(unknown reward)" is a claim about Twitch, so it waits for the list to load. */}
-            {draft.config.rewardId && !rewards.some(reward => reward.id === draft.config.rewardId) && (
-              <option value={draft.config.rewardId}>
-                {draft.config.rewardId}{rewardsLoad.status === 'loaded' ? ' (unknown reward)' : ''}
-              </option>
+        <>
+          <label className="field settings-wide-field">
+            <span>Channel-point reward</span>
+            <select
+              value={draft.config.rewardId}
+              disabled={disabled}
+              onChange={event => onChange({ ...draft, config: { rewardId: event.target.value } })}
+            >
+              <option value="">Select a reward…</option>
+              {/* A reward this app cannot see (deleted, or owned by another app) still
+                  has to stay selected, or saving would silently re-point the trigger. */}
+              {/* "(unknown reward)" is a claim about Twitch, so it waits for the list to load. */}
+              {draft.config.rewardId && !bound && (
+                <option value={draft.config.rewardId}>
+                  {draft.config.rewardId}{rewardsLoad.status === 'loaded' ? ' (unknown reward)' : ''}
+                </option>
+              )}
+              {rewards.map(reward => (
+                <option key={reward.id} value={reward.id}>{reward.title}</option>
+              ))}
+            </select>
+            {pickerConfirmedEmpty(rewardsLoad, rewards.length) && (
+              <small className="action-hint">No rewards yet. Create one in <SettingsLink section="rewards" />.</small>
             )}
-            {rewards.map(reward => (
-              <option key={reward.id} value={reward.id}>{reward.title}</option>
-            ))}
-          </select>
-          {pickerConfirmedEmpty(rewardsLoad, rewards.length) && (
-            <small className="action-hint">No rewards yet. Create one in <SettingsLink section="rewards" />.</small>
-          )}
-          {rewardsLoad.status === 'failed' && (
-            <small className="action-hint" role="alert">
-              Could not load rewards from Twitch: {asSentence(rewardsLoad.error)}
-              {draft.config.rewardId ? ' The chosen reward stays selected.' : ''}
-            </small>
-          )}
-        </label>
+            {rewardsLoad.status === 'failed' && (
+              <small className="action-hint" role="alert">
+                Could not load rewards from Twitch: {asSentence(rewardsLoad.error)}
+                {draft.config.rewardId ? ' The chosen reward stays selected.' : ''}
+              </small>
+            )}
+          </label>
+          {bound ? <RewardTwitchLimits reward={bound} /> : null}
+        </>
       );
+    }
 
     case 'twitch_event': {
       const mismatch = eventNameMismatch(draft.name, draft.config.eventKind);
@@ -1517,7 +1575,7 @@ function TriggerEditor({
           onChange={onChange}
         />
 
-        {supportsCooldowns(draft.kind) && <CooldownFields draft={draft} disabled={saving} onChange={onChange} />}
+        <CooldownFields draft={draft} disabled={saving} onChange={onChange} />
 
         {supportsOverrides(draft.kind) && (
           editingId ? (
@@ -2023,8 +2081,8 @@ export function AutomationSettingsPage() {
             const allActionsDisabled = trigger.actions.length > 0 && trigger.actions.every(entry => !entry.enabled);
             const redisInert = trigger.kind === 'redis_event' ? redisInertReasonForList(trigger.config) : null;
             const overrideCount = overrideCounts[trigger.id] ?? 0;
-            const cooldown = supportsCooldowns(trigger.kind)
-              ? ` · cooldown ${formatCooldown(trigger.globalCooldownMs)}, ${formatCooldown(trigger.userCooldownMs)} per viewer`
+            const cooldown = hasCooldowns(trigger)
+              ? ` · ${describeCooldowns(trigger)}`
               : '';
             const overrideNote = overrideCount > 0
               ? ` · ${overrideCount} viewer override${overrideCount === 1 ? '' : 's'}`
