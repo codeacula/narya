@@ -8,24 +8,10 @@ import { handle, HttpRouteError, parseJsonColumn } from './http';
 import { searchChatHistory } from './retention';
 import { getScreenChatCleared } from './screenChat';
 import { getActiveStreamSession } from './streamSession';
-import {
-  createClipButton,
-  deleteClipButton,
-  getClipButtons,
-  triggerClipButton,
-  updateClipButton,
-} from './clips';
 import { clearManualMusic, getCurrentMusic, setManualMusic } from './music';
 import { getObsStatus, isObsConnected, switchObsScene, triggerObsTransition } from './obs';
 import { listMediaFiles } from './media';
 import type { RuntimeState } from './runtime';
-import {
-  createSoundButton,
-  deleteSoundButton,
-  getSoundButtons,
-  triggerSoundButton,
-  updateSoundButton,
-} from './sounds';
 import { resolveAutomodMessage } from './twitch/api';
 import {
   getTtsEngineStatus,
@@ -199,53 +185,10 @@ export function registerCoreRoutes(app: Express, state: RuntimeState) {
     response.json(listMediaFiles());
   });
 
-  const labeledButtonRoutes = [
-    {
-      path: 'sounds',
-      notFound: 'Sound button not found',
-      list: getSoundButtons,
-      create: createSoundButton,
-      update: updateSoundButton,
-      remove: deleteSoundButton,
-      trigger: triggerSoundButton,
-    },
-    {
-      path: 'clips',
-      notFound: 'Clip button not found',
-      list: getClipButtons,
-      create: createClipButton,
-      update: updateClipButton,
-      remove: deleteClipButton,
-      trigger: triggerClipButton,
-    },
-  ] as const;
-  for (const route of labeledButtonRoutes) {
-    app.get(`/api/${route.path}`, (_request, response) => {
-      response.json(route.list());
-    });
-
-    app.post(`/api/${route.path}`, handle((request, response) => {
-      response.status(201).json(route.create(request.body));
-    }));
-
-    app.put(`/api/${route.path}/:id`, handle<{ id: string }>((request, response) => {
-      response.json(route.update(request.params.id, request.body));
-    }));
-
-    app.delete(`/api/${route.path}/:id`, handle<{ id: string }>((request, response) => {
-      route.remove(request.params.id);
-      response.status(204).end();
-    }));
-
-    app.post(`/api/${route.path}/:id/play`, (request, response) => {
-      const playback = route.trigger(request.params.id);
-      if (!playback) {
-        response.status(404).json({ error: route.notFound });
-        return;
-      }
-      response.json(playback);
-    });
-  }
+  // The tablet's sound and clip pads used to have their own routes here (/api/sounds,
+  // /api/clips and a /play under each). They are Manual buttons now
+  // (padMigration.ts) and play through POST /api/automation/triggers/:id/run, the one
+  // path, so the old routes are gone: nothing can play a pad twice.
 
   app.get('/api/automod/queue', (_request, response) => {
     response.json(getAutomodQueue());

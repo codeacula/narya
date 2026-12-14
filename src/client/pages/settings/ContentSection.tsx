@@ -3,22 +3,13 @@ import { useConfirm } from '../../ui/confirm';
 import type { MediaAsset, MediaFile, MediaKind } from '../../../shared/api';
 import { errorMessage } from '../../errors';
 import { ListUnavailable, SettingsAnnouncer, SettingsStatus } from './shared';
-import { asSentence, listFace, PICKER_LOADING, type PickerLoad } from './listState';
+import { listFace } from './listState';
 import {
-  createClipButton,
   createMediaAsset,
-  createSoundButton,
-  deleteClipButton,
   deleteMediaAsset,
-  deleteSoundButton,
-  getClipButtons,
   getDiscoveredMedia,
   getMediaAssets,
-  getMediaFiles,
-  getSoundButtons,
-  updateClipButton,
   updateMediaAsset,
-  updateSoundButton,
 } from '../../services/dashboard';
 import { EmptyState } from '../../ui/emptyState';
 import { settingsSection } from './sections';
@@ -111,83 +102,24 @@ export function newFilePlaceholder(filesLoaded: boolean, count: number): string 
   return count === 0 ? 'No files found under public/' : 'Select a file…';
 }
 
-// --- The Media page's three lists -------------------------------------------------
+// --- The Media page's empty state ------------------------------------------------
 
 /**
- * Media holds three lists on one workbench: the asset library, and the sound and clip
- * buttons that point at files. A switcher over the list picks which one the workbench
- * shows; the other two stay mounted (hidden), so an unsaved edit in one survives a
- * look at another, and every tab can show its count.
+ * What the empty library says. Assets come first, because every play-media step (and so
+ * every pad) points at one.
  */
-export type MediaTab = 'assets' | 'sounds' | 'clips';
-
-export const MEDIA_TABS: ReadonlyArray<{ id: MediaTab; label: string }> = [
-  { id: 'assets', label: 'Assets' },
-  { id: 'sounds', label: 'Sound buttons' },
-  { id: 'clips', label: 'Clip buttons' },
-];
-
-/**
- * What each list says when it is empty. Assets come first, because the buttons and
- * every play-media step point at them: the asset state says so, and the button states
- * send the operator back to assets when there are none.
- */
-export function mediaEmptyCopy(tab: MediaTab, assetCount: number | undefined): { title: string; body: string } {
-  switch (tab) {
-    case 'assets':
-      return {
-        title: 'No media yet',
-        body: 'Start with assets: add the clips and sounds Narya may play, from public/clips and public/sounds or a URL. '
-          + `Then make the sound and clip buttons that use them, and point play-media steps at them in ${settingsSection('actions').label}.`,
-      };
-    case 'sounds':
-      return {
-        title: 'No sound buttons yet',
-        body: assetCount === 0
-          ? 'Add assets first (the Assets list), then make sound buttons for the tablet.'
-          : 'A sound button puts one sound on the tablet and in bot command sound actions. New makes one.',
-      };
-    case 'clips':
-      return {
-        title: 'No clip buttons yet',
-        body: assetCount === 0
-          ? 'Add assets first (the Assets list), then make clip buttons for the tablet.'
-          : 'A clip button plays one video clip on the stream overlay from the tablet Media panel. New makes one.',
-      };
-  }
-}
-
-function MediaTabs({
-  active,
-  counts,
-  onSelect,
-}: {
-  active: MediaTab;
-  counts: Partial<Record<MediaTab, number>>;
-  onSelect: (tab: MediaTab) => void;
-}) {
-  return (
-    <div className="media-tabs" role="tablist" aria-label="Media lists">
-      {MEDIA_TABS.map(tab => (
-        <button
-          key={tab.id}
-          type="button"
-          role="tab"
-          aria-selected={active === tab.id}
-          className={'media-tab' + (active === tab.id ? ' is-active' : '')}
-          onClick={() => onSelect(tab.id)}
-        >
-          {tab.label}
-          {counts[tab.id] !== undefined ? <span className="media-tab-count">{counts[tab.id]}</span> : null}
-        </button>
-      ))}
-    </div>
-  );
+export function mediaEmptyCopy(): { title: string; body: string } {
+  return {
+    title: 'No media yet',
+    body: 'Start with assets: add the clips and sounds Narya may play, from public/clips and public/sounds or a URL. '
+      + `Then make tablet pads from them with New pad in ${settingsSection('automation').label}, `
+      + `and point play-media steps at them in ${settingsSection('actions').label}.`,
+  };
 }
 
 // --- Asset library -----------------------------------------------------------------
 
-function MediaLibrary({ tabs, onCount }: { tabs: React.ReactNode; onCount: (count: number | undefined) => void }) {
+function MediaLibrary() {
   const confirm = useConfirm();
   const nav = useSettingsNav();
   const [assets, setAssets] = useState<MediaAsset[]>([]);
@@ -364,8 +296,6 @@ function MediaLibrary({ tabs, onCount }: { tabs: React.ReactNode; onCount: (coun
   const repairOptions = discovered.filter(file => edit !== null && file.kind === edit.kind);
   const assetFace = listFace({ loading, loadFailed, count: assets.length });
 
-  useEffect(() => { onCount(assetFace === 'items' || assetFace === 'empty' ? assets.length : undefined); }, [assetFace, assets.length, onCount]);
-
   const groups = useMemo(() => groupRows(assets, {
     groups: [{ key: 'audio', label: 'Sounds' }, { key: 'video', label: 'Clips' }],
     groupOf: asset => asset.kind,
@@ -388,7 +318,7 @@ function MediaLibrary({ tabs, onCount }: { tabs: React.ReactNode; onCount: (coun
   );
 
   if (assetFace === 'empty' && selection.mode !== 'new') {
-    const copy = mediaEmptyCopy('assets', 0);
+    const copy = mediaEmptyCopy();
     return (
       <>
         <SettingsAnnouncer message={message} error={error} />
@@ -398,7 +328,6 @@ function MediaLibrary({ tabs, onCount }: { tabs: React.ReactNode; onCount: (coun
           action={<button className="modbtn gold" type="button" disabled={busy || !filesLoaded} onClick={openNew}>+ New asset</button>}
           message={message}
           error={error}
-          top={tabs}
         >
           {copy.body}
         </WorkbenchEmpty>
@@ -414,7 +343,6 @@ function MediaLibrary({ tabs, onCount }: { tabs: React.ReactNode; onCount: (coun
       onFilter={setFilter}
       filterLabel={assetFace === 'items' ? `Filter ${assets.length} assets` : 'Filter assets'}
       newControl={newButton}
-      top={tabs}
     >
       {assetFace === 'unavailable' ? (
         <ListUnavailable size="compact" title="Media library unavailable" onRetry={() => setLoadAttempt(n => n + 1)} retrying={loading} />
@@ -461,7 +389,7 @@ function MediaLibrary({ tabs, onCount }: { tabs: React.ReactNode; onCount: (coun
             section="content"
             message={message}
             error={error}
-            hint="Pick an asset to rename it, re-point it, or set its volume and how long it plays. New adds a file from public/clips and public/sounds, or a remote URL. Sound and clip buttons for the tablet are in the lists above."
+            hint="Pick an asset to rename it, re-point it, or set its volume and how long it plays. New adds a file from public/clips and public/sounds, or a remote URL. Tablet pads are made with New pad in the Triggers settings."
           />
         ) : selection.mode === 'new' ? (
           <WorkbenchEditor
@@ -671,478 +599,11 @@ function MediaLibrary({ tabs, onCount }: { tabs: React.ReactNode; onCount: (coun
   );
 }
 
-// --- Sound and clip buttons --------------------------------------------------------
-
-/** Sound and clip buttons share this shape, so one manager drives both. */
-type MediaButtonItem = { id: string; label: string; filename: string };
-type MediaButtonInput = { label: string; filename: string };
-
-type MediaButtonApi = {
-  list: () => Promise<MediaButtonItem[]>;
-  create: (body: MediaButtonInput) => Promise<MediaButtonItem>;
-  update: (id: string, body: MediaButtonInput) => Promise<MediaButtonItem>;
-  remove: (id: string) => Promise<void>;
-};
-
-type ManagerCopy = {
-  tab: MediaTab;
-  noun: string;           // "sound" — used in messages
-  heading: string;        // "Sound buttons"
-  sub: string;            // helper text under the heading
-  labelPlaceholder: string;
-  filePlaceholder: string;
-  /** Sounds allow a custom path or URL (the server permits http(s):// and
-   *  unscanned paths); clips are catalog-only. */
-  allowCustomPath: boolean;
-};
-
-type Form = { id: string | null; label: string; filename: string };
-const EMPTY_FORM: Form = { id: null, label: '', filename: '' };
-
-/** Sentinel select value that reveals the free-text path/URL field. */
-const CUSTOM_VALUE = '__custom__';
-
-function sortItems(items: MediaButtonItem[]): MediaButtonItem[] {
-  return [...items].sort((a, b) => a.label.localeCompare(b.label));
-}
-
-function formFrom(item: MediaButtonItem): Form {
-  return { id: item.id, label: item.label, filename: item.filename };
-}
-
 /**
- * Where a button's saved file stands against the file list. Only a list that loaded can
- * call a file off-catalog: a failed or pending load used to mark every saved clip
- * "(missing)", switch every saved sound to its custom-path field, and disable the
- * picker for clips.
+ * Settings → Media: the media library, the one list of what Narya may play. The sound and
+ * clip button lists that used to sit beside it are gone: a pad is a Manual button trigger
+ * now (New pad, in the Triggers settings), playing an asset from here.
  */
-export function fileBinding(filename: string, files: readonly MediaFile[], load: PickerLoad): 'none' | 'catalog' | 'off-catalog' | 'unknown' {
-  if (!filename) return 'none';
-  if (files.some(file => file.src === filename)) return 'catalog';
-  return load.status === 'loaded' ? 'off-catalog' : 'unknown';
-}
-
-function MediaButtonManager({
-  api,
-  copy,
-  mediaFiles,
-  filesLoad,
-  onRetryFiles,
-  tabs,
-  assetCount,
-  onCount,
-}: {
-  api: MediaButtonApi;
-  copy: ManagerCopy;
-  mediaFiles: MediaFile[];
-  filesLoad: PickerLoad;
-  onRetryFiles: () => void;
-  tabs: React.ReactNode;
-  assetCount: number | undefined;
-  onCount: (count: number | undefined) => void;
-}) {
-  const confirm = useConfirm();
-  const [items, setItems] = useState<MediaButtonItem[]>([]);
-  const { draft: form, setDraft: setForm, baseline: formBaseline, resetDraft: resetForm, dirty: formDirty } = useDraft<Form | null>(null);
-  // True once the operator picks "Custom…" so the text field shows even before
-  // they type anything. Editing an existing off-catalog value shows it anyway.
-  const [customMode, setCustomMode] = useState(false);
-  const [loading, setLoading] = useState(true);
-  const [saving, setSaving] = useState(false);
-  const [message, setMessage] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  // A failed load is not an empty list (listState.ts); the next successful load clears it.
-  const [loadFailed, setLoadFailed] = useState(false);
-  const [loadAttempt, setLoadAttempt] = useState(0);
-  const [filter, setFilter] = useState('');
-
-  useEffect(() => {
-    let cancelled = false;
-    setLoading(true);
-    // Cleared so a retry that fails the same way still changes the alert, and is
-    // announced again rather than leaving the reader with nothing.
-    setError(null);
-    void api.list()
-      .then(next => {
-        if (!cancelled) {
-          setItems(sortItems(next));
-          setLoadFailed(false);
-          setError(null);
-        }
-      })
-      .catch(caught => {
-        if (cancelled) return;
-        setLoadFailed(true);
-        setError(errorMessage(caught, `Could not load ${copy.noun}s`));
-      })
-      .finally(() => {
-        if (!cancelled) setLoading(false);
-      });
-    return () => { cancelled = true; };
-  }, [api, copy.noun, loadAttempt]);
-
-  const noun = `${copy.noun.charAt(0).toUpperCase()}${copy.noun.slice(1)}`;
-
-  const { discardThen } = useDirtyGuard(
-    formDirty,
-    formBaseline?.id ? `the ${copy.noun} button "${formBaseline.label || copy.noun}"` : `the new ${copy.noun} button`,
-  );
-
-  const loadForm = (next: Form | null) => {
-    resetForm(next);
-    setCustomMode(false);
-    setMessage(null);
-    setError(null);
-  };
-
-  const editForm = (change: (current: Form) => Form) => {
-    setMessage(null);
-    setForm(current => (current ? change(current) : current));
-  };
-
-  const handleSubmit = (event: React.FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    if (!form) return;
-    setSaving(true);
-    setMessage(null);
-    setError(null);
-    const payload = { label: form.label, filename: form.filename };
-    const request = form.id ? api.update(form.id, payload) : api.create(payload);
-
-    void request
-      .then(saved => {
-        setItems(current => sortItems([...current.filter(item => item.id !== saved.id), saved]));
-        // Stay on what was just saved — including a brand-new one, so the next Save
-        // edits it rather than silently adding a second copy.
-        resetForm(formFrom(saved));
-        setCustomMode(false);
-        setMessage(`${noun} saved`);
-      })
-      .catch(caught => {
-        setError(errorMessage(caught, `Could not save ${copy.noun}`));
-      })
-      .finally(() => setSaving(false));
-  };
-
-  const handleDelete = async (id: string) => {
-    const item = items.find(entry => entry.id === id);
-    if (!item) return;
-    const ok = await confirm({
-      title: `Delete ${item.label}?`,
-      body: `The ${copy.noun} is removed. The file on disk is not touched.`,
-      confirmLabel: `Delete ${copy.noun}`,
-      tone: 'danger',
-    });
-    if (!ok) return;
-    setSaving(true);
-    setMessage(null);
-    setError(null);
-    void api.remove(id)
-      .then(() => {
-        setItems(current => current.filter(entry => entry.id !== id));
-        loadForm(null);
-        // After loadForm, which clears the line: the pane is empty now, and this is
-        // what says the delete went through.
-        setMessage(`${noun} deleted`);
-      })
-      .catch(caught => {
-        setError(errorMessage(caught, `Could not delete ${copy.noun}`));
-      })
-      .finally(() => setSaving(false));
-  };
-
-  const binding = form !== null ? fileBinding(form.filename, mediaFiles, filesLoad) : 'none';
-  // Off-catalog values (a custom URL, or a file deleted from public/) still need
-  // to show. Sounds reveal the text field; clips just flag the value as missing.
-  const offCatalog = binding === 'off-catalog';
-  const showCustomInput = copy.allowCustomPath && (customMode || offCatalog);
-  const selectValue = showCustomInput ? CUSTOM_VALUE : form?.filename ?? '';
-
-  const onSelectFile = (value: string) => {
-    if (value === CUSTOM_VALUE) {
-      setCustomMode(true);
-      return;
-    }
-    setCustomMode(false);
-    editForm(current => ({ ...current, filename: value }));
-  };
-
-  const itemFace = listFace({ loading, loadFailed, count: items.length });
-  useEffect(() => { onCount(itemFace === 'items' || itemFace === 'empty' ? items.length : undefined); }, [itemFace, items.length, onCount]);
-
-  const groups = useMemo(() => groupRows(items, {
-    groups: [{ key: 'all', label: copy.heading }],
-    groupOf: () => 'all',
-    text: item => [item.label, item.filename],
-    query: filter,
-  }), [items, filter, copy.heading]);
-
-  const problem = form
-    ? !form.label.trim() ? 'Give the button a label.' : !form.filename.trim() ? 'Pick the file it plays.' : null
-    : null;
-  const bar = actionBarState({
-    isNew: form !== null && form.id === null,
-    changes: changedFieldCount(form, formBaseline),
-    saving,
-    problem,
-    savedNote: message,
-  });
-
-  const newButton = (
-    <button className="modbtn gold" type="button" disabled={saving} onClick={() => discardThen(() => loadForm(EMPTY_FORM))}>
-      + New
-    </button>
-  );
-
-  if (itemFace === 'empty' && !form) {
-    const empty = mediaEmptyCopy(copy.tab, assetCount);
-    return (
-      <>
-        <SettingsAnnouncer message={message} error={error} />
-        <WorkbenchEmpty section="content" title={empty.title} action={newButton} message={message} error={error} top={tabs}>
-          {empty.body}
-        </WorkbenchEmpty>
-      </>
-    );
-  }
-
-  const list = (
-    <WorkbenchList
-      title="Media"
-      count={itemFace === 'items' ? items.length : undefined}
-      filter={filter}
-      onFilter={setFilter}
-      filterLabel={itemFace === 'items' ? `Filter ${items.length} ${copy.noun} buttons` : `Filter ${copy.noun} buttons`}
-      newControl={newButton}
-      top={tabs}
-    >
-      {itemFace === 'unavailable' ? (
-        <ListUnavailable size="compact" title={`${noun} buttons unavailable`} onRetry={() => setLoadAttempt(n => n + 1)} retrying={loading} />
-      ) : itemFace === 'loading' ? (
-        <EmptyState size="compact" title={`Loading ${copy.noun} buttons…`} />
-      ) : itemFace === 'empty' ? (
-        <EmptyState size="compact" title={`No ${copy.noun} buttons yet`} />
-      ) : groups.length === 0 ? (
-        <WorkbenchNoMatch query={filter} noun={`${copy.noun} buttons`} />
-      ) : groups.map(group => (
-        <WorkbenchGroup key={group.key} label={group.label} count={group.items.length}>
-          {group.items.map(item => {
-            const selected = form?.id === item.id;
-            const itemBinding = fileBinding(item.filename, mediaFiles, filesLoad);
-            return (
-              <WorkbenchRow
-                key={item.id}
-                selected={selected}
-                title={item.filename}
-                onClick={() => discardThen(() => loadForm(formFrom(item)))}
-                name={item.label}
-                chips={<>
-                  {selected && formDirty ? <Chip tone="gold">unsaved</Chip> : null}
-                  {itemBinding === 'off-catalog'
-                    ? copy.allowCustomPath ? <Chip tone="note">custom path</Chip> : <Chip tone="bad">file missing</Chip>
-                    : null}
-                </>}
-              />
-            );
-          })}
-        </WorkbenchGroup>
-      ))}
-    </WorkbenchList>
-  );
-
-  return (
-    <>
-      <SettingsAnnouncer message={message} error={error} />
-      <Workbench list={list}>
-        {!form ? (
-          <WorkbenchIdle
-            section="content"
-            message={message}
-            error={error}
-            hint={`${copy.sub} Pick one to rename it or re-point it, or New to add one.`}
-          />
-        ) : (
-          <WorkbenchEditor
-            eyebrow={`${copy.noun} button`}
-            title={form.label.trim() || (form.id ? noun : `New ${copy.noun} button`)}
-            chips={form.id ? null : <Chip tone="gold">new</Chip>}
-            headActions={<button className="modbtn" type="button" disabled={saving} onClick={() => discardThen(() => loadForm(null))}>Close</button>}
-            bar={
-              <EditorActionBar
-                formId={`${copy.noun}-button-form`}
-                noun={`${copy.noun} button`}
-                state={bar}
-                saving={saving}
-                onDelete={form.id ? () => void handleDelete(form.id!) : undefined}
-                onDiscard={() => {
-                  setMessage(null);
-                  if (form.id) { setForm(formBaseline); setCustomMode(false); } else loadForm(null);
-                }}
-              />
-            }
-          >
-            <p className="wb-editor-sub">{copy.sub}</p>
-            <SettingsStatus error={error} announce={false} />
-            <form id={`${copy.noun}-button-form`} className="settings-mini-form" onSubmit={handleSubmit}>
-              <label className="field">
-                <span>Label</span>
-                <input
-                  value={form.label}
-                  disabled={loading || saving}
-                  maxLength={60}
-                  placeholder={copy.labelPlaceholder}
-                  onChange={event => editForm(current => ({ ...current, label: event.target.value }))}
-                />
-              </label>
-              <label className="field">
-                <span>File</span>
-                <select
-                  value={selectValue}
-                  disabled={loading || saving || (filesLoad.status === 'loaded' && mediaFiles.length === 0 && !copy.allowCustomPath && !offCatalog)}
-                  onChange={event => onSelectFile(event.target.value)}
-                >
-                  <option value="">Select a file…</option>
-                  {/* The file list is not known: keep the saved file selected, unjudged. */}
-                  {binding === 'unknown' && <option value={form.filename}>{form.filename}</option>}
-                  {/* Keep a deleted/off-catalog binding visible for catalog-only managers. */}
-                  {!copy.allowCustomPath && offCatalog && (
-                    <option value={form.filename}>{form.filename} (missing)</option>
-                  )}
-                  {mediaFiles.map(file => (
-                    <option key={file.src} value={file.src}>{file.label}</option>
-                  ))}
-                  {copy.allowCustomPath && <option value={CUSTOM_VALUE}>Custom path or URL…</option>}
-                </select>
-                {filesLoad.status === 'failed' && (
-                  <small className="error">
-                    {asSentence(filesLoad.error)} The saved file is kept.{' '}
-                    <button type="button" className="stale-notice-retry" onClick={onRetryFiles}>Retry</button>
-                  </small>
-                )}
-              </label>
-              {showCustomInput && (
-                <label className="field">
-                  <span>Custom path or URL</span>
-                  <input
-                    value={form.filename}
-                    disabled={loading || saving}
-                    maxLength={240}
-                    placeholder={copy.filePlaceholder}
-                    onChange={event => editForm(current => ({ ...current, filename: event.target.value }))}
-                  />
-                </label>
-              )}
-            </form>
-          </WorkbenchEditor>
-        )}
-      </Workbench>
-    </>
-  );
-}
-
-const SOUND_API: MediaButtonApi = {
-  list: getSoundButtons,
-  create: createSoundButton,
-  update: updateSoundButton,
-  remove: deleteSoundButton,
-};
-
-const CLIP_API: MediaButtonApi = {
-  list: getClipButtons,
-  create: createClipButton,
-  update: updateClipButton,
-  remove: deleteClipButton,
-};
-
-const SOUND_COPY: ManagerCopy = {
-  tab: 'sounds',
-  noun: 'sound',
-  heading: 'Sound buttons',
-  sub: 'Buttons available on the tablet and in bot command sound actions.',
-  labelPlaceholder: 'Quack 1',
-  filePlaceholder: '/sounds/quacks/duck-quack.mp3',
-  allowCustomPath: true,
-};
-
-const CLIP_COPY: ManagerCopy = {
-  tab: 'clips',
-  noun: 'clip',
-  heading: 'Clip buttons',
-  sub: 'Video clips on the tablet Media panel. Tapping one plays it on the stream overlay.',
-  labelPlaceholder: 'Dinosaur',
-  filePlaceholder: '/clips/dinosaur.mp4',
-  allowCustomPath: false,
-};
-
 export function ContentSection() {
-  const [mediaFiles, setMediaFiles] = useState<MediaFile[]>([]);
-  // `[]` cannot say whether there are no files or the list failed (fileBinding).
-  const [filesLoad, setFilesLoad] = useState<PickerLoad>(PICKER_LOADING);
-  const [filesAttempt, setFilesAttempt] = useState(0);
-  const [tab, setTab] = useState<MediaTab>('assets');
-  const [counts, setCounts] = useState<Partial<Record<MediaTab, number>>>({});
-
-  useEffect(() => {
-    let cancelled = false;
-    setFilesLoad(PICKER_LOADING);
-    void getMediaFiles()
-      .then(next => {
-        if (cancelled) return;
-        setMediaFiles(next);
-        setFilesLoad({ status: 'loaded' });
-      })
-      .catch(caught => {
-        if (!cancelled) setFilesLoad({ status: 'failed', error: errorMessage(caught, 'Could not load the media files') });
-      });
-    return () => { cancelled = true; };
-  }, [filesAttempt]);
-  const retryFiles = useCallback(() => setFilesAttempt(n => n + 1), []);
-
-  const byKind = (kind: MediaKind) => mediaFiles.filter(file => file.kind === kind);
-  const soundFiles = useMemo(() => byKind('audio'), [mediaFiles]);
-  const clipFiles = useMemo(() => byKind('video'), [mediaFiles]);
-
-  const countFor = useMemo(() => {
-    const make = (which: MediaTab) => (count: number | undefined) =>
-      setCounts(current => (current[which] === count ? current : { ...current, [which]: count }));
-    return { assets: make('assets'), sounds: make('sounds'), clips: make('clips') };
-  }, []);
-
-  const tabs = <MediaTabs active={tab} counts={counts} onSelect={setTab} />;
-
-  // All three stay mounted so a half-made edit in one list survives a look at another;
-  // only the chosen one is drawn.
-  return (
-    <>
-      <div className="media-pane" hidden={tab !== 'assets'}>
-        <MediaLibrary tabs={tabs} onCount={countFor.assets} />
-      </div>
-      {/* Legacy: these still store a raw src rather than an asset id. They move to
-          asset ids when the tablet migrates to Actions. */}
-      <div className="media-pane" hidden={tab !== 'sounds'}>
-        <MediaButtonManager
-          api={SOUND_API}
-          mediaFiles={soundFiles}
-          filesLoad={filesLoad}
-          onRetryFiles={retryFiles}
-          copy={SOUND_COPY}
-          tabs={tabs}
-          assetCount={counts.assets}
-          onCount={countFor.sounds}
-        />
-      </div>
-      <div className="media-pane" hidden={tab !== 'clips'}>
-        <MediaButtonManager
-          api={CLIP_API}
-          mediaFiles={clipFiles}
-          filesLoad={filesLoad}
-          onRetryFiles={retryFiles}
-          copy={CLIP_COPY}
-          tabs={tabs}
-          assetCount={counts.assets}
-          onCount={countFor.clips}
-        />
-      </div>
-    </>
-  );
+  return <MediaLibrary />;
 }

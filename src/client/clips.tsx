@@ -1,15 +1,8 @@
 import React from 'react';
-import type { ClipButton, MediaPlayback, MediaStop, PlaybackStop } from '../shared/api';
+import type { MediaPlayback, MediaStop, PlaybackStop } from '../shared/api';
 import { belongsToQueueItem } from '../shared/queueIds';
 import { queueAcker } from './queueAck';
-import { getClipButtons } from './services/dashboard';
 import { useSocket } from './realtime';
-import { useLoadOnce } from './loadOnce';
-
-/** Curated clip buttons for the tablet Media panel, with their load state (see useLoadOnce). */
-export function useClipButtons() {
-  return useLoadOnce<ClipButton>(getClipButtons, 'Could not load clip buttons');
-}
 
 /** Metadata should always be positive, but a safe ratio keeps malformed videos visible. */
 export function videoAspectRatio(width: number, height: number): number {

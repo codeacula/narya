@@ -1,7 +1,15 @@
 import { describe, expect, test } from 'bun:test';
-import type { Action, ActionStep, Counter, TriggerAction, TriggerRunResult } from '../shared/api';
-import { byGridOrder, disarmedReason, quickActionFace, triggerActionFacts, type QuickActionFacts, type QuickActionLive } from './quickActionFace';
-import { SOUNDS_COLLAPSED_COUNT, visibleSounds } from './ui/panels/SoundsRow';
+import type { Action, ActionStep, Counter, MediaAsset, TriggerAction, TriggerRunResult } from '../shared/api';
+import {
+  byGridOrder,
+  disarmedReason,
+  padStateLine,
+  quickActionFace,
+  triggerActionFacts,
+  triggerMediaFacts,
+  type QuickActionFacts,
+  type QuickActionLive,
+} from './quickActionFace';
 import { QuickActionButton } from './ui/panels/QuickActionsGrid';
 import { renderToStaticMarkup } from 'react-dom/server';
 
@@ -160,20 +168,69 @@ describe('quick action button', () => {
   });
 });
 
-describe('sounds row', () => {
-  const sounds = (n: number) => Array.from({ length: n }, (_, i) => `s${i}`);
+describe('pads in the grid', () => {
+  const media = (id: string, kind: MediaAsset['kind'], extra: Partial<MediaAsset> = {}): MediaAsset => ({
+    id, label: id, kind, sourceType: 'local', src: `/${kind === 'video' ? 'clips' : 'sounds'}/${id}`, volume: 1, maxDurationMs: null,
+    enabled: true, available: true, createdAt: '', updatedAt: '', ...extra,
+  });
+  const play = (id: string, assetIds: string[], enabled = true): ActionStep =>
+    ({ id, position: 0, enabled, delayMs: 0, type: 'play_media', payload: { assetIds, selection: 'first' } }) as ActionStep;
+  const assets = new Map([
+    ['quack', media('quack', 'audio', { maxDurationMs: 2000 })],
+    ['dino', media('dino', 'video')],
+    ['honk', media('honk', 'audio')],
+  ]);
 
-  test('shows every sound when they fit', () => {
-    expect(visibleSounds(sounds(SOUNDS_COLLAPSED_COUNT), false)).toEqual({ shown: sounds(SOUNDS_COLLAPSED_COUNT), hidden: 0 });
+  test('a button whose Action plays one sound is a sound pad, with that asset\'s play limit', () => {
+    const actions = new Map([['a', action('a', [play('s', ['quack'])])]]);
+    expect(triggerMediaFacts({ actions: [entry('a', 0)] }, actions, assets)).toEqual({ kind: 'sound', srcs: ['/sounds/quack'], stopAfterMs: 2000 });
   });
 
-  test('past the limit, "more…" takes the last slot and counts the rest', () => {
-    const { shown, hidden } = visibleSounds(sounds(12), false);
-    expect(shown).toHaveLength(SOUNDS_COLLAPSED_COUNT - 1);
-    expect(hidden).toBe(12 - (SOUNDS_COLLAPSED_COUNT - 1));
+  test('any video makes it a clip pad; several files light it up but have no single length', () => {
+    const actions = new Map([['a', action('a', [play('s', ['honk', 'dino'])])]]);
+    expect(triggerMediaFacts({ actions: [entry('a', 0)] }, actions, assets)).toEqual({ kind: 'clip', srcs: ['/sounds/honk', '/clips/dino'], stopAfterMs: null });
   });
 
-  test('expanded shows all of them', () => {
-    expect(visibleSounds(sounds(12), true)).toEqual({ shown: sounds(12), hidden: 0 });
+  test('an ordinary quick action, a disabled step, or an unknown library is no pad', () => {
+    const counterOnly = new Map([['a', action('a', [step('c', 'adjust_counter', 'deaths')])]]);
+    expect(triggerMediaFacts({ actions: [entry('a', 0)] }, counterOnly, assets)).toBeNull();
+    const benched = new Map([['a', action('a', [play('s', ['quack'], false)])]]);
+    expect(triggerMediaFacts({ actions: [entry('a', 0)] }, benched, assets)).toBeNull();
+    const playing = new Map([['a', action('a', [play('s', ['quack'])])]]);
+    expect(triggerMediaFacts({ actions: [entry('a', 0)] }, playing, null)).toBeNull();
+    expect(triggerMediaFacts({ actions: [entry('a', 0, false)] }, playing, assets)).toBeNull();
+  });
+
+  test('a ready pad says what it is and how long; anything else says what the face says', () => {
+    expect(padStateLine(quickActionFace(facts(), live()), 'clip', '8s')).toBe('clip · 8s');
+    expect(padStateLine(quickActionFace(facts(), live()), 'sound', null)).toBe('sound');
+    expect(padStateLine(quickActionFace(facts(), live({ running: true })), 'sound', '2s')).toBe('running…');
+    expect(padStateLine(quickActionFace(facts(), live({ lastRun: run('skipped') })), 'clip', '8s')).toBe('skipped');
+  });
+
+  test('a playing pad is lit, with a progress bar, and its line says its length', () => {
+    const face = quickActionFace(facts(), live());
+    const html = renderToStaticMarkup(
+      <QuickActionButton
+        label="Dinosaur"
+        face={face}
+        pad={{ kind: 'clip', playing: true, progress: 0.25, length: '8s', accent: 'var(--note-fg)' }}
+        heldScope="none"
+        onRun={() => undefined}
+      />,
+    );
+    expect(html).toContain('class="lc-qa lc-qa--ready lc-qa--pad lc-qa--clip lc-qa--live is-playing"');
+    expect(html).toContain('<small class="lc-qa-state">clip · 8s</small>');
+    expect(html).toContain('<span class="lc-qa-prog" aria-hidden="true" style="width:25%"></span>');
+  });
+
+  test('a pad on the paused Media queue says held, and is not marked as playing anyway', () => {
+    const face = quickActionFace(facts({ heldScope: 'all' }), live({ mediaPaused: true }));
+    const html = renderToStaticMarkup(
+      <QuickActionButton label="Quack" face={face} pad={{ kind: 'sound', playing: false, progress: null, length: '2s', accent: 'red' }} heldScope="all" onRun={() => undefined} />,
+    );
+    expect(html).toContain('<small class="lc-qa-state">held</small>');
+    expect(html).not.toContain('lc-qa--live');
+    expect(html).not.toContain('lc-qa-prog');
   });
 });

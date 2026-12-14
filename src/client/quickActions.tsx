@@ -1,12 +1,13 @@
-// Manual automation triggers, rendered as quick-action buttons by QuickActionsGrid
+// Manual automation triggers, rendered as one button grid by QuickActionsGrid
 // (ui/panels/QuickActionsGrid.tsx) in the dashboard's Live controls column and on the
-// tablet. useQuickActions stays separate from either surface's chrome.
+// tablet: quick actions and pads (a Manual button whose Action plays a clip or sound)
+// together. useQuickActions stays separate from either surface's chrome.
 import React from 'react';
-import type { Action, AutomationTrigger, CategoryModulesResponse, Counter, CountersResponse, TriggerRunResult } from '../shared/api';
-import { getActions, getAutomationTriggers, getCategoryModules, getCounters, runAutomationTrigger } from './services/dashboard';
+import type { Action, AutomationTrigger, CategoryModulesResponse, Counter, CountersResponse, MediaAsset, TriggerRunResult } from '../shared/api';
+import { getActions, getAutomationTriggers, getCategoryModules, getCounters, getMediaAssets, runAutomationTrigger } from './services/dashboard';
 import { useSocket } from './realtime';
 import { useLiveValueState } from './liveValue';
-import { byGridOrder, triggerActionFacts, type HeldScope } from './quickActionFace';
+import { byGridOrder, triggerActionFacts, triggerMediaFacts, type HeldScope, type QuickActionMedia } from './quickActionFace';
 import { errorMessage } from './errors';
 
 export type QuickAction = {
@@ -23,6 +24,8 @@ export type QuickAction = {
   heldScope: HeldScope;
   /** Place in the grid (ManualTriggerConfig.position); null = after the placed ones, by label. */
   position: number | null;
+  /** What it plays, when it is a pad (a clip or sound); null for an ordinary quick action. */
+  media: QuickActionMedia | null;
 };
 
 const NO_COUNTERS: CountersResponse = { counters: [] };
@@ -61,6 +64,9 @@ export function useQuickActions(): QuickActionsState {
   // in the Media queue. Optional: when they cannot be read the buttons still work, they
   // just say "ready" instead of a counter value.
   const [actionList, setActionList] = React.useState<Action[] | null>(null);
+  // The media library, for the pad face (what a button plays, its length, its progress).
+  // Optional too: without it a pad still plays, it just looks like any quick action.
+  const [assetList, setAssetList] = React.useState<MediaAsset[] | null>(null);
   const counterState = useLiveValueState<CountersResponse>(getCounters, 'counters:updated', NO_COUNTERS);
 
   React.useEffect(() => {
@@ -73,12 +79,17 @@ export function useQuickActions(): QuickActionsState {
         console.error('Quick actions could not read the Action list:', caught);
         return null;
       }),
+      getMediaAssets().catch((caught: unknown) => {
+        console.error('Quick actions could not read the media library:', caught);
+        return null;
+      }),
     ])
-      .then(([nextTriggers, nextModules, nextActions]) => {
+      .then(([nextTriggers, nextModules, nextActions, nextAssets]) => {
         if (cancelled) return;
         setTriggers(nextTriggers);
         setModules(nextModules);
         setActionList(nextActions);
+        setAssetList(nextAssets);
         setLoadError(null);
       })
       .catch((caught: unknown) => {
@@ -111,6 +122,7 @@ export function useQuickActions(): QuickActionsState {
     const activeModuleId = modules?.activeModuleId ?? null;
     const moduleNames = new Map((modules?.modules ?? []).map(module => [module.id, module.name]));
     const actionsById = new Map((actionList ?? []).map(action => [action.id, action]));
+    const assetsById = assetList ? new Map(assetList.map(asset => [asset.id, asset])) : null;
 
     return triggers
       .filter((trigger): trigger is Extract<AutomationTrigger, { kind: 'manual' }> => trigger.kind === 'manual')
@@ -122,10 +134,11 @@ export function useQuickActions(): QuickActionsState {
         moduleName: trigger.moduleId ? moduleNames.get(trigger.moduleId) ?? 'Unknown module' : null,
         armed: trigger.moduleId === null || trigger.moduleId === activeModuleId,
         position: typeof trigger.config.position === 'number' ? trigger.config.position : null,
+        media: triggerMediaFacts(trigger, actionsById, assetsById),
         ...triggerActionFacts(trigger, actionsById),
       }))
       .sort(byGridOrder);
-  }, [triggers, modules, actionList]);
+  }, [triggers, modules, actionList, assetList]);
 
   const counterList = counterState.value.counters;
   const counters = React.useMemo<ReadonlyMap<string, Counter> | null>(

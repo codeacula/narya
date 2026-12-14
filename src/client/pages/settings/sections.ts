@@ -127,8 +127,8 @@ export const SETTINGS_SECTIONS: ReadonlyArray<SettingsSection> = [
     group: 'media',
     label: 'Media',
     title: 'Media',
-    blurb: 'The clips and sounds Narya is allowed to play, and the buttons that reach them from the tablet and the overlays.',
-    keywords: ['sound', 'clip', 'video', 'audio', 'assets', 'buttons', 'soundboard', 'library'],
+    blurb: 'The clips and sounds Narya is allowed to play. Tablet pads and every play-media step play them from here.',
+    keywords: ['sound', 'clip', 'video', 'audio', 'assets', 'pads', 'soundboard', 'library'],
     workbench: true,
   },
   {

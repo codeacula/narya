@@ -1,4 +1,4 @@
-import { MEDIA_QUEUE_ID, type Action, type AutomationTrigger, type Counter, type TriggerRunResult } from '../shared/api';
+import { MEDIA_QUEUE_ID, type Action, type AutomationTrigger, type Counter, type MediaAsset, type TriggerRunResult } from '../shared/api';
 
 /**
  * What a quick-action button says under its name, and whether it takes a press.
@@ -33,6 +33,17 @@ export type QuickActionFacts = {
   /** Counters the trigger's enabled Actions adjust, in step order. */
   counterIds: string[];
   heldScope: HeldScope;
+};
+
+/**
+ * What a button plays, when its enabled Actions have enabled play_media steps: what makes
+ * it a pad (a clip or sound with a progress bar). `srcs` are the files of every asset
+ * those steps name; `stopAfterMs` is the asset's play limit, known only for a one-file pad.
+ */
+export type QuickActionMedia = {
+  kind: 'sound' | 'clip';
+  srcs: string[];
+  stopAfterMs: number | null;
 };
 
 export type QuickActionLive = {
@@ -112,4 +123,46 @@ export function triggerActionFacts(trigger: Pick<ManualTrigger, 'actions'>, acti
   }
   const heldScope: HeldScope = inMedia === 0 ? 'none' : inMedia === total ? 'all' : 'some';
   return { counterIds, heldScope };
+}
+
+/**
+ * The media a button plays, from the same enabled trigger entries, Actions and steps the
+ * executor runs. Null when it plays none (an ordinary quick action), or when the asset
+ * list is unknown: the button still works, it just has no pad face.
+ */
+export function triggerMediaFacts(
+  trigger: Pick<ManualTrigger, 'actions'>,
+  actions: ReadonlyMap<string, Action>,
+  assets: ReadonlyMap<string, MediaAsset> | null,
+): QuickActionMedia | null {
+  if (!assets) return null;
+  const picked: MediaAsset[] = [];
+  for (const entry of [...trigger.actions].sort((a, b) => a.position - b.position)) {
+    if (!entry.enabled) continue;
+    const action = actions.get(entry.actionId);
+    if (!action || !action.enabled) continue;
+    for (const step of [...action.steps].sort((a, b) => a.position - b.position)) {
+      if (!step.enabled || step.type !== 'play_media') continue;
+      for (const id of step.payload.assetIds) {
+        const asset = assets.get(id);
+        if (asset && !picked.includes(asset)) picked.push(asset);
+      }
+    }
+  }
+  if (picked.length === 0) return null;
+  const srcs = [...new Set(picked.map(asset => asset.src))];
+  return {
+    kind: picked.some(asset => asset.kind === 'video') ? 'clip' : 'sound',
+    srcs,
+    stopAfterMs: picked.length === 1 ? picked[0]!.maxDurationMs : null,
+  };
+}
+
+/**
+ * The line under a pad: what quickActionFace says, except that a ready pad says what it
+ * is and how long it plays ('clip · 8s', 'sound') rather than 'ready' on every tile.
+ */
+export function padStateLine(face: QuickActionFace, kind: QuickActionMedia['kind'], length: string | null): string {
+  if (face.tone !== 'ready') return face.sub;
+  return length ? `${kind} · ${length}` : kind;
 }

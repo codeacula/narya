@@ -1989,39 +1989,6 @@ button.msg-user:focus-visible { outline: 1px solid var(--gold-400); outline-offs
 .action-preview-detail { min-width: 0; color: var(--fg-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .action-preview-empty { margin: 6px 0 0; color: var(--fg-3); font-size: 12px; }
 
-/* ---- Media: three lists on one workbench ---- *
-   Each pane fills the workbench while shown; the switcher sits over the list. */
-.media-pane { height: 100%; }
-.media-tabs {
-  display: flex;
-  gap: 2px;
-  padding: 2px;
-  border: 1px solid var(--border-1);
-  border-radius: var(--radius-2);
-  background: var(--bg-void);
-}
-.media-tab {
-  flex: 1 1 0;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  min-width: 0;
-  padding: 5px 6px;
-  border: 0;
-  border-radius: var(--radius-1);
-  background: transparent;
-  color: var(--fg-3);
-  font-family: var(--font-body);
-  font-size: 12px;
-  white-space: nowrap;
-  cursor: pointer;
-}
-.media-tab:hover { color: var(--fg-1); }
-.media-tab.is-active { background: rgba(var(--gold-rgb), 0.12); color: var(--fg-1); }
-.media-tab:focus-visible { outline: 1px solid var(--gold-500); outline-offset: -1px; }
-.media-tab-count { color: var(--fg-3); font-family: var(--font-mono); font-size: 10px; }
-.wb-empty > .media-tabs { width: min(420px, 100%); margin-bottom: var(--space-4); }
 
 /* ---- Empty list: one centered state, no detail pane ---- */
 .wb-empty {
@@ -2497,25 +2464,33 @@ button.settings-item-row.is-selected .settings-item-main b { color: var(--fg-acc
 .lc-qa--off .lc-qa-label { color: var(--fg-3); }
 .lc-qa--off .lc-qa-state { color: var(--fg-2); }
 
-.lc-sound-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
-.lc-sound {
-  min-height: 34px;
-  padding: 4px 6px;
-  border: 1px solid var(--border-1);
-  border-radius: var(--radius-2);
-  background: rgba(255,255,255,0.02);
-  color: var(--fg-2);
-  font-family: var(--font-mono);
-  font-size: 11px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  cursor: pointer;
+/* Pads: a button whose Action plays a clip or sound. A coloured edge (clips all one
+   colour), a lit ring while its file plays, and a progress bar along the bottom. */
+.lc-qa--pad { position: relative; overflow: hidden; }
+.lc-qa--pad::before {
+  content: '';
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 3px;
+  background: var(--pad-accent, var(--info-base));
+  opacity: 0.85;
 }
-.lc-sound:hover { border-color: var(--silver-400); color: var(--fg-1); }
-.lc-sound:focus-visible { outline: 2px solid var(--accent-fg); outline-offset: 2px; }
-.lc-sound--more { color: var(--fg-3); border-style: dashed; }
-.lc-sound-count { color: var(--fg-3); }
+.lc-qa--ready.lc-qa--clip .lc-qa-state { color: var(--note-fg); }
+.lc-qa--pad.is-playing { box-shadow: inset 0 0 0 2px var(--gold-500); }
+.lc-qa-prog {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  height: 3px;
+  background: var(--gold-500);
+  transition: width 200ms linear;
+}
+/* "more", and the tablet's Stop all / Resume all at the end of the grid. */
+.lc-qa--more,
+.lc-qa--stop { border-style: dashed; background: transparent; color: var(--fg-2); }
+.lc-qa--resume { border-color: var(--warning-border); background: var(--warning-bg); color: var(--warning-fg); }
+/* On a break with Media paused, the pads that play anyway are dimmed as a warning. */
+.lc-qa-grid.is-dimmed .lc-qa--live { opacity: 0.45; }
 
 /* The checklist (ChecklistPanel) inside its section: the section already pads and
    rules, so its rows drop their own. */

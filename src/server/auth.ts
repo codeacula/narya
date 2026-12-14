@@ -35,8 +35,6 @@ const OVERLAY_PATHS = new Set([
   '/api/chat/recent',
   '/api/emotes',
   '/api/music/current',
-  '/api/sounds',
-  '/api/clips',
   '/api/stream-status',
   '/api/dashboard/session-shoutouts',
   // Read-only, and GET-only by the rule above: an overlay learns whether to draw its

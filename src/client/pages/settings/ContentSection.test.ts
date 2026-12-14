@@ -1,26 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import type { MediaFile } from '../../../shared/api';
-import { fileBinding, formatPlayLimit, mediaEmptyCopy, newFilePlaceholder, parseStopAfter } from './ContentSection';
-
-const quack = { src: '/sounds/quack.mp3', label: 'quack.mp3', kind: 'audio' } as MediaFile;
-
-describe('fileBinding', () => {
-  // The bug: a failed file-list load set the list to [] and every saved button's file
-  // read as "(missing)".
-  test('a file list that failed or is loading cannot call a saved file missing', () => {
-    expect(fileBinding('/sounds/quack.mp3', [], { status: 'failed', error: 'boom' })).toBe('unknown');
-    expect(fileBinding('/sounds/quack.mp3', [], { status: 'loading' })).toBe('unknown');
-  });
-
-  test('only a loaded list that lacks the file says off-catalog', () => {
-    expect(fileBinding('/sounds/gone.mp3', [quack], { status: 'loaded' })).toBe('off-catalog');
-  });
-
-  test('a listed file is in the catalog, and no file is none', () => {
-    expect(fileBinding('/sounds/quack.mp3', [quack], { status: 'loaded' })).toBe('catalog');
-    expect(fileBinding('', [], { status: 'failed', error: 'boom' })).toBe('none');
-  });
-});
+import { formatPlayLimit, mediaEmptyCopy, newFilePlaceholder, parseStopAfter } from './ContentSection';
 
 describe('newFilePlaceholder', () => {
   // The bug: after a failed media load the New form's picker said there were no files.
@@ -61,19 +40,13 @@ describe('formatPlayLimit', () => {
   });
 });
 
-describe('Media empty states', () => {
-  test('an empty asset list says to start with assets, then the buttons that use them', () => {
-    const copy = mediaEmptyCopy('assets', 0);
+describe('Media empty state', () => {
+  test('an empty library says to start with assets, then the pads and steps that use them', () => {
+    const copy = mediaEmptyCopy();
     expect(copy.title).toBe('No media yet');
     expect(copy.body).toMatch(/^Start with assets/);
-    expect(copy.body.indexOf('assets')).toBeLessThan(copy.body.indexOf('buttons'));
-  });
-
-  test('an empty button list sends you back to assets only while there are none', () => {
-    expect(mediaEmptyCopy('sounds', 0).body).toMatch(/^Add assets first/);
-    expect(mediaEmptyCopy('clips', 0).body).toMatch(/^Add assets first/);
-    expect(mediaEmptyCopy('sounds', 4).body).not.toMatch(/assets first/);
-    // Not known yet is not "none": no detour while the asset list is still loading.
-    expect(mediaEmptyCopy('clips', undefined).body).not.toMatch(/assets first/);
+    expect(copy.body.indexOf('assets')).toBeLessThan(copy.body.indexOf('New pad'));
+    // The sound and clip button lists are gone: nothing may still send the operator there.
+    expect(copy.body).not.toMatch(/button/i);
   });
 });

@@ -1,11 +1,11 @@
 import React from 'react';
-import type { ClipButton, MediaAsset, MediaPlayback, MediaStop, SoundButton, SoundPlayback } from '../shared/api';
+import type { MediaPlayback, MediaStop } from '../shared/api';
 import { useSocket } from './realtime';
 
 /**
- * The tablet's sound and clip pads: one tile per sound button and clip button, with the
- * file's length when Narya knows it, a highlight and progress bar while it plays, and a
- * "stop all" tile.
+ * The pad face of a button in the one grid (QuickActionsGrid): a Manual button whose
+ * Action plays a clip or sound shows the file's length when Narya knows it, and a
+ * highlight and progress bar while it plays.
  *
  * A length is only shown when it is known (the README's "show only data Narya really
  * has"): the asset's stop-after limit (Settings → Content), the file's own duration as
@@ -13,37 +13,6 @@ import { useSocket } from './realtime';
  * known means no length on the pad, and a playing pad with no known length lights up
  * briefly with no progress bar rather than guessing one.
  */
-
-export type PadKind = 'sound' | 'clip';
-
-export type Pad = {
-  /** Unique across both kinds (a sound and a clip button may share an id). */
-  key: string;
-  id: string;
-  kind: PadKind;
-  label: string;
-  src: string;
-};
-
-/** Sounds first, then clips, each in the order the server lists them (by label). */
-export function buildPads(sounds: readonly SoundButton[], clips: readonly ClipButton[]): Pad[] {
-  return [
-    ...sounds.map(sound => ({ key: `sound:${sound.id}`, id: sound.id, kind: 'sound' as const, label: sound.label, src: sound.filename })),
-    ...clips.map(clip => ({ key: `clip:${clip.id}`, id: clip.id, kind: 'clip' as const, label: clip.label, src: clip.filename })),
-  ];
-}
-
-/**
- * The stop-after limit a button for `src` plays with. Mirrors the server's
- * playLimitForSrc: the first enabled asset for that src that has a limit.
- */
-export function stopAfterForSrc(
-  assets: ReadonlyArray<Pick<MediaAsset, 'src' | 'enabled' | 'maxDurationMs'>>,
-  src: string,
-): number | null {
-  const asset = assets.find(entry => entry.src === src && entry.enabled && entry.maxDurationMs !== null);
-  return asset?.maxDurationMs ?? null;
-}
 
 function knownMs(value: number | null | undefined): number | null {
   return typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : null;
@@ -101,6 +70,15 @@ export function padPlayFace(plays: readonly PadPlay[], src: string, now: number)
   if (!play) return { playing: false, progress: null };
   if (play.lengthMs === null) return { playing: true, progress: null };
   return { playing: true, progress: Math.min(1, Math.max(0, (now - play.startedAt) / play.lengthMs)) };
+}
+
+/** A pad that can play any of several files (a random pick) is lit by whichever is playing. */
+export function padPlayFaceFor(plays: readonly PadPlay[], srcs: readonly string[], now: number): { playing: boolean; progress: number | null } {
+  for (const src of srcs) {
+    const face = padPlayFace(plays, src, now);
+    if (face.playing) return face;
+  }
+  return { playing: false, progress: null };
 }
 
 /**
@@ -173,9 +151,9 @@ export function useFileDurations(srcs: readonly string[]): ReadonlyMap<string, n
 const TICK_MS = 200;
 
 /**
- * Which pads are playing, from this tablet's own presses and every `sound:play` /
- * `media:play` the server broadcasts (so a redeem or the dashboard lights its pad
- * too). `media:stop` clears them all. Ticks only while something is playing.
+ * Which pads are playing, from every `media:play` the server broadcasts (a pad press
+ * from any surface, a redeem of the same file), so the pad lights wherever it was
+ * pressed. `media:stop` (Stop all) clears them all. Ticks only while something is playing.
  */
 export function usePadPlayback(fileDurations: ReadonlyMap<string, number | null>) {
   const [plays, setPlays] = React.useState<PadPlay[]>([]);
@@ -183,7 +161,7 @@ export function usePadPlayback(fileDurations: ReadonlyMap<string, number | null>
   const durationsRef = React.useRef(fileDurations);
   durationsRef.current = fileDurations;
 
-  const note = React.useCallback((playback: Pick<SoundPlayback, 'id' | 'src' | 'maxDurationMs'>) => {
+  const note = React.useCallback((playback: Pick<MediaPlayback, 'id' | 'src' | 'maxDurationMs'>) => {
     const startedAt = Date.now();
     const lengthMs = padLengthMs({ fileMs: durationsRef.current.get(playback.src), stopAfterMs: playback.maxDurationMs });
     setNow(startedAt);
@@ -192,7 +170,6 @@ export function usePadPlayback(fileDurations: ReadonlyMap<string, number | null>
 
   const clear = React.useCallback(() => setPlays([]), []);
 
-  useSocket<SoundPlayback>('sound:play', note);
   useSocket<MediaPlayback>('media:play', note);
   useSocket<MediaStop>('media:stop', clear);
 

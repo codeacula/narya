@@ -49,13 +49,6 @@ const updateAssetRow = db.prepare(`
   set label = ?, kind = ?, source_type = ?, src = ?, volume = ?, max_duration_ms = ?, enabled = ?, updated_at = ?
   where id = ?
 `);
-// Newest edit wins when two assets wrap the same file with different limits.
-const selectLimitForSrc = db.prepare(`
-  select max_duration_ms as maxDurationMs from media_assets
-  where src = ? and enabled = 1 and max_duration_ms is not null
-  order by updated_at desc
-  limit 1
-`);
 const deleteAssetRow = db.prepare('delete from media_assets where id = ?');
 const selectPlayMediaSteps = db.prepare(
   "select payload_json as payloadJson from action_steps where step_type = 'play_media'",
@@ -253,15 +246,6 @@ export function resolveMediaAssetForPlayback(id: string): MediaAsset | null {
   const asset = findMediaAsset(id);
   if (!asset || !asset.enabled || !asset.available) return null;
   return asset;
-}
-
-/**
- * The play limit set in the library for a file, for paths that play by filename
- * rather than by asset (tablet clip and sound buttons). Undefined = no limit.
- */
-export function playLimitForSrc(src: string): number | undefined {
-  const row = selectLimitForSrc.get(src) as { maxDurationMs: number } | null;
-  return row?.maxDurationMs ?? undefined;
 }
 
 export function registerMediaAssetRoutes(app: express.Express) {

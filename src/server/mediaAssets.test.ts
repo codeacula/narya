@@ -7,7 +7,6 @@ import {
   deleteMediaAsset,
   findMediaAsset,
   listMediaAssets,
-  playLimitForSrc,
   resolveMediaAssetForPlayback,
   updateMediaAsset,
 } from './mediaAssets';
@@ -300,16 +299,5 @@ describe('play limit (maxDurationMs)', () => {
     for (const bad of [-5, 50, 'ten', Number.NaN, 60 * 60 * 1000 + 1]) {
       expect(() => createMediaAsset(audioInput({ maxDurationMs: bad }))).toThrow(HttpRouteError);
     }
-  });
-
-  test('tablet buttons find the limit by file, ignoring disabled and unlimited assets', () => {
-    expect(playLimitForSrc(KNOWN_AUDIO)).toBeUndefined();
-    const unlimited = createMediaAsset(audioInput());
-    expect(playLimitForSrc(KNOWN_AUDIO)).toBeUndefined();
-    const limited = createMediaAsset(audioInput({ maxDurationMs: 4000 }));
-    expect(playLimitForSrc(KNOWN_AUDIO)).toBe(4000);
-    updateMediaAsset(limited.id, { enabled: false });
-    expect(playLimitForSrc(KNOWN_AUDIO)).toBeUndefined();
-    expect(unlimited.id).toBeTruthy();
   });
 });

@@ -1,6 +1,9 @@
 import { afterAll, beforeEach, describe, expect, mock, test } from 'bun:test';
+import type { Server } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import type { MediaPlayback, MediaStop } from '../shared/api';
 
-type Emitted = { event: string; src?: string; text?: string };
+type Emitted = { event: string; src?: string; text?: string; payload?: unknown };
 
 /** Every broadcast the run produced. Cleared per case. */
 const emitted: Emitted[] = [];
@@ -12,18 +15,23 @@ mock.module('./realtime', () => ({
   ...realtime,
   broadcast: (event: string, payload: unknown) => {
     const body = payload as { src?: string; text?: string };
-    emitted.push({ event, src: body?.src, text: body?.text });
+    emitted.push({ event, src: body?.src, text: body?.text, payload });
   },
 }));
 
+const { default: express } = await import('express');
 const { createAction } = await import('./actions');
-const { initAutomation } = await import('./automation');
-const { getPlaybackEngine, seedPlaybackQueues } = await import('./queues');
+const { getTriggerDispatcher, initAutomation } = await import('./automation');
+const { getPlaybackEngine, seedPlaybackQueues, SEEDED_QUEUE_IDS } = await import('./queues');
 const { db } = await import('./db');
 const { handleEventSubNotification } = await import('./eventsub');
 const { migrateLegacyAlerts, migrateLegacyMediaIntoAssets, migrateLegacyRewardBindings } = await import('./legacyMigration');
+const { stopAllMedia } = await import('./mediaStop');
+const { migratePadsIntoManualTriggers } = await import('./padMigration');
+const { registerCoreRoutes } = await import('./routes');
 const { RuntimeState } = await import('./runtime');
 const { upsertTriggerOverride } = await import('./triggerOverrides');
+const { EMPTY_CLIP_SCREEN, nextClipScreen } = await import('../client/clips');
 
 /**
  * The migration's one unforgivable failure mode: a redeem or an alert firing twice,
@@ -33,6 +41,7 @@ const { upsertTriggerOverride } = await import('./triggerOverrides');
  */
 
 const REWARD_ID = 'reward-double-check';
+const PAD_SOUND_VOLUME = 0.25;
 
 beforeEach(() => {
   for (const table of [
@@ -53,6 +62,9 @@ beforeEach(() => {
   // The operator's real shape: a reward bound to a clip, and an enabled follow alert.
   db.prepare('insert into clip_buttons (id, label, filename) values (?, ?, ?)')
     .run('clip-dino', 'Dinosaur', '/clips/dinosaur.mp4');
+  // ...and a tablet sound pad next to the clip pad above.
+  db.prepare('insert into sound_buttons (id, label, filename) values (?, ?, ?)')
+    .run('quack-1', 'Quack', '/sounds/quacks/quack-1.mp3');
   db.prepare('insert into reward_media (reward_id, kind, src, volume, updated_at) values (?, ?, ?, ?, ?)')
     .run(REWARD_ID, 'video', '/clips/dinosaur.mp4', 1, '');
   db.prepare(`
@@ -63,6 +75,9 @@ beforeEach(() => {
   migrateLegacyMediaIntoAssets();
   migrateLegacyRewardBindings();
   migrateLegacyAlerts();
+  // The pads become Manual buttons (padMigration.ts), as at boot, after the media
+  // migration that gave their files asset ids.
+  migratePadsIntoManualTriggers(db, { soundVolume: PAD_SOUND_VOLUME });
   initAutomation(new RuntimeState());
 });
 
@@ -217,5 +232,95 @@ describe('a multi-action trigger keeps the exactly-once guarantee', () => {
       db.prepare('insert into automation_trigger_actions (trigger_id, action_id, position, enabled) values (?, ?, 1, 1)')
         .run(triggerId, existing.actionId),
     ).toThrow();
+  });
+});
+
+/**
+ * Pads used to play through their own routes (POST /api/sounds/:id/play, /api/clips/:id/play),
+ * past the asset catalog. They are Manual buttons now, and play through the trigger's run,
+ * the one path: exactly once, at once (no queue), through the catalog, and Stop all stops them.
+ */
+describe('a pad press plays exactly once, through the one path', () => {
+  function padTriggerId(label: string): string {
+    const rows = db.prepare("select id, config_json as configJson from automation_triggers where kind = 'manual'")
+      .all() as Array<{ id: string; configJson: string }>;
+    const row = rows.find(entry => (JSON.parse(entry.configJson) as { label: string }).label === label);
+    if (!row) throw new Error(`no pad "${label}"`);
+    return row.id;
+  }
+  const mediaPlays = () => emitted.filter(entry => entry.event === 'media:play').map(entry => entry.payload as MediaPlayback);
+  const press = (label: string) => getTriggerDispatcher().runTriggerManually(padTriggerId(label));
+
+  test('the clip pad plays once, at volume 1 and through its asset, while the Media queue is paused', async () => {
+    // The real queues, with Media paused: a pad has no queue, so it does not wait there.
+    db.exec("delete from schema_migrations where id = 'seed-playback-queues'");
+    seedPlaybackQueues();
+    expect(getPlaybackEngine().pause(SEEDED_QUEUE_IDS.media)).toBe(true);
+
+    const result = await press('Dinosaur');
+
+    expect(result.status).toBe('succeeded');
+    expect(mediaPlays()).toHaveLength(1);
+    expect(mediaPlays()[0]).toMatchObject({ kind: 'video', src: '/clips/dinosaur.mp4', volume: 1 });
+    // Played now, not queued: no queue part id, and nothing is waiting in Media.
+    expect(mediaPlays()[0]!.queueItemId).toBeUndefined();
+    const media = getPlaybackEngine().snapshot().queues.find(queue => queue.id === SEEDED_QUEUE_IDS.media)!;
+    expect(media.paused).toBe(true);
+    expect(media.waiting).toHaveLength(0);
+    expect(media.current).toBeNull();
+  });
+
+  test('the sound pad plays on /overlay/clips (media:play) at the old sound volume, never sound:play', async () => {
+    await press('Quack');
+    expect(emitted.filter(entry => entry.event === 'sound:play')).toHaveLength(0);
+    expect(mediaPlays()).toHaveLength(1);
+    expect(mediaPlays()[0]).toMatchObject({ kind: 'audio', src: '/sounds/quacks/quack-1.mp3', volume: PAD_SOUND_VOLUME });
+  });
+
+  test('a disabled asset does not play from its pad', async () => {
+    db.prepare("update media_assets set enabled = 0 where src = '/clips/dinosaur.mp4'").run();
+    const result = await press('Dinosaur');
+    expect(result.status).toBe('skipped');
+    expect(mediaPlays()).toHaveLength(0);
+  });
+
+  test('Stop all stops what a pad started, sound and clip alike', async () => {
+    await press('Dinosaur');
+    await press('Quack');
+    const plays = mediaPlays();
+    expect(plays).toHaveLength(2);
+    // What /overlay/clips does with exactly these broadcasts.
+    let screen = EMPTY_CLIP_SCREEN;
+    for (const item of plays) screen = nextClipScreen(screen, { type: 'play', item });
+    expect(screen.playing.map(item => item.src)).toEqual(['/clips/dinosaur.mp4', '/sounds/quacks/quack-1.mp3']);
+
+    stopAllMedia();
+    const stops = emitted.filter(entry => entry.event === 'media:stop');
+    expect(stops).toHaveLength(1);
+    screen = nextClipScreen(screen, { type: 'stop' });
+    expect(screen.playing).toEqual([]);
+    expect(screen.held).toEqual([]);
+    expect((stops[0]!.payload as MediaStop).stoppedAt).toBeTruthy();
+  });
+
+  test('the old pad routes are gone: they answer 404 and play nothing', async () => {
+    const app = express();
+    app.use(express.json());
+    registerCoreRoutes(app, new RuntimeState());
+    const server: Server = app.listen(0);
+    try {
+      await new Promise<void>(resolve => server.once('listening', resolve));
+      const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+      for (const path of ['/api/clips/clip-dino/play', '/api/sounds/quack-1/play']) {
+        const response = await fetch(`${base}${path}`, { method: 'POST' });
+        expect(response.status).toBe(404);
+      }
+      for (const path of ['/api/clips', '/api/sounds']) {
+        expect((await fetch(`${base}${path}`)).status).toBe(404);
+      }
+      expect(emitted.filter(entry => entry.event === 'media:play' || entry.event === 'sound:play')).toHaveLength(0);
+    } finally {
+      server.close();
+    }
   });
 });

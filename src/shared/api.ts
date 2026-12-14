@@ -278,28 +278,6 @@ export type PlaybackQueueOrder = { ids: string[] };
  */
 export type PlaybackQueueFinished = { itemId: string };
 
-export type SoundButton = {
-  id: string;
-  label: string;
-  filename: string;
-};
-
-export type SoundButtonUpdate = {
-  label: string;
-  filename: string;
-};
-
-export type ClipButton = {
-  id: string;
-  label: string;
-  filename: string;
-};
-
-export type ClipButtonUpdate = {
-  label: string;
-  filename: string;
-};
-
 /**
  * `scenes` is whatever OBS currently reports, so it is empty while OBS is
  * disconnected — there is no operator-maintained scene list to fall back on.
@@ -940,7 +918,8 @@ export type AppConfig = {
   kokoroBaseUrl: string;
   musicPollIntervalMs: number;
   musicPlayerctlPlayer: string;
-  // Default playback volume for tablet sound buttons.
+  // What the old tablet sound buttons played at. Read once, by the pad migration
+  // (padMigration.ts), which carries it onto each sound pad; nothing plays at it now.
   soundVolume: number;
   redisConfigured: boolean;
   updatedAt: string | null;
@@ -1285,8 +1264,8 @@ export type MediaAsset = {
   src: string;
   volume: number;
   /**
-   * Play only the first this-many ms, then stop. Null = play to the end. The limit
-   * belongs to the file: tablet clip and sound buttons for the same src honor it too.
+   * Play only the first this-many ms, then stop. Null = play to the end. Every
+   * play-media step that plays this asset (a tablet pad's too) honors it.
    */
   maxDurationMs: number | null;
   enabled: boolean;

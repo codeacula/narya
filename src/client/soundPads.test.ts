@@ -1,18 +1,15 @@
 import { describe, expect, test } from 'bun:test';
 import {
-  buildPads,
   formatPadLength,
   livePadPlays,
   notePadPlay,
   padLengthMs,
   padPlayFace,
-  stopAfterForSrc,
+  padPlayFaceFor,
   UNKNOWN_LENGTH_HIGHLIGHT_MS,
   visiblePads,
   type PadPlay,
 } from './soundPads';
-
-const asset = (src: string, maxDurationMs: number | null, enabled = true) => ({ src, maxDurationMs, enabled });
 
 describe('a pad shows its length only when Narya knows it', () => {
   test('the stop-after limit alone', () => {
@@ -33,18 +30,6 @@ describe('a pad shows its length only when Narya knows it', () => {
     expect(padLengthMs({ fileMs: undefined, stopAfterMs: undefined })).toBeNull();
     expect(padLengthMs({ fileMs: Number.NaN, stopAfterMs: 0 })).toBeNull();
     expect(padLengthMs({ fileMs: Number.POSITIVE_INFINITY, stopAfterMs: -5 })).toBeNull();
-  });
-
-  test('the stop-after limit is the one the server plays with: the first enabled asset for that src with a limit', () => {
-    const assets = [
-      asset('/sounds/a.mp3', 9000, false),
-      asset('/sounds/a.mp3', null),
-      asset('/sounds/a.mp3', 3000),
-      asset('/sounds/b.mp3', 1000),
-    ];
-    expect(stopAfterForSrc(assets, '/sounds/a.mp3')).toBe(3000);
-    expect(stopAfterForSrc(assets, '/sounds/c.mp3')).toBeNull();
-    expect(stopAfterForSrc([asset('/sounds/a.mp3', 9000, false)], '/sounds/a.mp3')).toBeNull();
   });
 
   test('lengths read in whole seconds, minutes past a minute, and never "0s"', () => {
@@ -97,15 +82,11 @@ describe('the playing pad', () => {
 });
 
 describe('the pads', () => {
-  test('sounds first, then clips, keyed apart even when ids collide', () => {
-    const pads = buildPads(
-      [{ id: '1', label: 'Quack', filename: '/sounds/quack.mp3' }],
-      [{ id: '1', label: 'GG', filename: '/clips/gg.mp4' }],
-    );
-    expect(pads.map(pad => [pad.key, pad.kind, pad.label, pad.src])).toEqual([
-      ['sound:1', 'sound', 'Quack', '/sounds/quack.mp3'],
-      ['clip:1', 'clip', 'GG', '/clips/gg.mp4'],
-    ]);
+  test('a pad that can play any of several files lights up for whichever one plays', () => {
+    const plays: PadPlay[] = [{ playbackId: 'p', src: '/sounds/honk.mp3', startedAt: 10_000, lengthMs: 4000 }];
+    expect(padPlayFaceFor(plays, ['/sounds/quack.mp3', '/sounds/honk.mp3'], 11_000)).toEqual({ playing: true, progress: 0.25 });
+    expect(padPlayFaceFor(plays, ['/sounds/quack.mp3'], 11_000)).toEqual({ playing: false, progress: null });
+    expect(padPlayFaceFor(plays, [], 11_000)).toEqual({ playing: false, progress: null });
   });
 
   test('portrait shows the first pads and "more" in the last slot; all of them once expanded', () => {

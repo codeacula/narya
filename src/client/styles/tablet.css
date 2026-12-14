@@ -287,95 +287,36 @@ input:checked + .tb-switch::after { left: 18px; background: var(--ivory-50); }
   background: rgba(107, 79, 184, 0.14);
 }
 
-/* ---------- Quick actions (QuickActionsGrid, the dashboard's, at touch size) ---------- */
-.tb-qa .lc-qa-grid { grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 8px; }
+/* ---------- Buttons: quick actions and pads, one grid (QuickActionsGrid at touch size) ---------- */
+.tb-qa .lc-qa-grid { grid-template-columns: repeat(auto-fill, minmax(128px, 1fr)); gap: 8px; }
 .tb-shell .tb-qa .lc-qa {
-  min-height: 72px;
+  min-width: 0;
+  min-height: 76px;
   gap: 3px;
   padding: 6px 10px;
   border: 1px solid var(--border-2);
   background: var(--bg-1);
 }
-.tb-qa .lc-qa-label { font-size: 15px; }
-.tb-qa .lc-qa-state { font-size: 10px; }
-.tb-shell .tb-qa .lc-qa--off { border-style: dashed; background: transparent; }
-.tb-qa .lc-qa--off .lc-qa-state { color: var(--gold-300); }
-.tb-qa .lc-note { font-family: var(--font-body); font-size: 13px; letter-spacing: 0; color: var(--fg-2); }
-
-/* ---------- Pads ---------- */
-.tb-pads {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(128px, 1fr));
-  gap: 8px;
-}
-.tb-shell .tb-pad {
-  position: relative;
-  display: flex;
-  align-items: flex-end;
-  min-width: 0;
-  height: 90px;
-  min-height: 90px;
-  padding: 8px 10px 10px 14px;
-  overflow: hidden;
-  border: 1px solid var(--border-1);
-  border-radius: var(--radius-2);
-  background: var(--bg-3);
-  font-size: 14px;
-  font-weight: 500;
-  line-height: 1.15;
-  text-align: left;
-}
-.tb-pad::before {
-  content: '';
-  position: absolute;
-  inset: 0 auto 0 0;
-  width: 4px;
-  background: var(--pad-accent, var(--info-base));
-  opacity: 0.85;
-}
-.tb-shell .tb-pad--clip { background: var(--bg-1); }
-.tb-pad-len {
-  position: absolute;
-  top: 7px;
-  right: 8px;
-  font-family: var(--font-mono);
-  font-size: 11px;
-  color: var(--fg-3);
-}
-.tb-pad--clip .tb-pad-len { color: var(--note-fg); }
-.tb-pad-name {
+.tb-shell .tb-qa .lc-qa--pad { padding-left: 14px; background: var(--bg-3); }
+.tb-shell .tb-qa .lc-qa--pad.lc-qa--clip { background: var(--bg-1); }
+.tb-qa .lc-qa--pad::before { width: 4px; }
+.tb-qa .lc-qa-prog { height: 4px; }
+.tb-qa .lc-qa-label {
   display: -webkit-box;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
   overflow: hidden;
-  overflow-wrap: anywhere;
+  font-size: 15px;
 }
-.tb-shell .tb-pad.is-playing { box-shadow: inset 0 0 0 2px var(--gold-500); }
-.tb-pad-prog {
-  position: absolute;
-  left: 0;
-  bottom: 0;
-  height: 4px;
-  background: var(--gold-500);
-  transition: width 200ms linear;
-}
-.tb-shell .tb-pad--more,
-.tb-shell .tb-pad--stop {
-  border-style: dashed;
-  background: transparent;
-  color: var(--fg-2);
-}
-.tb-pad--more::before,
-.tb-pad--stop::before,
-.tb-pad--resume::before { display: none; }
+.tb-qa .lc-qa-state { font-size: 10px; }
+.tb-shell .tb-qa .lc-qa--off { border-style: dashed; background: transparent; }
+.tb-qa .lc-qa--off .lc-qa-state { color: var(--gold-300); }
+.tb-shell .tb-qa .lc-qa--more,
+.tb-shell .tb-qa .lc-qa--stop { border-style: dashed; background: transparent; color: var(--fg-2); }
 /* Resume all: shown only while Stop all holds queues; gold, since it lets them play. */
-.tb-shell .tb-pad--resume {
-  border-color: var(--warning-border);
-  background: var(--warning-bg);
-  color: var(--warning-fg);
-}
-.tb-pads-section.is-dimmed .tb-pad:not(.tb-pad--stop):not(.tb-pad--resume) { opacity: 0.45; }
-.tb-pads-section.is-dimmed .tb-eyebrow { color: var(--warning-fg); }
+.tb-shell .tb-qa .lc-qa--resume { border-color: var(--warning-border); background: var(--warning-bg); color: var(--warning-fg); }
+.tb-qa .lc-note { font-family: var(--font-body); font-size: 13px; letter-spacing: 0; color: var(--fg-2); }
+.tb-qa.is-dimmed .tb-eyebrow { color: var(--warning-fg); }
 
 /* ---------- Dock: checklist, with the pinned card and status stacked beside it ----------
    Only one thing is ever pinned, so the pinned card is a slim strip rather than half the
@@ -969,7 +910,7 @@ input:checked + .tb-switch::after { left: 18px; background: var(--ivory-50); }
   border-bottom: 1px solid var(--border-2);
 }
 .tb-shell.is-portrait .tb-scenes { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-.tb-shell.is-portrait .tb-pads { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.tb-shell.is-portrait .tb-qa .lc-qa-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 .tb-shell.is-portrait .tb-dock { flex: none; min-height: 0; height: 220px; margin-top: 0; }
 .tb-shell.is-portrait > .tb-top { gap: 12px; }
 .tb-shell.is-portrait .tb-needs { max-height: 50%; }

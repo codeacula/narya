@@ -23,6 +23,7 @@ import {
 import { registerMediaAssetRoutes } from './mediaAssets';
 import { registerMediaStopRoutes } from './mediaStop';
 import { migrateActionsIntoQueues, migrateMediaMuteIntoPause, registerQueueRoutes } from './queues';
+import { migratePadsIntoManualTriggers } from './padMigration';
 import { registerHoldingSceneRoutes } from './holdingScenes';
 import { registerPinnedCardRoutes } from './pinnedCard';
 import { registerScreenChatRoutes } from './screenChat';
@@ -80,6 +81,10 @@ migrateActionsIntoQueues();
 // The retired master media mute: if it was on at upgrade, Media starts paused (once).
 // After the queues exist, before anything can enqueue.
 migrateMediaMuteIntoPause();
+// The tablet's sound and clip pads become Manual buttons running a no-queue play Action
+// (once). After the queues and every migration that makes Actions, so nothing later
+// moves a pad into the Media queue: pads still play while Media is paused.
+migratePadsIntoManualTriggers();
 initAutomation(runtimeState);
 // Queue items live in memory: runs still `queued` from before this restart are `lost`,
 // and their redeems on Narya's rewards are refunded in the background (lostRuns.ts).

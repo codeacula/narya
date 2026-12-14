@@ -144,7 +144,7 @@ describe('requireDashboardToken', () => {
 
   test('blocks the overlay token from a POST to an allowlisted read path', () => {
     setToken(OPERATOR);
-    const call = callMiddleware({ method: 'POST', path: '/api/sounds', token: getOverlayToken()! });
+    const call = callMiddleware({ method: 'POST', path: '/api/music/current', token: getOverlayToken()! });
     expect(call.status).toBe(403);
     expect(call.nextCalled).toBe(false);
   });

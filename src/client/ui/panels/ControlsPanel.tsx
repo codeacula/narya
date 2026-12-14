@@ -15,7 +15,6 @@ import { obsNotice } from '../../obsNotice';
 import { clearOffered, holdingReadoutText, liveValueProblem, pinnedCardReadout } from '../../controlFaces';
 import type { LiveValueStatus } from '../../liveValue';
 import { QuickActionsGrid } from './QuickActionsGrid';
-import { SoundsRow } from './SoundsRow';
 import { ChecklistPanel, type ChecklistControls } from './ChecklistPanel';
 import { PreShowChecks } from './PreShowChecks';
 import type { SettingsRoute } from '../../routing';
@@ -117,11 +116,6 @@ export function ControlsPanel({
   /** The dashboard's one playback-queues controller (the Queues tab reads it too). */
   playbackQueues: PlaybackQueuesController;
 }) {
-  const { pushToast } = useToast();
-  const onSoundError = React.useCallback(
-    (message: string) => pushToast({ kind: 'error', title: 'Sounds', message }),
-    [pushToast],
-  );
   // One read of the Media queue for the whole column: the switch at the bottom, and the
   // quick actions it holds ("held" under the button).
   const media = useMediaPause(playbackQueues);
@@ -174,11 +168,9 @@ export function ControlsPanel({
         {/* The spoken half of a failed switch, mounted before the failure arrives. */}
         <SettingsAnnouncer error={sceneError} />
       </LiveSection>
-      <LiveSection label="quick actions" aside={activeModuleName ? `module · ${activeModuleName}` : null}>
+      {/* One grid: quick actions and the pads (Manual buttons that play a clip or sound). */}
+      <LiveSection label="quick actions & pads" aside={activeModuleName ? `module · ${activeModuleName}` : null}>
         <QuickActionsGrid mediaPaused={media.paused} />
-      </LiveSection>
-      <LiveSection label="sounds">
-        <SoundsRow onError={onSoundError} />
       </LiveSection>
       {/* The checklist used to be a tab of its own in the tabbed panel; it lives here
           now, beside the other things pressed mid-stream, and the tab is gone. */}

@@ -1,7 +1,6 @@
 import React from 'react';
 import { CHECKLIST_ITEM_TEXT_MAX, type CategoryModulesResponse, type DashboardStatus, type HoldingScenesState, type ObsStatus } from '../../shared/api';
 import { TabletChatPanel, useTabletLive, type TabletLive } from '../tabletChat';
-import { useClipButtons } from '../clips';
 import { useCountdown } from '../countdown';
 import { useHoldingSceneControls } from '../holdingScenes';
 import { usePinnedCardControls } from '../pinnedCard';
@@ -12,19 +11,14 @@ import { ControlProblem } from '../ui/controlProblem';
 import { MEDIA_RESUME_LABEL, mediaPauseLabel, mediaPausedForBreak, mediaPausedLine, useMediaPause, type MediaPause } from '../mediaPause';
 import { SettingsLink } from '../ui/settingsLink';
 import { useSocket } from '../realtime';
-import { useSoundButtons } from '../sounds';
 import { sceneLabel, switchableScenes } from '../scenes';
 import { holdingAct } from '../holdingDisclosure';
 import { useLiveValueState } from '../liveValue';
-import { useLoadOnce } from '../loadOnce';
 import { EMPTY_OBS_STATUS } from '../dashboardStatus';
 import {
   getCategoryModules,
-  getMediaAssets,
   getObsStatus,
   pinChatMessage,
-  playClipButton,
-  playSoundButton,
   runPrerollAds,
   sendChatMessage,
   sendViewerShoutout,
@@ -34,7 +28,7 @@ import {
 import { errorMessage } from '../errors';
 import { obsNotice } from '../obsNotice';
 import { obsConnectionLabel } from '../connectionWords';
-import { ListUnavailable, SettingsAnnouncer } from './settings/shared';
+import { SettingsAnnouncer } from './settings/shared';
 import { Icon } from '../ui/icons';
 import { useStatBarModel } from '../ui/statBarModel';
 import { categoryReading, tabletAdLine, UNKNOWN_VALUE } from '../ui/statBarText';
@@ -45,17 +39,6 @@ import { usePlaybackQueues, useStopAll, type PlaybackQueuesController } from '..
 import { useAttention, useAttentionSettings } from '../attention';
 import type { AttentionActionDeps } from '../attentionRows';
 import { useAutomodQueue, type AutomodQueueController } from '../automod';
-import {
-  buildPads,
-  formatPadLength,
-  padLengthMs,
-  padPlayFace,
-  stopAfterForSrc,
-  useFileDurations,
-  usePadPlayback,
-  visiblePads,
-  type Pad,
-} from '../soundPads';
 import {
   backScene,
   breakPauseOnSceneChange,
@@ -315,109 +298,65 @@ function TabletScenes({
   );
 }
 
-/* ---------------- Pads ---------------- */
+/* ---------------- Buttons: quick actions and pads, one grid ---------------- */
 
-const SOUND_ACCENTS = ['var(--gold-500)', 'var(--danger-base)', 'var(--note-base)', 'var(--info-base)', 'var(--success-base)', 'var(--silver-400)'];
-/** Portrait shows this many tiles of pads (the last one "more") before the stop-all tile. */
-const PORTRAIT_PAD_SLOTS = 11;
+/** Portrait shows this many tiles of buttons (the last one "more") before the stop-all tile. */
+const PORTRAIT_BUTTON_SLOTS = 11;
 
-function TabletPads({ portrait, dimmed, queues, onError }: { portrait: boolean; dimmed: boolean; queues: PlaybackQueuesController; onError: (message: string) => void }) {
-  const sounds = useSoundButtons();
-  const clips = useClipButtons();
-  // Only for the stop-after lengths: without it the pads still play, they just show
-  // fewer lengths, so a failed read stays quiet.
-  const assets = useLoadOnce(getMediaAssets, 'Could not load the media library');
-  const pads = React.useMemo(() => buildPads(sounds.items, clips.items), [sounds.items, clips.items]);
-  const durations = useFileDurations(React.useMemo(() => pads.map(pad => pad.src), [pads]));
-  const playback = usePadPlayback(durations);
-  const [expanded, setExpanded] = React.useState(false);
+/**
+ * The tablet's one button grid (QuickActionsGrid at touch size): every Manual button,
+ * quick actions and pads together, with each pad's length and progress bar, and Stop all
+ * (and Resume all while it holds queues) always last. On a break with Media paused, the
+ * pads that play anyway are dimmed and the eyebrow says so.
+ */
+function TabletButtons({ portrait, dimmed, moduleName, mediaPaused, queues, onError }: {
+  portrait: boolean;
+  dimmed: boolean;
+  moduleName: string | null;
+  mediaPaused: boolean | null;
+  queues: PlaybackQueuesController;
+  onError: (message: string) => void;
+}) {
   const hold = useStopAll(queues, onError);
 
-  const lengthOf = (pad: Pad) => padLengthMs({ fileMs: durations.get(pad.src), stopAfterMs: stopAfterForSrc(assets.items, pad.src) });
-
-  const play = (pad: Pad) => {
-    const request = pad.kind === 'sound' ? playSoundButton(pad.id) : playClipButton(pad.id);
-    void request.then(playback.note).catch((caught: unknown) => onError(errorMessage(caught, `Could not play ${pad.label}`)));
-  };
-
-  // Stop all is a hold (useStopAll): the pads' own progress bars stop with it.
-  const stopAll = (detail: number) => {
-    if (detail <= 1) playback.clear();
-    hold.stopAll(detail);
-  };
-
-  const loading = (sounds.loading && sounds.items.length === 0 && !sounds.error) || (clips.loading && clips.items.length === 0 && !clips.error);
-  const { shown, hidden } = visiblePads(pads, expanded || !portrait, PORTRAIT_PAD_SLOTS);
-  const soundCount = sounds.items.length;
-  const clipCount = clips.items.length;
-
   return (
-    <section className={'tb-section tb-pads-section' + (dimmed ? ' is-dimmed' : '')} aria-label="Sounds and clips">
+    <section className={'tb-section tb-qa' + (dimmed ? ' is-dimmed' : '')} aria-label="Quick actions and pads">
       <div className="tb-eyebrow">
-        <span>sounds · {sounds.error ? '?' : soundCount}{dimmed ? ' · Media paused, pads still play' : ''}</span>
-        <span>clips · {clips.error ? '?' : clipCount}</span>
+        <span>quick actions &amp; pads{dimmed ? ' · Media paused, pads still play' : ''}</span>
+        {moduleName ? <span>module · {moduleName}</span> : null}
       </div>
-      {sounds.error ? <ListUnavailable size="note" title="Sounds unavailable" onRetry={sounds.retry} retrying={sounds.loading} /> : null}
-      {clips.error ? <ListUnavailable size="note" title="Clips unavailable" onRetry={clips.retry} retrying={clips.loading} /> : null}
-      {loading ? <p className="tb-note">Loading sounds and clips…</p> : null}
-      {!loading && pads.length === 0 && !sounds.error && !clips.error ? (
-        <p className="tb-note">No sounds or clips yet. Add sound and clip buttons in <SettingsLink section="content" />.</p>
-      ) : null}
-      <div className="tb-pads" role="group" aria-label="Pads">
-        {shown.map((pad, index) => {
-          const length = lengthOf(pad);
-          const face = padPlayFace(playback.plays, pad.src, playback.now);
-          const accent = pad.kind === 'clip' ? 'var(--note-fg)' : SOUND_ACCENTS[Math.floor(index / 2) % SOUND_ACCENTS.length];
-          const tag = [pad.kind === 'clip' ? 'clip' : null, length !== null ? formatPadLength(length) : null].filter(Boolean).join(' ');
-          return (
+      <QuickActionsGrid
+        mediaPaused={mediaPaused}
+        variant="tablet"
+        collapseAt={portrait ? PORTRAIT_BUTTON_SLOTS : undefined}
+        dimLivePads={dimmed}
+        after={(
+          <>
+            {/* Always shown: Stop all also holds the queues, so it matters with no buttons. */}
             <button
-              key={pad.key}
               type="button"
-              className={`tb-pad tb-pad--${pad.kind}` + (face.playing ? ' is-playing' : '')}
-              style={{ '--pad-accent': accent } as React.CSSProperties}
-              aria-label={`Play ${pad.kind === 'clip' ? 'clip ' : ''}${pad.label}${length !== null ? `, ${formatPadLength(length)}` : ''}`}
-              onClick={event => { blurIfPointer(event); play(pad); }}
+              className="lc-qa lc-qa--stop"
+              disabled={hold.stopping}
+              onClick={event => { blurIfPointer(event); hold.stopAll(event.detail); }}
+              title="Stop every sound and clip on stream, put what each queue was playing back at its front, and pause the queues"
             >
-              {tag ? <span className="tb-pad-len" aria-hidden="true">{tag}</span> : null}
-              <span className="tb-pad-name">{pad.label}</span>
-              {face.progress !== null ? (
-                <span className="tb-pad-prog" aria-hidden="true" style={{ width: `${Math.round(face.progress * 1000) / 10}%` }} />
-              ) : null}
+              <span className="lc-qa-label"><span aria-hidden="true">■ </span>stop all</span>
             </button>
-          );
-        })}
-        {hidden > 0 ? (
-          <button type="button" className="tb-pad tb-pad--more" aria-expanded={false} onClick={() => setExpanded(true)}>
-            <span className="tb-pad-name">more · {hidden}</span>
-          </button>
-        ) : portrait && expanded && pads.length > PORTRAIT_PAD_SLOTS ? (
-          <button type="button" className="tb-pad tb-pad--more" aria-expanded={true} onClick={() => setExpanded(false)}>
-            <span className="tb-pad-name">fewer</span>
-          </button>
-        ) : null}
-        {/* Always shown: Stop all also holds the queues, so it matters with no pads. */}
-        <button
-          type="button"
-          className="tb-pad tb-pad--stop"
-          disabled={hold.stopping}
-          onClick={event => { blurIfPointer(event); stopAll(event.detail); }}
-          title="Stop every sound and clip on stream, put what each queue was playing back at its front, and pause the queues"
-        >
-          <span className="tb-pad-name"><span aria-hidden="true">■ </span>stop all</span>
-        </button>
-        {hold.held ? (
-          <button
-            type="button"
-            className="tb-pad tb-pad--resume"
-            disabled={hold.resuming}
-            aria-label={`Resume all. ${hold.line ?? ''}`}
-            onClick={event => { blurIfPointer(event); hold.resumeAll(event.detail); }}
-            title={hold.line ?? 'Resume the queues Stop all paused'}
-          >
-            <span className="tb-pad-name"><span aria-hidden="true">▶ </span>resume all</span>
-          </button>
-        ) : null}
-      </div>
+            {hold.held ? (
+              <button
+                type="button"
+                className="lc-qa lc-qa--resume"
+                disabled={hold.resuming}
+                aria-label={`Resume all. ${hold.line ?? ''}`}
+                onClick={event => { blurIfPointer(event); hold.resumeAll(event.detail); }}
+                title={hold.line ?? 'Resume the queues Stop all paused'}
+              >
+                <span className="lc-qa-label"><span aria-hidden="true">▶ </span>resume all</span>
+              </button>
+            ) : null}
+          </>
+        )}
+      />
       {hold.line ? <p className="tb-note" role="status">{hold.line}. What was cut plays again first.</p> : null}
     </section>
   );
@@ -956,14 +895,14 @@ export function TabletPage() {
             onBreak={scene => setSheetScene(scene)}
             onTransition={() => { void runObsCommand('transition', triggerObsTransition); }}
           />
-          <section className="tb-section tb-qa" aria-label="Quick actions">
-            <div className="tb-eyebrow">
-              <span>quick actions</span>
-              {activeModuleName ? <span>module · {activeModuleName}</span> : null}
-            </div>
-            <QuickActionsGrid mediaPaused={media.paused} />
-          </section>
-          <TabletPads portrait={portrait} dimmed={onBreak && pausedNow === true} queues={queues} onError={reportProblem} />
+          <TabletButtons
+            portrait={portrait}
+            dimmed={onBreak && pausedNow === true}
+            moduleName={activeModuleName}
+            mediaPaused={media.paused}
+            queues={queues}
+            onError={reportProblem}
+          />
           <div className="tb-dock">
             <TabletChecklistCard onError={reportProblem} />
             <div className="tb-dock-side">

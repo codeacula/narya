@@ -1,7 +1,5 @@
 import React from 'react';
-import { useLoadOnce } from './loadOnce';
-import type { MediaStop, SoundButton, SoundPlayback } from '../shared/api';
-import { getSoundButtons } from './services/dashboard';
+import type { MediaStop, SoundPlayback } from '../shared/api';
 import { useSocket } from './realtime';
 
 export const quackSoundSources = [
@@ -50,11 +48,6 @@ export function playAttentionChime() {
 export function playAutomodAlert() {
   playTone(587, 120, 0.26);
   setTimeout(() => playTone(880, 170, 0.24), 130);
-}
-
-/** Sound buttons for the tablet's Media panel, with their load state (see useLoadOnce). */
-export function useSoundButtons() {
-  return useLoadOnce<SoundButton>(getSoundButtons, 'Could not load sound buttons');
 }
 
 /** The parts of an <audio> element the sound bank drives (a fake in tests). */

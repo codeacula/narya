@@ -428,19 +428,6 @@ export function ConnectionsSection({
               onChange={event => setAppConfigForm(current => ({ ...current, musicPlayerctlPlayer: event.target.value }))}
             />
           </label>
-          <label className="field">
-            <span>Sound volume (0–1)</span>
-            <input
-              type="number"
-              min="0"
-              max="1"
-              step="0.05"
-              value={appConfigForm.soundVolume}
-              disabled={appConfigLoading || appConfigSaving}
-              onChange={event => setAppConfigForm(current => ({ ...current, soundVolume: Number(event.target.value) }))}
-            />
-            <small>Default playback volume for tablet sound buttons.</small>
-          </label>
         </div>
 
         <SettingsStatus message={appConfigMessage} error={appConfigError} announce={false} />
