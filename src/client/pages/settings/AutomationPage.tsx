@@ -51,7 +51,7 @@ import { asSentence, listFace, pickerConfirmedEmpty, PICKER_LOADING, type Picker
 import { useDirtyGuard, useDraft, useLeaveGuard } from '../../ui/dirtyGuard';
 import { errorMessage } from '../../errors';
 import { newClientId } from '../../clientId';
-import { quickMediaOptions, resolveQuickMedia, type QuickMediaOption } from './quickMedia';
+import { createPad, quickMediaOptions, quickMediaQueueFor, resolveQuickMedia, type QuickMediaOption } from './quickMedia';
 import { pendingOverrideRows, removePendingOverride, upsertPendingOverride } from './pendingOverrides';
 import {
   Chip,
@@ -974,6 +974,56 @@ function QuickMediaSelect({ options, busy, disabled, onPick }: {
   );
 }
 
+/**
+ * "New pad": one pick of a clip or sound makes a whole button for the dashboard and
+ * tablet grid (createPad in quickMedia.ts): the library asset if needed, a one-step
+ * "Play: …" Action with no queue, and the Manual button trigger at the end of the grid.
+ */
+function NewPadSelect({ options, busy, disabled, onPick }: {
+  options: QuickMediaOption[] | undefined;
+  busy: boolean;
+  disabled: boolean;
+  onPick: (option: QuickMediaOption) => void;
+}) {
+  const library = options?.filter(option => option.source === 'library') ?? [];
+  const files = options?.filter(option => option.source === 'file') ?? [];
+  const kindWord = (option: QuickMediaOption) => (option.kind === 'audio' ? 'sound' : 'clip');
+  const placeholder = busy
+    ? 'Making the pad…'
+    : options === undefined
+      ? 'Loading clips and sounds…'
+      : options.length === 0
+        ? 'No clips or sounds to make a pad from'
+        : '+ New pad: pick a clip or sound…';
+  return (
+    <div className="new-pad">
+      <select
+        aria-label="New pad: pick a clip or sound"
+        className="new-pad-select"
+        value=""
+        disabled={disabled || busy || !options || options.length === 0}
+        onChange={event => {
+          const picked = options?.find(option => option.key === event.target.value);
+          if (picked) onPick(picked);
+        }}
+      >
+        <option value="">{placeholder}</option>
+        {library.length > 0 ? (
+          <optgroup label="Media library">
+            {library.map(option => <option key={option.key} value={option.key}>{option.label} · {kindWord(option)}</option>)}
+          </optgroup>
+        ) : null}
+        {files.length > 0 ? (
+          <optgroup label="New files (added to the library when picked)">
+            {files.map(option => <option key={option.key} value={option.key}>{option.label} · {kindWord(option)}</option>)}
+          </optgroup>
+        ) : null}
+      </select>
+      <small className="action-hint">A button on the dashboard and tablet that plays it at once, even while the Media queue is paused.</small>
+    </div>
+  );
+}
+
 /** A fresh value of the right shape for a newly chosen op, so switching ops never
  *  leaves a value of the wrong type behind (a leftover string[] under `eq`, or a
  *  leftover string under `in`). */
@@ -1791,7 +1841,7 @@ export function AutomationSettingsPage() {
     setMessage(null);
     setError(null);
     try {
-      const result = await resolveQuickMedia(option, actions, { createMediaAsset, createAction });
+      const result = await resolveQuickMedia(option, actions, { createMediaAsset, createAction }, draft ? quickMediaQueueFor(draft.kind) : undefined);
       const created = result.createdAsset;
       if (created) {
         setAssets(current => (current ? [...current, created] : [created]));
@@ -1864,6 +1914,31 @@ export function AutomationSettingsPage() {
     resetDraft(triggerToInput(trigger));
     setMessage(null);
     setError(null);
+  });
+
+  // "New pad": the one pick saves the asset (if needed), the no-queue play Action and
+  // the Manual button, then opens that button here. An unsaved edit is asked about first.
+  const [padBusy, setPadBusy] = useState(false);
+  const startNewPad = (option: QuickMediaOption) => discardAllThen(() => {
+    setPadBusy(true);
+    setMessage(null);
+    setError(null);
+    void createPad(option, { actions, triggers }, { createMediaAsset, createAction, createAutomationTrigger })
+      .then(async result => {
+        const created = result.createdAsset;
+        if (created) {
+          setAssets(current => (current ? [...current, created] : [created]));
+          setDiscovered(current => (current ? { ...current, configuredSrcs: [...current.configuredSrcs, created.src] } : current));
+        }
+        await load();
+        setEditingId(result.trigger.id);
+        setOpenCount(count => count + 1);
+        resetDraft(triggerToInput(result.trigger));
+        setMessage(`Made the pad "${result.trigger.name}". It plays at once, even while the Media queue is paused. To make it wait its turn, pick a queue on its action.`);
+        nav.refreshRail();
+      })
+      .catch(caught => setError(errorMessage(caught, 'Could not make the pad')))
+      .finally(() => setPadBusy(false));
   });
 
   const closeEditor = () => {
@@ -2043,6 +2118,11 @@ export function AutomationSettingsPage() {
     </p>
   ) : null;
 
+  // Needs no existing Action: it makes its own.
+  const newPad = (
+    <NewPadSelect options={mediaOptions} busy={padBusy} disabled={busy} onPick={startNewPad} />
+  );
+
   if (triggerFace === 'empty' && !draft) {
     return (
       <>
@@ -2051,6 +2131,7 @@ export function AutomationSettingsPage() {
           A trigger fires an action when something happens: a channel-point reward, a chat command, a
           Twitch event, a button on the tablet. Pick what fires it from New.
           {noActionsNote}
+          {newPad}
         </WorkbenchEmpty>
       </>
     );
@@ -2064,7 +2145,7 @@ export function AutomationSettingsPage() {
       onFilter={setFilter}
       filterLabel={triggerFace === 'items' ? `Filter ${triggers.length} triggers` : 'Filter triggers'}
       newControl={newPicker}
-      top={noActionsNote}
+      top={<>{noActionsNote}{newPad}</>}
     >
       {triggerFace === 'loading' ? (
         <EmptyState size="compact" title="Loading triggers…" />

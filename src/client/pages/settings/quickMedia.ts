@@ -1,4 +1,14 @@
-import type { Action, ActionUpsert, MediaAsset, MediaAssetInput, MediaFile, MediaKind } from '../../../shared/api';
+import type {
+  Action,
+  ActionUpsert,
+  AutomationTrigger,
+  AutomationTriggerInput,
+  AutomationTriggerKind,
+  MediaAsset,
+  MediaAssetInput,
+  MediaFile,
+  MediaKind,
+} from '../../../shared/api';
 
 /**
  * "Play a clip or sound" on a trigger: one pick instead of three trips (add the file to
@@ -12,6 +22,16 @@ import type { Action, ActionUpsert, MediaAsset, MediaAssetInput, MediaFile, Medi
 
 /** Volume a library asset gets when the quick pick adds it (Settings → Media uses the same). */
 export const QUICK_MEDIA_VOLUME = 0.8;
+
+/**
+ * The queue the made Action asks for. A Manual button (a pad) gets none: it plays the
+ * moment it is pressed, even while the Media queue is paused (Code's rule: "pads still
+ * play"). Any other kind leaves it out, so the server's default by step applies
+ * (play_media → Media). The queue can be changed on the Action afterwards.
+ */
+export function quickMediaQueueFor(kind: AutomationTriggerKind): null | undefined {
+  return kind === 'manual' ? null : undefined;
+}
 
 /** Mirrors the server's MAX_NAME_LENGTH for Actions (server/actions.ts). */
 const ACTION_NAME_MAX = 120;
@@ -48,10 +68,13 @@ export function quickMediaOptions(
  * same clip for a second trigger reuses it instead of piling up duplicates. Only a
  * plain one is reused: one enabled play_media step, that asset alone, no delay and no
  * volume override. An Action someone has since built on is theirs, not a stand-in.
+ * With `queueId` given (null = no queue), only an Action on that queue counts, so a pad
+ * never borrows a redeem's Media-queued Action and starts waiting behind it.
  */
-export function findPlayAction(actions: readonly Action[], assetId: string): Action | null {
+export function findPlayAction(actions: readonly Action[], assetId: string, queueId?: string | null): Action | null {
   return actions.find(action => {
     if (!action.enabled || action.steps.length !== 1) return false;
+    if (queueId !== undefined && action.queueId !== queueId) return false;
     const [step] = action.steps;
     return step!.type === 'play_media'
       && step!.enabled
@@ -74,11 +97,17 @@ export function playActionName(label: string, actions: readonly Pick<Action, 'na
   }
 }
 
-export function playActionUpsert(asset: Pick<MediaAsset, 'id' | 'label'>, actions: readonly Pick<Action, 'name'>[]): ActionUpsert {
+export function playActionUpsert(
+  asset: Pick<MediaAsset, 'id' | 'label'>,
+  actions: readonly Pick<Action, 'name'>[],
+  queueId?: string | null,
+): ActionUpsert {
   return {
     name: playActionName(asset.label, actions),
     description: '',
     enabled: true,
+    // Absent = the server picks by step (Media); null = no queue, plays at once.
+    ...(queueId !== undefined ? { queueId } : {}),
     steps: [{ type: 'play_media', enabled: true, delayMs: 0, payload: { assetIds: [asset.id], selection: 'first' } }],
   };
 }
@@ -100,11 +129,61 @@ export async function resolveQuickMedia(
   option: QuickMediaOption,
   actions: readonly Action[],
   deps: QuickMediaDeps,
+  queueId?: string | null,
 ): Promise<{ action: Action; createdAction: boolean; createdAsset: MediaAsset | null }> {
   const createdAsset = option.source === 'file' ? await deps.createMediaAsset(libraryAssetInput(option.file)) : null;
   const asset = createdAsset ?? (option.source === 'library' ? option.asset : null)!;
-  const existing = findPlayAction(actions, asset.id);
+  const existing = findPlayAction(actions, asset.id, queueId);
   if (existing) return { action: existing, createdAction: false, createdAsset };
-  const action = await deps.createAction(playActionUpsert(asset, actions));
+  const action = await deps.createAction(playActionUpsert(asset, actions, queueId));
   return { action, createdAction: true, createdAsset };
+}
+
+/** Mirrors the trigger editor's label field (maxLength 60). */
+const PAD_LABEL_MAX = 60;
+
+/** The next free place at the end of the button grid: one past the highest placed button. */
+export function nextGridPosition(triggers: readonly AutomationTrigger[]): number {
+  let highest = -1;
+  for (const trigger of triggers) {
+    if (trigger.kind === 'manual' && typeof trigger.config.position === 'number') highest = Math.max(highest, trigger.config.position);
+  }
+  return highest + 1;
+}
+
+/** A pad's trigger: a Manual button named after the clip, at the end of the grid, running one Action. */
+export function padTriggerInput(label: string, actionId: string, position: number): AutomationTriggerInput {
+  const name = label.trim().slice(0, PAD_LABEL_MAX) || 'Pad';
+  return {
+    kind: 'manual',
+    name,
+    actions: [{ actionId, position: 0, enabled: true }],
+    conditions: [],
+    moduleId: null,
+    enabled: true,
+    // A manual press bypasses cooldowns anyway (triggerDispatcher enforceGates: false).
+    globalCooldownMs: 0,
+    userCooldownMs: 0,
+    config: { label: name, position },
+  };
+}
+
+export type NewPadDeps = QuickMediaDeps & {
+  createAutomationTrigger: (trigger: AutomationTriggerInput) => Promise<AutomationTrigger>;
+};
+
+/**
+ * "New pad": one pick of a clip or sound makes the whole button: the library asset (when
+ * the pick is a loose file), a one-step play Action with no queue (or a plain one that
+ * already exists), and a Manual button trigger at the end of the grid that runs it.
+ */
+export async function createPad(
+  option: QuickMediaOption,
+  lists: { actions: readonly Action[]; triggers: readonly AutomationTrigger[] },
+  deps: NewPadDeps,
+): Promise<{ trigger: AutomationTrigger; action: Action; createdAction: boolean; createdAsset: MediaAsset | null }> {
+  const media = await resolveQuickMedia(option, lists.actions, deps, quickMediaQueueFor('manual'));
+  const label = media.createdAsset?.label ?? option.label;
+  const trigger = await deps.createAutomationTrigger(padTriggerInput(label, media.action.id, nextGridPosition(lists.triggers)));
+  return { trigger, ...media };
 }

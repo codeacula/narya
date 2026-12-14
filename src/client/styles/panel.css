@@ -1787,6 +1787,21 @@ button.msg-user:focus-visible { outline: 1px solid var(--gold-400); outline-offs
 .wb-no-match { margin: var(--space-4) 10px; color: var(--fg-3); font-size: 13px; }
 /* "No actions exist yet…" in a list head or an empty state. */
 .wb-note { margin: 0; color: var(--warning-fg); font-size: 12px; line-height: 1.5; }
+/* "New pad": one pick makes a whole grid button (AutomationPage NewPadSelect). */
+.new-pad { display: flex; flex-direction: column; gap: 4px; margin-top: 8px; }
+.new-pad-select {
+  width: 100%;
+  padding: 6px 10px;
+  border: 1px dashed var(--gold-500);
+  border-radius: var(--radius-2);
+  background: transparent;
+  color: var(--fg-accent);
+  font-family: var(--font-body);
+  font-size: 13px;
+  cursor: pointer;
+}
+.new-pad-select:disabled { opacity: 0.5; cursor: default; }
+.wb-empty .new-pad { margin-top: var(--space-4); text-align: left; }
 .wb-link {
   padding: 0;
   border: 0;

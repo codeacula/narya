@@ -1,10 +1,14 @@
 import { describe, expect, test } from 'bun:test';
-import type { Action, ActionUpsert, MediaAsset, MediaAssetInput, MediaFile } from '../../../shared/api';
+import type { Action, ActionUpsert, AutomationTrigger, AutomationTriggerInput, MediaAsset, MediaAssetInput, MediaFile } from '../../../shared/api';
 import {
+  createPad,
   findPlayAction,
+  nextGridPosition,
+  padTriggerInput,
   playActionName,
   playActionUpsert,
   quickMediaOptions,
+  quickMediaQueueFor,
   QUICK_MEDIA_VOLUME,
   resolveQuickMedia,
 } from './quickMedia';
@@ -113,5 +117,72 @@ describe('resolveQuickMedia', () => {
     expect(result).toEqual({ action: existing, createdAction: false, createdAsset: null });
     expect(d.calls.assets).toEqual([]);
     expect(d.calls.actions).toEqual([]);
+  });
+
+  // Code's rule: pads still play while Media is paused, so a Manual button gets no queue.
+  test('for a Manual button the Action has no queue, and a Media-queued one is not borrowed', async () => {
+    expect(quickMediaQueueFor('manual')).toBeNull();
+    expect(quickMediaQueueFor('reward')).toBeUndefined();
+    const d = deps();
+    const queued = playAction('redeem', 'a1', { queueId: 'media' });
+    const [option] = quickMediaOptions([asset('a1', 'dinosaur')], []);
+    const result = await resolveQuickMedia(option!, [queued], d, quickMediaQueueFor('manual'));
+    expect(result.createdAction).toBe(true);
+    expect(d.calls.actions).toEqual([{ ...playActionUpsert({ id: 'a1', label: 'dinosaur' }, [queued]), queueId: null }]);
+    // Any other kind still leaves the queue to the server's default, and reuses the redeem's.
+    const other = await resolveQuickMedia(option!, [queued], deps(), quickMediaQueueFor('reward'));
+    expect(other.action).toBe(queued);
+    expect('queueId' in playActionUpsert({ id: 'a1', label: 'x' }, [])).toBe(false);
+  });
+});
+
+describe('New pad', () => {
+  function trigger(id: string, position?: number): AutomationTrigger {
+    return {
+      id, kind: 'manual', name: id, actions: [], conditions: [], moduleId: null, enabled: true,
+      globalCooldownMs: 0, userCooldownMs: 0, config: position === undefined ? { label: id } : { label: id, position },
+      createdAt: '', updatedAt: '',
+    };
+  }
+
+  test('lands at the end of the grid: one past the highest placed button', () => {
+    expect(nextGridPosition([])).toBe(0);
+    expect(nextGridPosition([trigger('a'), trigger('b', 4), trigger('c', 1)])).toBe(5);
+  });
+
+  test('one pick of a loose file makes the asset, a no-queue Action and the Manual button running it', async () => {
+    const made: { triggers: AutomationTriggerInput[]; assets: MediaAssetInput[]; actions: ActionUpsert[] } = { triggers: [], assets: [], actions: [] };
+    const [option] = quickMediaOptions([], [file('who-are-you')]);
+    const result = await createPad(option!, { actions: [], triggers: [trigger('Quack 1', 0)] }, {
+      createMediaAsset: async input => { made.assets.push(input); return asset('asset-w', input.label, { src: input.src }); },
+      createAction: async upsert => { made.actions.push(upsert); return playAction('action-w', 'asset-w', { name: upsert.name, queueId: null }); },
+      createAutomationTrigger: async input => { made.triggers.push(input); return { ...trigger('t-w'), ...input, id: 't-w' } as AutomationTrigger; },
+    });
+    expect(made.assets.map(entry => entry.src)).toEqual(['/clips/who-are-you.mp4']);
+    expect(made.actions).toEqual([{ ...playActionUpsert({ id: 'asset-w', label: 'who-are-you' }, []), queueId: null }]);
+    expect(made.triggers).toEqual([padTriggerInput('who-are-you', 'action-w', 1)]);
+    expect(made.triggers[0]).toMatchObject({
+      kind: 'manual', name: 'who-are-you', enabled: true, moduleId: null,
+      actions: [{ actionId: 'action-w', position: 0, enabled: true }],
+      config: { label: 'who-are-you', position: 1 },
+    });
+    expect(result.trigger.id).toBe('t-w');
+  });
+
+  test('a library pick with a plain no-queue play Action reuses it and only makes the button', async () => {
+    const plain = playAction('p', 'a1', { queueId: null });
+    const [option] = quickMediaOptions([asset('a1', 'dinosaur')], []);
+    const made: AutomationTriggerInput[] = [];
+    const result = await createPad(option!, { actions: [plain], triggers: [] }, {
+      createMediaAsset: async () => { throw new Error('no asset should be made'); },
+      createAction: async () => { throw new Error('no action should be made'); },
+      createAutomationTrigger: async input => { made.push(input); return { ...trigger('t'), ...input, id: 't' } as AutomationTrigger; },
+    });
+    expect(result.createdAction).toBe(false);
+    expect(made).toEqual([padTriggerInput('dinosaur', 'p', 0)]);
+  });
+
+  test('a long name is cut to the editor label limit', () => {
+    expect(padTriggerInput('x'.repeat(90), 'a', 0).config).toEqual({ label: 'x'.repeat(60), position: 0 });
   });
 });
