@@ -159,11 +159,17 @@ export const ACTIONS_INTO_QUEUES_MIGRATION = '2026-12-actions-into-playback-queu
 /**
  * Gives every Action that has no queue yet its default queue. Only touches rows whose
  * queue_id is null, so it never overrides a choice. Returns how many it moved.
+ *
+ * Reads actions.quick_disable when the column is there (an install that predates the
+ * Media queue; legacySchema.ts drops it once this has run). A fresh install has none.
  */
 export function mapActionsToQueues(database: Database = db): number {
   const exists = (queueId: string) => database.prepare('select 1 from queues where id = ?').get(queueId) !== null;
-  const actions = database.prepare('select id, quick_disable as quickDisable from actions where queue_id is null')
-    .all() as Array<{ id: string; quickDisable: number }>;
+  const hasQuickDisable = (database.prepare('pragma table_info(actions)').all() as Array<{ name: string }>)
+    .some(column => column.name === 'quick_disable');
+  const actions = database.prepare(
+    `select id, ${hasQuickDisable ? 'quick_disable' : '0'} as quickDisable from actions where queue_id is null`,
+  ).all() as Array<{ id: string; quickDisable: number }>;
   const stepTypes = database.prepare('select step_type as type from action_steps where action_id = ?');
   const assign = database.prepare('update actions set queue_id = ? where id = ? and queue_id is null');
   let moved = 0;
@@ -191,8 +197,8 @@ export const MEDIA_MUTE_INTO_PAUSE_MIGRATION = '2026-12-media-mute-into-media-pa
 
 /**
  * Whether the retired master media mute was on. Its single-row table (media_mute) is
- * left in place, unwritten, so this upgrade can read it; a database without the row (or
- * the table) reads as off.
+ * gone from a fresh install, and legacySchema.ts drops it once this has run; a database
+ * without the row (or the table) reads as off.
  */
 export function legacyMediaMuted(database: Database = db): boolean {
   const table = database.prepare("select 1 from sqlite_master where type = 'table' and name = 'media_mute'").get();

@@ -12,18 +12,10 @@ import { registerCategoryModuleRoutes } from './categoryModules';
 import { registerChattersRoutes } from './chatters';
 import { registerChecklistRoutes } from './checklists';
 import { registerCounterRoutes } from './counters';
-import {
-  migrateLegacyAlerts,
-  migrateLegacyCategoryModules,
-  migrateLegacyChatbotCommands,
-  migrateLegacyMediaIntoAssets,
-  migrateLegacyRewardBindings,
-  migrateQuackCommandIntoAction,
-} from './legacyMigration';
+import { runBootMigrations } from './bootMigrations';
 import { registerMediaAssetRoutes } from './mediaAssets';
 import { registerMediaStopRoutes } from './mediaStop';
-import { migrateActionsIntoQueues, migrateMediaMuteIntoPause, registerQueueRoutes } from './queues';
-import { migratePadsIntoManualTriggers } from './padMigration';
+import { registerQueueRoutes } from './queues';
 import { registerHoldingSceneRoutes } from './holdingScenes';
 import { registerPinnedCardRoutes } from './pinnedCard';
 import { registerScreenChatRoutes } from './screenChat';
@@ -60,31 +52,9 @@ import { registerViewerRoleRoutes } from './viewers';
 
 const runtimeState = new RuntimeState();
 hydrateTwitchAuthState(runtimeState);
-// Convert the pre-automation tables before anything serves a request, so the
-// first read of /api/media-assets already reflects the operator's existing media.
+// Data migrations (bootMigrations.ts), before anything serves a request or can enqueue.
 // Guarded by the migration ledger; a second boot is a no-op.
-// Order matters: the chatbot migration binds sound steps to media-asset ids, which
-// only exist once the media migration has run.
-migrateLegacyMediaIntoAssets();
-migrateLegacyChatbotCommands();
-migrateLegacyRewardBindings();
-migrateLegacyAlerts();
-migrateLegacyCategoryModules();
-// Same reason: !quack was a hard-coded chat branch, and is now an ordinary Action
-// with a random-selection play_media step. Must follow the media migration, which
-// is what gives the quack sounds the asset ids this binds to.
-migrateQuackCommandIntoAction();
-// Alerts, Media and TTS on first run (once per database), before anything can enqueue,
-// then (once) every existing Action into its default queue. After every migration above
-// that creates Actions, so a fresh install's !quack lands in Media too.
-migrateActionsIntoQueues();
-// The retired master media mute: if it was on at upgrade, Media starts paused (once).
-// After the queues exist, before anything can enqueue.
-migrateMediaMuteIntoPause();
-// The tablet's sound and clip pads become Manual buttons running a no-queue play Action
-// (once). After the queues and every migration that makes Actions, so nothing later
-// moves a pad into the Media queue: pads still play while Media is paused.
-migratePadsIntoManualTriggers();
+runBootMigrations();
 initAutomation(runtimeState);
 // Queue items live in memory: runs still `queued` from before this restart are `lost`,
 // and their redeems on Narya's rewards are refunded in the background (lostRuns.ts).

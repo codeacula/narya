@@ -123,9 +123,9 @@ type StepRow = {
   position: number;
 };
 
-// actions.quick_disable (the retired media mute's "Media command" flag) is no longer read
-// or written here. The column stays, readable, for the one-time move of those Actions
-// into the Media queue (mapActionsToQueues in queues.ts) and for inspection.
+// actions.quick_disable (the retired media mute's "Media command" flag) is gone: a fresh
+// install never has it, and legacySchema.ts drops it from an older database once
+// mapActionsToQueues (queues.ts) has moved those Actions into the Media queue.
 const listActionRows = db.prepare(`
   select id, name, description, enabled, queue_id as queueId, created_at as createdAt, updated_at as updatedAt
   from actions

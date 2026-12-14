@@ -27,8 +27,8 @@ function counter(overrides: Partial<{ key: string; label: string; value: number 
 
 /** A stored step, so the delete guard has something real to find. */
 function step(stepType: string, payload: unknown, actionName = 'Death alert', actionId = 'action-1') {
-  db.prepare('insert or ignore into actions (id, name, description, enabled, quick_disable, created_at, updated_at) values (?, ?, ?, ?, ?, ?, ?)')
-    .run(actionId, actionName, '', 1, 0, '2026-07-19T00:00:00.000Z', '2026-07-19T00:00:00.000Z');
+  db.prepare('insert or ignore into actions (id, name, description, enabled, created_at, updated_at) values (?, ?, ?, ?, ?, ?)')
+    .run(actionId, actionName, '', 1, '2026-07-19T00:00:00.000Z', '2026-07-19T00:00:00.000Z');
   db.prepare(`
     insert into action_steps (id, action_id, position, step_type, payload_json, delay_ms, enabled, created_at, updated_at)
     values (?, ?, ?, ?, ?, ?, ?, ?, ?)

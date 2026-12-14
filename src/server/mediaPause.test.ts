@@ -35,6 +35,7 @@ const {
   seedPlaybackQueues,
 } = await import('./queues');
 const { RuntimeState } = await import('./runtime');
+const { createLegacyTables } = await import('./__fixtures__/legacySchema');
 
 /**
  * Q·5: "Mute media commands" became Pause/Resume Media queue. The dashboard and tablet
@@ -66,6 +67,9 @@ let base = '';
 let savedToken = '';
 
 beforeAll(async () => {
+  // An install from before the Media queue: the retired single-row media_mute table is
+  // there for the one-time migration to read (a fresh install never has it, C7).
+  createLegacyTables(db, ['media_mute']);
   savedToken = config.dashboardToken;
   config.dashboardToken = OPERATOR;
   const app = express();
@@ -84,6 +88,7 @@ afterAll(async () => {
   // Leave the three seeded queues, unpaused, for whichever file shares this database next.
   freshQueues();
   clearOwnRows();
+  db.exec('drop table if exists media_mute');
   await new Promise<void>(resolve => server.close(() => resolve()));
 });
 
@@ -195,5 +200,16 @@ describe('a mute that was on before the upgrade', () => {
     db.exec(`delete from queues where id = '${MEDIA_QUEUE_ID}'`);
     expect(migrateMediaMuteIntoPause()).toBe(false);
     expect(queueStore.get(MEDIA_QUEUE_ID)).toBeNull();
+  });
+
+  test('a database without the media_mute table (a fresh install, or after the cleanup) reads as off', () => {
+    db.exec('drop table media_mute');
+    try {
+      expect(legacyMediaMuted()).toBe(false);
+      expect(migrateMediaMuteIntoPause()).toBe(false);
+      expect(queueStore.get(MEDIA_QUEUE_ID)?.paused).toBe(false);
+    } finally {
+      createLegacyTables(db, ['media_mute']);
+    }
   });
 });

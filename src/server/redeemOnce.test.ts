@@ -1,4 +1,4 @@
-import { afterAll, beforeEach, describe, expect, mock, test } from 'bun:test';
+import { afterAll, beforeAll, beforeEach, describe, expect, mock, test } from 'bun:test';
 import type { Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import type { MediaPlayback, MediaStop } from '../shared/api';
@@ -22,31 +22,62 @@ mock.module('./realtime', () => ({
 const { default: express } = await import('express');
 const { createAction } = await import('./actions');
 const { getTriggerDispatcher, initAutomation } = await import('./automation');
+const { createAutomationTrigger } = await import('./automationTriggers');
 const { getPlaybackEngine, seedPlaybackQueues, SEEDED_QUEUE_IDS } = await import('./queues');
 const { db } = await import('./db');
 const { handleEventSubNotification } = await import('./eventsub');
-const { migrateLegacyAlerts, migrateLegacyMediaIntoAssets, migrateLegacyRewardBindings } = await import('./legacyMigration');
+const { createMediaAsset } = await import('./mediaAssets');
 const { stopAllMedia } = await import('./mediaStop');
 const { migratePadsIntoManualTriggers } = await import('./padMigration');
 const { registerCoreRoutes } = await import('./routes');
 const { RuntimeState } = await import('./runtime');
 const { upsertTriggerOverride } = await import('./triggerOverrides');
 const { EMPTY_CLIP_SCREEN, nextClipScreen } = await import('../client/clips');
+const { createLegacyTables } = await import('./__fixtures__/legacySchema');
 
 /**
- * The migration's one unforgivable failure mode: a redeem or an alert firing twice,
- * once through the retired path and once through its new trigger. These exercise the
- * real EventSub handler end to end against migrated data, because a unit test of
- * either half in isolation cannot see the double.
+ * The one unforgivable failure mode: a redeem or an alert firing twice, once through a
+ * retired path and once through its trigger. These exercise the real EventSub handler
+ * end to end, because a unit test of either half in isolation cannot see the double.
  */
 
 const REWARD_ID = 'reward-double-check';
 const PAD_SOUND_VOLUME = 0.25;
 
+/**
+ * The operator's real shape, as the (retired, C7) July conversions left it: a reward
+ * bound to a clip by a reward trigger, and an enabled follow alert as a twitch_event
+ * trigger whose Action shows a banner and plays the same clip.
+ */
+function seedRedeemAndAlert(): void {
+  const dino = createMediaAsset({ label: 'dinosaur', kind: 'video', sourceType: 'local', src: '/clips/dinosaur.mp4', volume: 0.8, enabled: true });
+  const redeem = createAction({
+    name: 'Redeem: dinosaur', description: '', enabled: true,
+    steps: [{ type: 'play_media', enabled: true, delayMs: 0, payload: { assetIds: [dino.id], selection: 'first', volume: 1 } }],
+  });
+  createAutomationTrigger({
+    kind: 'reward', name: 'Redeem: dinosaur', moduleId: null, enabled: true, globalCooldownMs: 0, userCooldownMs: 0,
+    config: { rewardId: REWARD_ID }, actions: [{ actionId: redeem.id, position: 0, enabled: true }], conditions: [],
+  });
+  const alert = createAction({
+    name: 'Alert: follow', description: '', enabled: true,
+    steps: [
+      { type: 'show_text', enabled: true, delayMs: 0, payload: { template: '{actor} just followed!', durationMs: 6000, style: 'banner', tone: 'silver' } },
+      { type: 'play_media', enabled: true, delayMs: 0, payload: { assetIds: [dino.id], selection: 'first', volume: 0.8 } },
+    ],
+  });
+  createAutomationTrigger({
+    kind: 'twitch_event', name: 'Alert: follow', moduleId: null, enabled: true, globalCooldownMs: 0, userCooldownMs: 0,
+    config: { eventKind: 'follow' }, actions: [{ actionId: alert.id, position: 0, enabled: true }], conditions: [],
+  });
+}
+
+beforeAll(() => createLegacyTables(db, ['sound_buttons', 'clip_buttons']));
+
 beforeEach(() => {
   for (const table of [
     'automation_runs', 'trigger_overrides', 'automation_triggers', 'action_steps', 'actions',
-    'media_assets', 'reward_media', 'alert_settings', 'clip_buttons', 'sound_buttons', 'stream_events',
+    'media_assets', 'clip_buttons', 'sound_buttons', 'stream_events',
   ]) {
     db.exec(`delete from ${table}`);
   }
@@ -59,24 +90,13 @@ beforeEach(() => {
   db.exec('delete from queues');
   emitted.length = 0;
 
-  // The operator's real shape: a reward bound to a clip, and an enabled follow alert.
+  seedRedeemAndAlert();
+  // ...and the tablet's clip and sound pads, as an install from before C6 has them.
   db.prepare('insert into clip_buttons (id, label, filename) values (?, ?, ?)')
     .run('clip-dino', 'Dinosaur', '/clips/dinosaur.mp4');
-  // ...and a tablet sound pad next to the clip pad above.
   db.prepare('insert into sound_buttons (id, label, filename) values (?, ?, ?)')
     .run('quack-1', 'Quack', '/sounds/quacks/quack-1.mp3');
-  db.prepare('insert into reward_media (reward_id, kind, src, volume, updated_at) values (?, ?, ?, ?, ?)')
-    .run(REWARD_ID, 'video', '/clips/dinosaur.mp4', 1, '');
-  db.prepare(`
-    insert into alert_settings (kind, enabled, template, duration_ms, sound_src, sound_volume, clip_src, clip_volume, updated_at)
-    values ('follow', 1, '{user} just followed!', 6000, null, null, '/clips/dinosaur.mp4', 0.8, '')
-  `).run();
-
-  migrateLegacyMediaIntoAssets();
-  migrateLegacyRewardBindings();
-  migrateLegacyAlerts();
-  // The pads become Manual buttons (padMigration.ts), as at boot, after the media
-  // migration that gave their files asset ids.
+  // The pads become Manual buttons (padMigration.ts), as at boot.
   migratePadsIntoManualTriggers(db, { soundVolume: PAD_SOUND_VOLUME });
   initAutomation(new RuntimeState());
 });
@@ -86,9 +106,11 @@ afterAll(() => {
   getPlaybackEngine().dropAll();
   db.exec("delete from schema_migrations where id = 'seed-playback-queues'");
   seedPlaybackQueues();
+  db.exec('drop table if exists sound_buttons');
+  db.exec('drop table if exists clip_buttons');
 });
 
-describe('after the migration, an event fires exactly once', () => {
+describe('an event fires exactly once', () => {
   test('a redeem plays its media once, not once per system', async () => {
     await handleEventSubNotification(new RuntimeState(), 'channel.channel_points_custom_reward_redemption.add', {
       user_name: 'Sorlus', user_login: 'sorlus', reward: { id: REWARD_ID, title: 'Play a clip' },

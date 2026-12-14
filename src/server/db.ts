@@ -231,25 +231,6 @@ db.exec(`
     occurred_at text not null
   );
 
-  create table if not exists stream_goals (
-    id text primary key,
-    label text not null,
-    current integer not null,
-    target integer not null
-  );
-
-  create table if not exists sound_buttons (
-    id text primary key,
-    label text not null,
-    filename text not null
-  );
-
-  create table if not exists clip_buttons (
-    id text primary key,
-    label text not null,
-    filename text not null
-  );
-
   create table if not exists stream_events (
     id text primary key,
     kind text not null,
@@ -285,26 +266,6 @@ db.exec(`
     note text not null default '',
     created_at text not null,
     updated_at text not null
-  );
-
-  create table if not exists chatbot_commands (
-    id text primary key,
-    trigger text not null unique,
-    enabled integer not null default 1,
-    created_at text not null,
-    updated_at text not null
-  );
-
-  create table if not exists chatbot_command_actions (
-    id text primary key,
-    command_id text not null,
-    action_type text not null,
-    payload_json text not null,
-    enabled integer not null default 1,
-    position integer not null default 0,
-    created_at text not null,
-    updated_at text not null,
-    foreign key (command_id) references chatbot_commands(id) on delete cascade
   );
 
   create table if not exists llm_settings (
@@ -484,15 +445,6 @@ db.exec(`
     foreign key (category_id) references viewer_reward_categories(id) on delete cascade
   );
 
-  create table if not exists viewer_reward_category_games (
-    category_id text not null,
-    game_id text not null,
-    game_name text not null,
-    created_at text not null,
-    primary key (category_id, game_id),
-    foreign key (category_id) references viewer_reward_categories(id) on delete cascade
-  );
-
   create table if not exists stream_categories (
     game_id text primary key,
     game_name text not null,
@@ -518,41 +470,17 @@ db.exec(`
   -- until the operator turns TTS on in Settings. engine defaults to tengwar, so an
   -- install that predates Kokoro keeps speaking the way it did. Each engine keeps
   -- its own voice column, so switching back and forth loses neither choice.
-  -- Existing installs get engine/kokoro_voice from the runOnce in tts.ts.
+  -- Existing installs get engine/kokoro_voice from the runOnce in tts.ts. An older
+  -- table still has voice_id (ElevenLabs-era) until legacySchema.ts drops it.
   create table if not exists tts_settings (
     id integer primary key,
     enabled integer not null default 0,
-    voice_id text not null default 'nPczCjzI2devNBz1zQrb',
     speed real not null default 1.0,
     voice_profile_id text not null default 'usFemale',
     volume real not null default 0.8,
     updated_at text not null default '',
     engine text not null default 'tengwar',
     kokoro_voice text not null default 'af_heart'
-  );
-
-  create table if not exists tts_reward_enabled (
-    reward_id text primary key
-  );
-
-  create table if not exists reward_media (
-    reward_id text primary key,
-    kind text not null,
-    src text not null,
-    volume real not null default 0.8,
-    updated_at text not null
-  );
-
-  create table if not exists alert_settings (
-    kind text primary key,          -- AlertEventKind: 'sub' | 'gift' | 'cheer' | 'raid' | 'follow'
-    enabled integer not null default 0,
-    template text not null default '',
-    duration_ms integer not null default 6000,
-    sound_src text,                 -- optional audio effect (null = none)
-    sound_volume real,
-    clip_src text,                  -- optional video effect (null = none)
-    clip_volume real,
-    updated_at text not null default ''
   );
 
   create table if not exists app_config (
@@ -611,16 +539,6 @@ db.exec(`
     enabled integer not null default 1,
     created_at text not null,
     updated_at text not null
-  );
-
-  -- Retired (2026-12): the master media mute's single row. Nothing writes it any more;
-  -- Pause Media queue replaced it. Kept, readable, for migrateMediaMuteIntoPause
-  -- (queues.ts), which starts the Media queue paused once if this was muted = 1 at
-  -- upgrade. While it was live, muted = 1 made the executor skip every Action whose
-  -- quick_disable flag was set.
-  create table if not exists media_mute (
-    id integer primary key check (id = 1),
-    muted integer not null default 0
   );
 
   -- Playback queues (queues.ts, playbackQueue.ts): what takes the screen or speakers
@@ -831,12 +749,9 @@ db.exec(`
   create index if not exists idx_chat_messages_username on chat_messages(username);
   -- retention.ts selects, copies and deletes chat_events past the 90-day cutoff daily.
   create index if not exists idx_chat_events_occurred_at on chat_events(occurred_at);
-  create index if not exists idx_chatbot_commands_trigger on chatbot_commands(trigger);
-  create index if not exists idx_chatbot_command_actions_command on chatbot_command_actions(command_id, position);
   create index if not exists idx_stream_sessions_active on stream_sessions(ended_at, started_at);
   create index if not exists idx_stream_session_chatters_login on stream_session_chatters(login);
   create index if not exists idx_viewer_reward_category_members_category on viewer_reward_category_members(category_id);
-  create index if not exists idx_viewer_reward_category_games_category on viewer_reward_category_games(category_id);
   create index if not exists idx_automod_holds_resolved_at on automod_holds(resolved_at);
 
   create table if not exists quotes (
@@ -931,25 +846,18 @@ const allowedMigrationTables = new Set([
   'chat_messages',
   'chat_events',
   'chatters',
-  'stream_goals',
-  'sound_buttons',
   'stream_events',
   'twitch_oauth',
-  'chatbot_commands',
-  'chatbot_command_actions',
   'llm_settings',
   'stream_sessions',
   'stream_session_chatters',
   'go_live_settings',
   'viewer_reward_categories',
   'viewer_reward_category_members',
-  'viewer_reward_category_games',
   'viewer_profiles',
   'stream_categories',
   'tts_settings',
-  'tts_reward_enabled',
   'app_config',
-  'alert_settings',
   'actions',
   'wind_down_state',
   'stream_status',
@@ -988,13 +896,8 @@ const allowedMigrationColumns = new Set([
   'session_id',
   'actor_login',
   'amount',
-  'sound_src',
-  'sound_volume',
-  'clip_src',
-  'clip_volume',
   'obs_scene_prefix',
   'sound_button_volume',
-  'quick_disable',
   'planned_end_at',
   'applied_suffix',
   'raw_text',
@@ -1054,10 +957,6 @@ const allowedMigrationDefinitions: Record<string, string> = {
   last_seen_at: 'text',
   profile_fetched_at: 'text',
   missing_at: 'text',
-  sound_src: 'text',
-  sound_volume: 'real',
-  clip_src: 'text',
-  clip_volume: 'real',
   // Lowercased because the guard below compares against `definition.toLowerCase()`.
   // The DDL that actually runs keeps its original case, so the stored default is
   // "Scene - ", not "scene - ".
@@ -1065,7 +964,6 @@ const allowedMigrationDefinitions: Record<string, string> = {
   // Supersedes app_config.quack_volume, which named the built-in !quack command
   // rather than what it actually controls: the default sound-button volume.
   sound_button_volume: 'real not null default 0.2',
-  quick_disable: 'integer not null default 0',
   planned_end_at: 'text',
   applied_suffix: 'text',
   // The operator's unrendered status line, with its {counter:key} tokens intact.
@@ -1158,10 +1056,6 @@ addColumnIfMissing('app_config', 'obs_scene_prefix', "text not null default 'Sce
 addColumnIfMissing('app_config', 'sound_button_volume', 'real not null default 0.2');
 // Redis stream target for the automation event bus (see redis.ts).
 addColumnIfMissing('app_config', 'redis_url', "text not null default ''");
-// Retired with the media mute (2026-12): no longer read or written by actions.ts. Kept
-// (and readable) for mapActionsToQueues, which moved these Actions into Media, and so
-// an old database keeps its data. Never dropped.
-addColumnIfMissing('actions', 'quick_disable', 'integer not null default 0');
 addColumnIfMissing('actions', 'queue_id', 'text');
 addColumnIfMissing('stream_sessions', 'discord_announce_error', 'text');
 // A failed go-live announcement used to be suppressed forever. Track how many
@@ -1179,14 +1073,6 @@ addColumnIfMissing('stream_events', 'actor_login', 'text');
 // Bits, raid viewers, or gifted subs, so the top bar can show a number without parsing
 // `detail`. Rows predating the column stay null and render as just the name.
 addColumnIfMissing('stream_events', 'amount', 'integer');
-
-// Alerts gained independent sound + clip effects (replacing a single media slot).
-// Tables created under the earlier schema get the new columns; the old media_*
-// columns, if present, are left in place and ignored.
-addColumnIfMissing('alert_settings', 'sound_src', 'text');
-addColumnIfMissing('alert_settings', 'sound_volume', 'real');
-addColumnIfMissing('alert_settings', 'clip_src', 'text');
-addColumnIfMissing('alert_settings', 'clip_volume', 'real');
 
 // Rows created before this column existed stay null; reconcileWindDownOnBoot falls
 // back to the currently configured suffix for those.
@@ -1302,10 +1188,8 @@ if (chattersEmpty && hasChatMessages) {
 // behind). Sweep them once so the declared cascades describe the data that's
 // actually there, and so nothing trips the constraint later.
 for (const [childTable, childKey, parentTable] of [
-  ['chatbot_command_actions', 'command_id', 'chatbot_commands'],
   ['stream_session_chatters', 'session_id', 'stream_sessions'],
   ['viewer_reward_category_members', 'category_id', 'viewer_reward_categories'],
-  ['viewer_reward_category_games', 'category_id', 'viewer_reward_categories'],
 ] as const) {
   const orphans = db
     .prepare(`delete from ${childTable} where ${childKey} not in (select id from ${parentTable})`)

@@ -179,7 +179,6 @@ beforeEach(() => {
   db.exec('delete from category_module_games');
   db.exec('delete from category_modules');
   db.exec('delete from viewer_reward_category_members');
-  db.exec('delete from viewer_reward_category_games');
   db.exec('delete from viewer_reward_categories');
   db.exec('delete from stream_categories');
   resetCategoryModuleCoordinator();

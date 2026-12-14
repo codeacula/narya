@@ -1,6 +1,8 @@
+import { Database } from 'bun:sqlite';
 import { afterAll, beforeEach, describe, expect, test } from 'bun:test';
 import type { ActionStepInput, ActionUpsert } from '../shared/api';
 import { playActionUpsert } from '../client/pages/settings/quickMedia';
+import { LEGACY_COLUMN_DDL } from './__fixtures__/legacySchema';
 import { createAction, getActionById, normalizeActionUpsert, updateAction } from './actions';
 import { db } from './db';
 import { HttpRouteError } from './http';
@@ -59,11 +61,11 @@ function expectStatus(fn: () => unknown, status: number, message?: RegExp) {
 }
 
 /** An Action row as an older build wrote it: no queue column value. */
-function insertLegacyAction(name: string, stepTypes: string[], quickDisable = false): string {
+function insertLegacyAction(name: string, stepTypes: string[]): string {
   const id = `legacy-${name}`;
   const now = '2026-12-01T00:00:00.000Z';
-  db.prepare('insert into actions (id, name, description, enabled, quick_disable, created_at, updated_at) values (?, ?, ?, 1, ?, ?, ?)')
-    .run(id, name, '', quickDisable ? 1 : 0, now, now);
+  db.prepare('insert into actions (id, name, description, enabled, created_at, updated_at) values (?, ?, ?, 1, ?, ?)')
+    .run(id, name, '', now, now);
   stepTypes.forEach((type, position) => {
     db.prepare(`insert into action_steps (id, action_id, step_type, payload_json, delay_ms, enabled, position, created_at, updated_at)
       values (?, ?, ?, '{}', 0, 1, ?, ?, ?)`).run(`${id}-s${position}`, id, type, position, now, now);
@@ -111,8 +113,6 @@ describe('the actions-into-queues migration', () => {
     const reply = insertLegacyAction('Lurk reply', ['send_chat']);
     const scene = insertLegacyAction('BRB scene', ['obs_scene']);
     const banHammer = insertLegacyAction('Ban', ['twitch_ban']);
-    const fart = insertLegacyAction('Fart', ['send_chat'], true);
-    const quack = insertLegacyAction('Quack banner', ['show_text'], true);
 
     migrateActionsIntoQueues();
 
@@ -122,10 +122,53 @@ describe('the actions-into-queues migration', () => {
     expect(queueOf(reply)).toBeNull();
     expect(queueOf(scene)).toBeNull();
     expect(queueOf(banHammer)).toBeNull();
-    expect(queueOf(fart)).toBe(SEEDED_QUEUE_IDS.media);
-    expect(queueOf(quack)).toBe(SEEDED_QUEUE_IDS.media);
     // Q·1's delete guard now sees them.
-    expect(countActionsUsingQueue(SEEDED_QUEUE_IDS.media)).toBe(3);
+    expect(countActionsUsingQueue(SEEDED_QUEUE_IDS.media)).toBe(1);
+  });
+
+  // An install from before the Media queue still has actions.quick_disable until the
+  // legacy cleanup drops it (legacySchema.ts, after this mapping has run). A fresh one
+  // never had it (C7): the mapping must work on both shapes.
+  describe('on an older database that still has actions.quick_disable', () => {
+    function oldDatabase(): Database {
+      const old = new Database(':memory:');
+      old.exec(LEGACY_COLUMN_DDL.actions);
+      old.exec("create table action_steps (id text primary key, action_id text not null, step_type text not null)");
+      old.exec('create table queues (id text primary key)');
+      old.exec("insert into queues (id) values ('alerts'), ('media'), ('tts')");
+      return old;
+    }
+    function insertOld(old: Database, name: string, stepTypes: string[], quickDisable: boolean): string {
+      const now = '2026-12-01T00:00:00.000Z';
+      old.prepare('insert into actions (id, name, description, enabled, created_at, updated_at, quick_disable) values (?, ?, ?, 1, ?, ?, ?)')
+        .run(name, name, '', now, now, quickDisable ? 1 : 0);
+      stepTypes.forEach((type, position) => {
+        old.prepare('insert into action_steps (id, action_id, step_type) values (?, ?, ?)').run(`${name}-s${position}`, name, type);
+      });
+      return name;
+    }
+
+    test('an Action the media mute silenced goes into Media whatever its steps are', () => {
+      const old = oldDatabase();
+      insertOld(old, 'Fart', ['send_chat'], true);
+      insertOld(old, 'Quack banner', ['show_text'], true);
+      insertOld(old, 'Sub alert', ['show_text'], false);
+
+      expect(mapActionsToQueues(old)).toBe(3);
+      const queues = Object.fromEntries((old.prepare('select id, queue_id as queueId from actions').all() as Array<{ id: string; queueId: string }>)
+        .map(row => [row.id, row.queueId]));
+      expect(queues).toEqual({ Fart: 'media', 'Quack banner': 'media', 'Sub alert': 'alerts' });
+    });
+
+    test('a database without the column maps by steps alone', () => {
+      const fresh = new Database(':memory:');
+      fresh.exec('create table actions (id text primary key, queue_id text)');
+      fresh.exec('create table action_steps (id text primary key, action_id text not null, step_type text not null)');
+      fresh.exec("create table queues (id text primary key); insert into queues (id) values ('alerts'), ('media'), ('tts')");
+      fresh.exec("insert into actions (id) values ('speak'); insert into action_steps (id, action_id, step_type) values ('s0', 'speak', 'tts_speak')");
+      expect(mapActionsToQueues(fresh)).toBe(1);
+      expect(fresh.prepare('select queue_id as queueId from actions').get()).toEqual({ queueId: 'tts' });
+    });
   });
 
   test('is idempotent: a second boot changes nothing, even an Action set to no queue since', () => {

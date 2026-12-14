@@ -1,5 +1,6 @@
-import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from 'bun:test';
 import type { ManualTriggerConfig, MediaKind, PlayMediaPayload } from '../shared/api';
+import { createLegacyTables } from './__fixtures__/legacySchema';
 import { db } from './db';
 import { findMediaFile } from './media';
 import {
@@ -90,8 +91,15 @@ function count(sql: string): number {
   return (db.prepare(sql).get() as { n: number }).n;
 }
 
+// The pad tables as an install from before C6 has them. A fresh install never creates
+// them (C7); the migration reads them only where they are left over.
+beforeAll(() => createLegacyTables(db, ['sound_buttons', 'clip_buttons']));
 beforeEach(clean);
 afterEach(clean);
+afterAll(() => {
+  db.exec('drop table if exists sound_buttons');
+  db.exec('drop table if exists clip_buttons');
+});
 
 describe('the pad tables become Manual buttons', () => {
   test('all five sample pads map, in the tablet\'s order, at the volume they played at', () => {
