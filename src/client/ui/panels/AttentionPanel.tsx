@@ -350,6 +350,8 @@ export function AttentionPanel({
   health,
   onRetry,
   snapRows = false,
+  before,
+  after,
 }: {
   items: AttentionItem[];
   acked: Set<string>;
@@ -370,6 +372,10 @@ export function AttentionPanel({
    * buttons are never left to be tapped half-hidden.
    */
   snapRows?: boolean;
+  /** Notices above the rows (the dashboard's AutoMod scope and load problems). */
+  before?: React.ReactNode;
+  /** A section under the rows (the dashboard's AutoMod detail and recently resolved). */
+  after?: React.ReactNode;
 }) {
   const listRef = React.useRef<HTMLDivElement>(null);
   // A fresh array only when a highlight actually changes, so the measuring effect
@@ -394,6 +400,7 @@ export function AttentionPanel({
   return (
     <div className="att-feed">
       {health ? <div className="feed-stale"><StaleNotice health={health} onRetry={onRetry} /></div> : null}
+      {before}
       {items.length === 0 && phase === 'failed' ? (
         <EmptyState
           title="Needs-you queue unavailable"
@@ -441,6 +448,7 @@ export function AttentionPanel({
           )}
         </div>
       )}
+      {after}
     </div>
   );
 }

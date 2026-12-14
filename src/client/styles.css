@@ -854,12 +854,6 @@ nav {
 
 /* ── AutoMod queue ────────────────────────────────────────── */
 
-.automod-panel {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-
 .automod-item {
   border: 1px solid var(--border-1);
   border-radius: var(--radius-2);
@@ -901,12 +895,6 @@ nav {
   cursor: text;
 }
 
-.automod-error {
-  margin: 0;
-  color: var(--danger-fg);
-  font-size: 12px;
-}
-
 .automod-notice {
   margin: 0;
   padding: 8px 10px;
@@ -920,35 +908,6 @@ nav {
 .automod-notice code {
   font-size: 11px;
   opacity: 0.9;
-}
-
-.automod-item-actions {
-  display: flex;
-  gap: 8px;
-}
-
-.automod-item-actions button {
-  min-height: 36px;
-  padding: 6px 14px;
-  border: 1px solid var(--border-2);
-  border-radius: var(--radius-2);
-  background: rgba(255, 255, 255, 0.03);
-  color: var(--fg-1);
-}
-
-.automod-item-actions button:hover:not(:disabled) {
-  border-color: var(--gold);
-}
-
-.automod-item-actions button.accent {
-  background: var(--arcane);
-  border-color: var(--gold);
-}
-
-.automod-item-actions button.danger-button {
-  background: var(--danger-bg);
-  border-color: var(--danger-border);
-  color: var(--danger-fg);
 }
 
 .automod-history {

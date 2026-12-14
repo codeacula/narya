@@ -3470,6 +3470,36 @@ button.settings-item-row.is-selected .settings-item-main b { color: var(--fg-acc
    cue can read row positions straight off offsetTop in scroll coordinates. */
 .att-list-wrap { position: relative; display: flex; flex-direction: column; min-height: 0; }
 .att-list { position: relative; display: flex; flex-direction: column; overflow-y: auto; min-height: 0; }
+/* AutoMod in Needs you (the dashboard's AutoMod tab folded in here): the scope and load
+   notices above the rows, and a closed disclosure under them with each hold in full and
+   the recently resolved list. Its body scrolls inside a cap, so opening it never pushes
+   the rows out of the panel. */
+.att-notices {
+  flex: none; display: flex; flex-direction: column; gap: 6px;
+  padding: 8px 10px; border-bottom: 1px solid var(--border-1);
+}
+.automod-notice--retry { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.att-automod { flex: none; border-top: 1px solid var(--border-1); }
+.att-automod-summary {
+  padding: 6px 12px; cursor: pointer;
+  font-family: var(--font-mono); font-size: 9.5px; letter-spacing: 0.12em; text-transform: uppercase;
+  color: var(--fg-2);
+}
+.att-automod-summary:hover { color: var(--accent-fg); }
+.att-automod-summary:focus-visible { outline: 1px solid var(--gold-500); outline-offset: -2px; }
+.att-automod-body {
+  display: flex; flex-direction: column; gap: 10px;
+  max-height: 220px; overflow-y: auto; padding: 4px 10px 10px;
+}
+.automod-held { display: flex; flex-direction: column; gap: 8px; }
+.automod-held .automod-item { padding: 8px 10px; gap: 4px; }
+.automod-when { margin-left: auto; font-size: 11px; color: var(--fg-3); white-space: nowrap; }
+.att-automod-body .automod-history { margin-top: 0; }
+.automod-history-message {
+  flex: 1; min-width: 0;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  color: var(--fg-3);
+}
 /* Overflow cue: a hairline footer that says how much is below, with a fade over
    the clipped edge of the list above it. Both exist only while something is below. */
 .att-more {

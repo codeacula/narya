@@ -2,14 +2,16 @@ import React from 'react';
 import { loadStoredJson, saveStoredJson } from './storage';
 
 /**
- * The dashboard's tabbed panel (Viewers / Activity / Shoutouts / AutoMod / Queues).
+ * The dashboard's tabbed panel (Viewers / Activity / Shoutouts / Queues).
  * The tab the operator last picked survives a reload: it is the panel they keep open
  * during a stream, and snapping back to Viewers on every refresh undid that choice.
  *
- * There was a Checklist tab; the checklist now lives in the Live controls column, so a
- * stored 'checklist' falls back to Viewers like any other value that is no longer a tab.
+ * There was a Checklist tab; the checklist now lives in the Live controls column. There
+ * was an AutoMod tab; held messages, their detail and the recently resolved list now
+ * live in Needs you. A stored 'checklist' or 'automod' falls back to Viewers like any
+ * other value that is no longer a tab.
  */
-export const RIGHT_TABS = ['chatters', 'activity', 'shoutouts', 'automod', 'queues'] as const;
+export const RIGHT_TABS = ['chatters', 'activity', 'shoutouts', 'queues'] as const;
 export type RightTab = typeof RIGHT_TABS[number];
 
 export const DEFAULT_RIGHT_TAB: RightTab = 'chatters';

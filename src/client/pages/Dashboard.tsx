@@ -54,7 +54,7 @@ import {
 import { useSettingsLinkNavigation } from '../ui/settingsLink';
 import { ViewersPage } from './ViewersPage';
 import { StreamInfoModal, type StreamInfoForm } from './StreamInfoModal';
-import { useAutomodQueue, AutomodPanel } from '../automod';
+import { useAutomodQueue, AutomodDetails, AutomodNotices } from '../automod';
 import { totalWaiting, usePlaybackQueues } from '../playbackQueues';
 import type { CategoryModulesResponse, ChatEntry, StreamEvent, StreamEventUpdate, DashboardStatus, ChatMessage as LiveChatMessage, WhisperMessage, ObsStatus } from '../../shared/api';
 import { NO_ACTIVE_SESSION_FOR_PLANNED_END } from '../../shared/api';
@@ -82,7 +82,6 @@ const RIGHT_TAB_TITLE: Record<RightTab, string> = {
   chatters: 'viewers',
   activity: 'activity feed',
   shoutouts: 'shoutouts',
-  automod: 'automod',
   queues: 'queues',
 };
 
@@ -583,7 +582,7 @@ export function DashboardPage({ initialPage = 'dashboard' }: { initialPage?: Das
   });
 
   // What the Needs-you rows' buttons call: the same service calls Spotlight, the chat
-  // box, the chat-row pin and the AutoMod tab make. Chat lines go out as the
+  // box, the chat-row pin and the tablet make. Chat lines go out as the
   // operator's own account, the chat box's default sender.
   const { allow: allowHold, deny: denyHold } = automodQueue;
   const attentionDeps = React.useMemo<AttentionActionDeps>(() => ({
@@ -673,12 +672,13 @@ export function DashboardPage({ initialPage = 'dashboard' }: { initialPage?: Das
         />
       );
     }
-    if (tab === 'queues') return <QueuesPanel controller={playbackQueues} />;
-    return <AutomodPanel queue={automodQueue} subscriptionInactive={status.twitchMissingScopes.includes('moderator:manage:automod')} />;
+    return <QueuesPanel controller={playbackQueues} />;
   }
 
   // Rendered in both the docked panel and its popped-out window, so the two can't
-  // drift apart as props are added.
+  // drift apart as props are added. AutoMod lives here (there is no AutoMod tab): holds
+  // are rows with Allow and Deny, the scope and load problems sit above them, and hold
+  // detail with the recently resolved list is a closed disclosure underneath.
   const attentionBody = (
     <AttentionPanel
       items={attention.items}
@@ -688,6 +688,15 @@ export function DashboardPage({ initialPage = 'dashboard' }: { initialPage?: Das
       deps={attentionDeps}
       health={feed.feedHealth}
       onRetry={retryRefresh}
+      before={(
+        <AutomodNotices
+          scopeMissing={status.twitchMissingScopes.includes('moderator:manage:automod')}
+          error={automodQueue.error}
+          retrying={automodQueue.refreshing}
+          onRetry={automodQueue.retry}
+        />
+      )}
+      after={<AutomodDetails pending={automodQueue.pending} recentlyResolved={automodQueue.recentlyResolved} />}
     />
   );
   // The panel head's controls. The popped-out window has no panel head, so it shows
@@ -785,7 +794,6 @@ export function DashboardPage({ initialPage = 'dashboard' }: { initialPage?: Das
         { id: 'chatters', label: 'Viewers', badge: feed.chatters.length },
         { id: 'activity', label: 'Activity', badge: events.length },
         { id: 'shoutouts', label: 'Shoutouts', badge: shoutouts.length },
-        { id: 'automod', label: 'AutoMod', badge: automodQueue.pending.length },
         { id: 'queues', label: 'Queues', badge: totalWaiting(playbackQueues.state) },
       ]}
       activeTab={rightTab}
@@ -808,14 +816,16 @@ export function DashboardPage({ initialPage = 'dashboard' }: { initialPage?: Das
   const automodAlert = automodQueue.pending.length > 0 ? (
     <button
       className="nav-automod-alert"
-      title="Held messages awaiting review"
+      title="Held messages awaiting review, in Needs you"
       onClick={() => {
         void changePage('dashboard').then(moved => {
           if (!moved) return;
-          // The AutoMod queue lives in the tabbed right panel; re-dock it so
-          // the tab switch below lands somewhere the operator can see.
-          handlePop('chatters', false);
-          setRightTab('automod');
+          // Holds are rows in Needs you. Bring the first one into view (in the docked
+          // panel or its popped-out window, whichever is showing), after the dashboard
+          // has rendered.
+          requestAnimationFrame(() => {
+            document.querySelector('.att-row--automod')?.scrollIntoView({ block: 'nearest' });
+          });
         });
       }}
     >

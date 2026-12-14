@@ -44,4 +44,12 @@ describe('dashboard right-panel tab persistence', () => {
     store.set(RIGHT_TAB_KEY, JSON.stringify('checklist'));
     expect(loadRightTab()).toBe('chatters');
   });
+
+  // Held messages live in Needs you now. A dashboard that last had AutoMod open reloads
+  // onto Viewers rather than an empty or broken tab.
+  test('the AutoMod tab is gone (holds are in Needs you); a stored one opens Viewers', () => {
+    expect(RIGHT_TABS as readonly string[]).not.toContain('automod');
+    store.set(RIGHT_TAB_KEY, JSON.stringify('automod'));
+    expect(loadRightTab()).toBe('chatters');
+  });
 });

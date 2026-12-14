@@ -5,10 +5,7 @@ import { useSocket, useSocketReconnect } from './realtime';
 import { playAutomodAlert } from './sounds';
 import { allowAutomodHold, denyAutomodHold, getAutomodQueue } from './services/dashboard';
 import { errorMessage } from './errors';
-import { EmptyState } from './ui/emptyState';
-import { ListUnavailable } from './pages/settings/shared';
-import { listFace } from './pages/settings/listState';
-import { serviceStateTitle } from './connectionWords';
+import { formatAgo } from '../shared/time';
 import { SettingsLink } from './ui/settingsLink';
 
 // Mirrors the server-side pending cap so the two agree on how many holds a
@@ -142,101 +139,105 @@ export function useAutomodQueue(): AutomodQueueController {
   return { pending, recentlyResolved, loaded, refreshing, error, retry: refresh, allow, deny };
 }
 
-function AutomodItem({
-  hold,
-  onAllow,
-  onDeny,
+/** What the closed AutoMod disclosure in Needs you says: "AutoMod: 2 held · 3 recently resolved". */
+export function automodSummary(pending: number, resolved: number): string {
+  const parts = [
+    ...(pending > 0 ? [`${pending} held`] : []),
+    ...(resolved > 0 ? [`${resolved} recently resolved`] : []),
+  ];
+  return `AutoMod: ${parts.join(' · ')}`;
+}
+
+/** "spam · L3", or the category alone, or nothing. */
+function holdTag(hold: AutomodHold): string | null {
+  if (!hold.category) return null;
+  return hold.level != null ? `${hold.category} · L${hold.level}` : hold.category;
+}
+
+/**
+ * The AutoMod problems Needs you states above its rows (the dashboard; the tablet draws
+ * its own at touch size): the Twitch scope AutoMod holds need, and a queue that failed to
+ * load (rows may be missing, so say so and offer Retry rather than look empty).
+ */
+export function AutomodNotices({
+  scopeMissing,
+  error,
+  retrying,
+  onRetry,
 }: {
-  hold: AutomodHold;
-  onAllow: (id: string) => Promise<void>;
-  onDeny: (id: string) => Promise<void>;
+  scopeMissing: boolean;
+  error: string | null;
+  retrying: boolean;
+  onRetry: () => void;
 }) {
-  const [busy, setBusy] = React.useState(false);
-  const [error, setError] = React.useState<string | null>(null);
-
-  async function act(action: (id: string) => Promise<void>) {
-    setBusy(true);
-    setError(null);
-    try {
-      await action(hold.id);
-    } catch (caught: unknown) {
-      setError(errorMessage(caught, 'Action failed'));
-    } finally {
-      setBusy(false);
-    }
-  }
-
+  if (!scopeMissing && !error) return null;
   return (
-    <article className="automod-item">
-      <div className="automod-item-head">
-        <strong>{hold.displayName}</strong>
-        {hold.category ? (
-          <span className="automod-tag">{hold.category}{hold.level != null ? ` · L${hold.level}` : ''}</span>
-        ) : null}
-      </div>
-      <p className="automod-message">{markLinks(hold.message)}</p>
-      {error ? <p className="automod-error">{error}</p> : null}
-      <div className="automod-item-actions">
-        <button className="accent" disabled={busy} onClick={() => void act(onAllow)}>Allow</button>
-        <button className="danger-button" disabled={busy} onClick={() => void act(onDeny)}>Deny</button>
-      </div>
-    </article>
+    <div className="att-notices">
+      {scopeMissing ? (
+        <p className="automod-notice">
+          AutoMod holds are off: reconnect Twitch in <SettingsLink section="settings" /> to grant
+          <code> moderator:manage:automod</code> and start receiving held messages.
+        </p>
+      ) : null}
+      {error ? (
+        <p className="automod-notice automod-notice--retry">
+          <span>AutoMod queue unavailable: held messages may be missing here.</span>
+          <button type="button" className="modbtn" onClick={onRetry} disabled={retrying}>Retry</button>
+        </p>
+      ) : null}
+    </div>
   );
 }
 
 /**
- * Which face the queue shows (see listFace). Before the first fetch lands it is
- * loading, not "Nothing held"; a failed fetch with nothing on screen is unavailable,
- * with a Retry, rather than an empty queue a moderator would trust.
+ * Hold detail and the recently resolved list, as a disclosure under the Needs-you rows
+ * (closed by default; the rows stay the thing to act on). Read-only on purpose: Allow and
+ * Deny live on the hold's row and nowhere else, so a hold has one place to decide it.
+ * Message text goes through `markLinks`, so a suspect URL is never one click from open.
  */
-export function automodQueueFace(queue: Pick<AutomodQueueController, 'loaded' | 'error' | 'pending'>) {
-  return listFace({ loading: !queue.loaded, loadFailed: queue.error !== null, count: queue.pending.length });
-}
-
-export function AutomodPanel({
-  queue,
-  showHistory = true,
-  subscriptionInactive = false,
+export function AutomodDetails({
+  pending,
+  recentlyResolved,
 }: {
-  queue: AutomodQueueController;
-  showHistory?: boolean;
-  subscriptionInactive?: boolean;
+  pending: AutomodHold[];
+  recentlyResolved: AutomodHold[];
 }) {
-  const { pending, recentlyResolved, error, refreshing, retry, allow, deny } = queue;
-  const face = automodQueueFace(queue);
-
+  if (pending.length === 0 && recentlyResolved.length === 0) return null;
   return (
-    <div className="automod-panel">
-      {subscriptionInactive ? (
-        <p className="automod-notice">
-          {serviceStateTitle('AutoMod', false)}: reconnect Twitch in <SettingsLink section="settings" /> to grant
-          <code> moderator:manage:automod</code> and start receiving held messages.
-        </p>
-      ) : null}
-      {face === 'unavailable' ? (
-        <ListUnavailable title="AutoMod queue unavailable" onRetry={retry} retrying={refreshing} />
-      ) : face === 'loading' ? (
-        <EmptyState title="Loading held messages…" />
-      ) : face === 'empty' ? (
-        <EmptyState title="Nothing held">Messages AutoMod holds for review appear here.</EmptyState>
-      ) : (
-        <>
-          {/* Holds already on screen stay: a failed refresh does not unhold them. */}
-          {error ? <p className="automod-error">{error}</p> : null}
-          {pending.map(hold => <AutomodItem key={hold.id} hold={hold} onAllow={allow} onDeny={deny} />)}
-        </>
-      )}
-      {showHistory && recentlyResolved.length > 0 ? (
-        <div className="automod-history">
-          <p className="automod-history-label">Recently resolved</p>
-          {recentlyResolved.map(hold => (
-            <div className="automod-history-item" key={hold.id}>
-              <span>{hold.displayName}</span>
-              <em>{hold.resolution}{hold.resolvedBy ? ` · ${hold.resolvedBy}` : ''}</em>
-            </div>
-          ))}
-        </div>
-      ) : null}
-    </div>
+    <details className="att-automod">
+      <summary className="att-automod-summary">{automodSummary(pending.length, recentlyResolved.length)}</summary>
+      <div className="att-automod-body">
+        {pending.length > 0 ? (
+          <div className="automod-held">
+            <p className="automod-history-label">Held for review</p>
+            {pending.map(hold => {
+              const tag = holdTag(hold);
+              return (
+                <article className="automod-item" key={hold.id}>
+                  <div className="automod-item-head">
+                    <strong>{hold.displayName || hold.username}</strong>
+                    {tag ? <span className="automod-tag">{tag}</span> : null}
+                    <span className="automod-when">{formatAgo(hold.heldAt)}</span>
+                  </div>
+                  <p className="automod-message">{markLinks(hold.message)}</p>
+                </article>
+              );
+            })}
+          </div>
+        ) : null}
+        {recentlyResolved.length > 0 ? (
+          <div className="automod-history">
+            <p className="automod-history-label">Recently resolved</p>
+            {recentlyResolved.map(hold => (
+              <div className="automod-history-item" key={hold.id}>
+                <span>{hold.displayName || hold.username}</span>
+                <span className="automod-history-message">{markLinks(hold.message)}</span>
+                <em>{hold.resolution ?? 'resolved'}{hold.resolvedBy ? ` · ${hold.resolvedBy}` : ''}</em>
+              </div>
+            ))}
+          </div>
+        ) : null}
+      </div>
+    </details>
   );
 }
