@@ -31,7 +31,7 @@ describe('settingsLink', () => {
 
   test('<SettingsLink> is a real link with the rail label', () => {
     const html = renderToStaticMarkup(React.createElement(SettingsLink, { section: 'content' }));
-    expect(html).toBe('<a class="settings-link" href="/settings/content">Settings → Media</a>');
+    expect(html).toBe('<a class="settings-link" href="/settings/media">Settings → Media</a>');
   });
 });
 

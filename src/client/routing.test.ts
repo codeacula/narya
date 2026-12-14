@@ -1,10 +1,12 @@
 import { expect, test } from 'bun:test';
 import {
+  canonicalDashboardPath,
   dashboardRouteFromName,
   dashboardRouteFromPath,
   isSettingsRoute,
   overlayFromPath,
   pathForDashboardRoute,
+  redirectLegacyDashboardPath,
 } from './routing';
 
 test('resolves each overlay browser source to its widget', () => {
@@ -90,16 +92,17 @@ test('dashboard routing still resolves real pages', () => {
 test('each settings section resolves from its path and back to it', () => {
   const sections = [
     ['/settings', 'settings'],
+    ['/settings/apps', 'apps'],
     ['/settings/go-live', 'golive'],
     ['/settings/wind-down', 'winddown'],
     ['/settings/categories', 'categories'],
     ['/settings/rewards', 'rewards'],
     ['/settings/quotes', 'quotes'],
     ['/settings/actions', 'actions'],
-    ['/settings/automation', 'automation'],
+    ['/settings/triggers', 'automation'],
     ['/settings/modules', 'modules'],
     ['/settings/counters', 'counters'],
-    ['/settings/content', 'content'],
+    ['/settings/media', 'content'],
     ['/settings/scenes', 'scenes'],
     ['/settings/checklists', 'checklists'],
     ['/settings/speech', 'speech'],
@@ -110,7 +113,42 @@ test('each settings section resolves from its path and back to it', () => {
     expect(dashboardRouteFromPath(path)).toBe(route);
     expect(pathForDashboardRoute(route)).toBe(path);
     expect(isSettingsRoute(route)).toBe(true);
+    // A current path is already where it should be.
+    expect(canonicalDashboardPath(path)).toBeNull();
   }
+});
+
+// Triggers and Media are named for what the rail calls them now. A bookmark or an open
+// tab on the old URL still opens the same page, and the address bar is corrected in
+// place (no extra Back step).
+test('the old Triggers and Media URLs still open their pages, and redirect', () => {
+  expect(dashboardRouteFromPath('/settings/automation')).toBe('automation');
+  expect(dashboardRouteFromPath('/settings/automation/')).toBe('automation');
+  expect(dashboardRouteFromPath('/settings/content')).toBe('content');
+  expect(canonicalDashboardPath('/settings/automation')).toBe('/settings/triggers');
+  expect(canonicalDashboardPath('/settings/automation/')).toBe('/settings/triggers');
+  expect(canonicalDashboardPath('/settings/content')).toBe('/settings/media');
+  // Nothing else is rewritten: not the dashboard, a viewer, an overlay or a typo.
+  expect(canonicalDashboardPath('/')).toBeNull();
+  expect(canonicalDashboardPath('/viewers/someone')).toBeNull();
+  expect(canonicalDashboardPath('/overlay/alerts')).toBeNull();
+  expect(canonicalDashboardPath('/settings/nope')).toBeNull();
+});
+
+// Apps and Modules are hidden from the rail until shown or in use; their URLs work as before.
+test('the hidden advanced sections keep their URLs', () => {
+  expect(dashboardRouteFromPath('/settings/apps')).toBe('apps');
+  expect(dashboardRouteFromPath('/settings/modules')).toBe('modules');
+});
+
+test('the address bar is corrected in place, keeping the query and hash', () => {
+  const calls: Array<[unknown, string, string]> = [];
+  const history = { state: { from: 'bookmark' }, replaceState: (state: unknown, title: string, url?: string | URL | null) => { calls.push([state, title, String(url)]); } };
+  expect(redirectLegacyDashboardPath({ pathname: '/settings/automation', search: '?token=x', hash: '#top' }, history)).toBe('/settings/triggers');
+  expect(calls).toEqual([[{ from: 'bookmark' }, '', '/settings/triggers?token=x#top']]);
+  // A current URL is left alone: no history write at all.
+  expect(redirectLegacyDashboardPath({ pathname: '/settings/media', search: '', hash: '' }, history)).toBe('/settings/media');
+  expect(calls).toHaveLength(1);
 });
 
 // The top nav's settings link lights for any section, so it can't go dark while the

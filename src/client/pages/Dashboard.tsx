@@ -40,11 +40,13 @@ import { SettingsShell } from './settings/SettingsShell';
 import { connectionsFreshness } from './settings/connectionCopy';
 import { useLeaveGuard } from '../ui/dirtyGuard';
 import {
+  canonicalDashboardPath,
   dashboardRouteFromName,
   dashboardRouteFromPath,
   isSettingsRoute,
   pathForDashboardRoute,
   pathForViewer,
+  redirectLegacyDashboardPath,
   viewerLoginFromPath,
   type DashboardRoute,
   type SettingsRoute,
@@ -227,8 +229,11 @@ export function DashboardPage({ initialPage = 'dashboard' }: { initialPage?: Das
       setViewerLogin(nextRoute === 'viewer' ? viewerLoginFromPath(path) : null);
     };
     const handlePopState = () => {
-      const target = window.location.pathname;
+      // Back/Forward onto an old section URL (history from before the rename) shows the
+      // page under its current URL.
+      const target = canonicalDashboardPath(window.location.pathname) ?? window.location.pathname;
       if (!isDirty()) {
+        redirectLegacyDashboardPath();
         showPath(target);
         return;
       }

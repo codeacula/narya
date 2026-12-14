@@ -116,10 +116,11 @@ const PATH_BY_ROUTE: Record<Exclude<DashboardRoute, 'viewer'>, string> = {
   rewards: '/settings/rewards',
   quotes: '/settings/quotes',
   actions: '/settings/actions',
-  automation: '/settings/automation',
+  // Route ids keep their old names (`automation`, `content`); the URLs say what the rail does.
+  automation: '/settings/triggers',
   modules: '/settings/modules',
   counters: '/settings/counters',
-  content: '/settings/content',
+  content: '/settings/media',
   scenes: '/settings/scenes',
   checklists: '/settings/checklists',
   speech: '/settings/speech',
@@ -127,9 +128,21 @@ const PATH_BY_ROUTE: Record<Exclude<DashboardRoute, 'viewer'>, string> = {
   ai: '/settings/ai',
 };
 
-const ROUTE_BY_PATH = new Map<string, DashboardRoute>(
-  Object.entries(PATH_BY_ROUTE).map(([route, path]) => [path, route as DashboardRoute]),
-);
+/**
+ * URLs a section used to live at, kept so a bookmark or an open tab still lands on the
+ * page. They resolve like the current path, and `canonicalDashboardPath` says where the
+ * address bar should be corrected to (main.tsx, Dashboard's popstate).
+ */
+const LEGACY_PATHS: Record<string, DashboardRoute> = {
+  '/settings/automation': 'automation',
+  '/settings/content': 'content',
+};
+const LEGACY_ROUTE_BY_PATH = new Map(Object.entries(LEGACY_PATHS));
+
+const ROUTE_BY_PATH = new Map<string, DashboardRoute>([
+  ...Object.entries(LEGACY_PATHS),
+  ...Object.entries(PATH_BY_ROUTE).map(([route, path]) => [path, route as DashboardRoute] as const),
+]);
 
 const SETTINGS_ROUTES: ReadonlySet<string> = new Set<SettingsRoute>([
   'settings', 'apps', 'golive', 'winddown', 'categories', 'rewards', 'quotes', 'actions', 'automation', 'modules', 'counters', 'content', 'scenes', 'checklists', 'speech', 'queues', 'ai',
@@ -144,6 +157,30 @@ export function dashboardRouteFromPath(pathname: string): DashboardRoute {
   const path = normalizePath(pathname);
   if (path.startsWith('/viewers/') && path.slice('/viewers/'.length).length > 0) return 'viewer';
   return ROUTE_BY_PATH.get(path) ?? 'dashboard';
+}
+
+/**
+ * Where an old section URL lives now ("/settings/automation" → "/settings/triggers"), or
+ * null when the path is already current or is not one of the old ones.
+ */
+export function canonicalDashboardPath(pathname: string): string | null {
+  const route = LEGACY_ROUTE_BY_PATH.get(normalizePath(pathname));
+  return route ? pathForDashboardRoute(route) : null;
+}
+
+/**
+ * When the address bar holds an old section URL, swap it for the current one in place
+ * (`replaceState`: no new history entry), keeping any query and hash. Returns the path
+ * the page should treat as current.
+ */
+export function redirectLegacyDashboardPath(
+  location: Pick<Location, 'pathname' | 'search' | 'hash'> = window.location,
+  history: Pick<History, 'replaceState' | 'state'> = window.history,
+): string {
+  const canonical = canonicalDashboardPath(location.pathname);
+  if (!canonical) return location.pathname;
+  history.replaceState(history.state, '', `${canonical}${location.search}${location.hash}`);
+  return canonical;
 }
 
 export function viewerLoginFromPath(pathname: string): string | null {

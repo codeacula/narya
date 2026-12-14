@@ -10,7 +10,7 @@ import { OverlayPage, OverlayChatPage, OverlayNowPlayingPage, OverlaySoundsPage,
 import { TabletPage } from './pages/Tablet';
 import { ViewerWindowPage } from './pages/ViewerWindow';
 import { OverlayPlaceholder } from './overlayPlaceholders';
-import { dashboardRouteFromPath, overlayFromPath, type OverlayName } from './routing';
+import { dashboardRouteFromPath, overlayFromPath, redirectLegacyDashboardPath, type OverlayName } from './routing';
 import { captureDashboardToken } from './auth';
 import { AuthGate } from './ui/authGate';
 import { ToastProvider } from './ui/notifications';
@@ -108,6 +108,9 @@ function App() {
 // Capture a ?token= from the URL (persist + strip) before anything renders or
 // opens the WebSocket, so the token is available to every request.
 captureDashboardToken();
+// An old section URL (a bookmark from before Triggers and Media got their own names)
+// opens the same page; the address bar is corrected in place, with no extra Back step.
+redirectLegacyDashboardPath();
 
 ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>
