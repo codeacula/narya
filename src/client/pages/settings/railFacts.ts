@@ -1,4 +1,4 @@
-import type { Action, AutomationTrigger, CategoryModule, Counter, MediaAsset, Quote } from '../../../shared/api';
+import type { Action, App, AutomationTrigger, CategoryModule, Counter, MediaAsset, Quote } from '../../../shared/api';
 import type { SettingsRoute } from '../../routing';
 
 /**
@@ -16,12 +16,20 @@ export type RailFactsInput = {
   counters?: ReadonlyArray<Counter>;
   quotes?: ReadonlyArray<Quote>;
   assets?: ReadonlyArray<MediaAsset>;
+  apps?: ReadonlyArray<App>;
+  /** A Redis URL is stored (Apps holds the Redis connection). */
+  redisConfigured?: boolean;
 };
 
 export type RailFacts = {
   counts: Partial<Record<SettingsRoute, number>>;
   /** The sentence behind a section's dot, said in the rail's footnote too. */
   attention: Partial<Record<SettingsRoute, string>>;
+  /**
+   * Advanced sections that hold something, so the rail keeps them visible with "Show
+   * advanced sections" off: Modules with a module, Apps with an app or a Redis URL.
+   */
+  inUse: SettingsRoute[];
 };
 
 function plural(count: number, one: string, other = `${one}s`): string {
@@ -38,6 +46,11 @@ export function railFacts(input: RailFactsInput): RailFacts {
   if (input.counters) counts.counters = input.counters.length;
   if (input.quotes) counts.quotes = input.quotes.length;
   if (input.assets) counts.content = input.assets.length;
+  if (input.apps) counts.apps = input.apps.length;
+
+  const inUse: SettingsRoute[] = [];
+  if ((input.apps?.length ?? 0) > 0 || input.redisConfigured === true) inUse.push('apps');
+  if ((input.modules?.length ?? 0) > 0) inUse.push('modules');
 
   // The same "action missing" the trigger list flags on the row: a trigger still runs
   // an action that has since been deleted. Needs both lists, or it would accuse every
@@ -61,5 +74,5 @@ export function railFacts(input: RailFactsInput): RailFacts {
     if (missing > 0) attention.content = `${plural(missing, 'media file')} missing on disk`;
   }
 
-  return { counts, attention };
+  return { counts, attention, inUse };
 }

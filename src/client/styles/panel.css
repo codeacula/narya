@@ -1261,6 +1261,22 @@ button.msg-user:focus-visible { outline: 1px solid var(--gold-400); outline-offs
 .rail-note b { color: var(--warning-fg); font-weight: 600; }
 .rail-note:hover { color: var(--fg-2); }
 .rail-note:focus-visible { outline: 1px solid var(--gold-500); outline-offset: 2px; border-radius: var(--radius-1); }
+/* "Show advanced sections": a quiet switch under the list, aligned with the labels. */
+.rail-advanced-toggle {
+  align-self: flex-start;
+  margin: var(--space-4) 0 0 calc(var(--meridian-x) + 18px);
+  padding: 4px 0;
+  border: 0;
+  background: transparent;
+  color: var(--fg-3);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  letter-spacing: var(--track-caps);
+  text-transform: uppercase;
+  cursor: pointer;
+}
+.rail-advanced-toggle:hover { color: var(--fg-2); }
+.rail-advanced-toggle:focus-visible { outline: 1px solid var(--gold-500); outline-offset: 2px; border-radius: var(--radius-1); }
 
 /* The signature: one hairline running the height of the section list. Every section
    hangs off it as a node, so the rail reads as a chart of one system rather than a

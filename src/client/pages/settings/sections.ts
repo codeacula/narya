@@ -1,4 +1,5 @@
 import { pathForDashboardRoute, type SettingsRoute } from '../../routing';
+import { loadStoredJson, saveStoredJson } from '../../storage';
 
 /**
  * Every settings section, in rail order. This is the only place a section is declared:
@@ -6,10 +7,12 @@ import { pathForDashboardRoute, type SettingsRoute } from '../../routing';
  * intro from it, and `SettingsShell` picks the body by id. Adding a section here and to
  * the shell's switch is the whole job — there is no second list to keep in step.
  *
- * Grouped by job (the 2026-12 workbench): what you set up for the show, what reacts on
- * its own, what plays and speaks, and how Narya reaches the channel.
+ * Grouped by job: what you set up for the show, what reacts on its own (AI sits here: it
+ * powers a step), what plays and speaks, and how Narya reaches the channel. Advanced holds
+ * the sections most installs never use (Apps, Modules): hidden from the rail until the
+ * operator shows them or one holds something, and still reachable by URL and search.
  */
-export type SettingsGroupId = 'stream' | 'automation' | 'media' | 'channel';
+export type SettingsGroupId = 'stream' | 'automation' | 'playback' | 'channel' | 'advanced';
 
 export type SettingsSection = {
   id: SettingsRoute;
@@ -34,8 +37,9 @@ export type SettingsSection = {
 export const SETTINGS_GROUPS: ReadonlyArray<{ id: SettingsGroupId; label: string }> = [
   { id: 'stream', label: 'stream' },
   { id: 'automation', label: 'automation' },
-  { id: 'media', label: 'media & voice' },
+  { id: 'playback', label: 'playback' },
   { id: 'channel', label: 'channel' },
+  { id: 'advanced', label: 'advanced' },
 ];
 
 export const SETTINGS_SECTIONS: ReadonlyArray<SettingsSection> = [
@@ -98,15 +102,6 @@ export const SETTINGS_SECTIONS: ReadonlyArray<SettingsSection> = [
     workbench: true,
   },
   {
-    id: 'modules',
-    group: 'automation',
-    label: 'Modules',
-    title: 'Category modules',
-    blurb: 'A module owns Twitch categories and channel-point reward groups. Switching game deactivates one module and activates another, turning its reward groups on and the outgoing module’s off.',
-    keywords: ['category', 'game', 'reward groups'],
-    workbench: true,
-  },
-  {
     id: 'counters',
     group: 'automation',
     label: 'Counters',
@@ -123,8 +118,16 @@ export const SETTINGS_SECTIONS: ReadonlyArray<SettingsSection> = [
     keywords: ['quote book', '!quote'],
   },
   {
+    id: 'ai',
+    group: 'automation',
+    label: 'AI',
+    title: 'AI',
+    blurb: 'The model behind LLM steps. The API key is stored on the backend and never sent back to this page.',
+    keywords: ['llm', 'model', 'api key', 'prompt'],
+  },
+  {
     id: 'content',
-    group: 'media',
+    group: 'playback',
     label: 'Media',
     title: 'Media',
     blurb: 'The clips and sounds Narya is allowed to play. Tablet pads and every play-media step play them from here.',
@@ -132,28 +135,20 @@ export const SETTINGS_SECTIONS: ReadonlyArray<SettingsSection> = [
     workbench: true,
   },
   {
+    id: 'queues',
+    group: 'playback',
+    label: 'Queues',
+    title: 'Playback queues',
+    blurb: 'Everything that takes the screen or the speakers waits its turn in a queue: one item at a time per queue, queues side by side, and one video on screen at a time across all of them. Pick an Action’s queue in its editor. A queue Actions still use cannot be deleted.',
+    keywords: ['queue', 'alerts', 'pause', 'skip', 'order', 'waiting'],
+  },
+  {
     id: 'speech',
-    group: 'media',
+    group: 'playback',
     label: 'Speech',
     title: 'Speech',
     blurb: 'Which speech engine speaks, where it lives, and the voice behind !tts and every speak step. Test it here before a viewer does.',
     keywords: ['tts', 'speech engine', 'tengwar', 'kokoro', 'voice', 'text to speech'],
-  },
-  {
-    id: 'queues',
-    group: 'media',
-    label: 'Queues',
-    title: 'Playback queues',
-    blurb: 'Everything that takes the screen or the speakers waits its turn in a queue: one item at a time per queue, queues side by side, and one video on screen at a time across all of them. Pick an Action’s queue in its editor. A queue Actions still use cannot be deleted.',
-    keywords: ['queue', 'alerts', 'pause', 'skip', 'order', 'playback', 'waiting'],
-  },
-  {
-    id: 'ai',
-    group: 'media',
-    label: 'AI',
-    title: 'AI',
-    blurb: 'The model behind LLM steps. The API key is stored on the backend and never sent back to this page.',
-    keywords: ['llm', 'model', 'api key', 'prompt'],
   },
   {
     id: 'settings',
@@ -173,11 +168,20 @@ export const SETTINGS_SECTIONS: ReadonlyArray<SettingsSection> = [
   },
   {
     id: 'apps',
-    group: 'channel',
+    group: 'advanced',
     label: 'Apps',
     title: 'Apps',
     blurb: 'External apps allowed to publish onto the Redis event bus. \'narya\' and \'manual\' are reserved source names; register anything else here, then tag it on a reward in Viewer rewards.',
     keywords: ['redis', 'external', 'token', 'events'],
+  },
+  {
+    id: 'modules',
+    group: 'advanced',
+    label: 'Modules',
+    title: 'Category modules',
+    blurb: 'A module owns Twitch categories and channel-point reward groups. Switching game deactivates one module and activates another, turning its reward groups on and the outgoing module’s off.',
+    keywords: ['category', 'game', 'reward groups'],
+    workbench: true,
   },
 ];
 
@@ -235,18 +239,51 @@ export function sectionMatches(section: SettingsSection, query: string): boolean
 
 export type RailGroup = { id: SettingsGroupId; label: string; sections: SettingsSection[] };
 
+export type RailVisibility = {
+  /** "Show advanced sections" is on. */
+  showAdvanced?: boolean;
+  /**
+   * Advanced sections shown whatever the switch says: one that holds something (an app,
+   * a module, a Redis URL), and the one the operator is standing on.
+   */
+  alwaysShow?: ReadonlySet<SettingsRoute>;
+};
+
 /**
  * The rail as drawn for a search: each group with the sections that match, in rail
  * order. A group left with nothing is dropped, so a search does not leave a column of
- * empty headings.
+ * empty headings. With no search, an Advanced section is drawn only when the switch is on
+ * or it is in `alwaysShow`; a search finds them either way, so "redis" still leads to Apps.
  */
-export function railGroups(query: string): RailGroup[] {
+export function railGroups(query: string, visibility: RailVisibility = {}): RailGroup[] {
+  const searching = query.trim() !== '';
+  const shown = (section: SettingsSection) => searching
+    || section.group !== 'advanced'
+    || visibility.showAdvanced === true
+    || (visibility.alwaysShow?.has(section.id) ?? false);
   return SETTINGS_GROUPS
     .map(group => ({
       ...group,
-      sections: sectionsInGroup(group.id).filter(section => sectionMatches(section, query)),
+      sections: sectionsInGroup(group.id).filter(section => shown(section) && sectionMatches(section, query)),
     }))
     .filter(group => group.sections.length > 0);
+}
+
+/** The advanced sections the switch hides. */
+export const ADVANCED_SECTIONS: ReadonlyArray<SettingsRoute> = SETTINGS_SECTIONS
+  .filter(section => section.group === 'advanced')
+  .map(section => section.id);
+
+/** localStorage key for "Show advanced sections" (per browser, like the dashboard's tab). */
+export const ADVANCED_SECTIONS_KEY = 'settingsShowAdvanced';
+
+/** Off unless the operator turned it on in this browser. */
+export function loadShowAdvanced(): boolean {
+  return loadStoredJson(ADVANCED_SECTIONS_KEY, raw => raw === true, () => false);
+}
+
+export function saveShowAdvanced(show: boolean): void {
+  saveStoredJson(ADVANCED_SECTIONS_KEY, show);
 }
 
 /**

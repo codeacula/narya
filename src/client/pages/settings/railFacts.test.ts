@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import type { Action, AutomationTrigger, CategoryModule, MediaAsset } from '../../../shared/api';
+import type { Action, App, AutomationTrigger, CategoryModule, MediaAsset } from '../../../shared/api';
 import { railFacts } from './railFacts';
 
 const action = (id: string): Action => ({
@@ -76,5 +76,26 @@ describe('rail attention dots', () => {
 
   test('nothing wrong, no dots', () => {
     expect(railFacts({ triggers: [trigger('a', ['x'])], actions: [action('x')], assets: [asset('a')] }).attention).toEqual({});
+  });
+});
+
+// Apps and Modules hide behind "Show advanced sections" unless they hold something.
+describe('advanced sections in use', () => {
+  const app = (id: string): App => ({ id, name: id, createdAt: '', disabledAt: null, tokenConfigured: false, rewardCount: 0 });
+
+  test('nothing registered, no modules, no Redis: neither is in use', () => {
+    const facts = railFacts({ apps: [], modules: [], redisConfigured: false });
+    expect(facts.inUse).toEqual([]);
+    expect(facts.counts.apps).toBe(0);
+  });
+
+  test('a module keeps Modules on the rail; an app or a Redis URL keeps Apps', () => {
+    expect(railFacts({ modules: [module('m1', 'idle')] }).inUse).toEqual(['modules']);
+    expect(railFacts({ apps: [app('pztmi')] }).inUse).toEqual(['apps']);
+    expect(railFacts({ apps: [], redisConfigured: true }).inUse).toEqual(['apps']);
+  });
+
+  test('a list that did not load hides nothing it cannot vouch for', () => {
+    expect(railFacts({}).inUse).toEqual([]);
   });
 });

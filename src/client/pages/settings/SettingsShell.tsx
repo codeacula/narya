@@ -1,13 +1,15 @@
 import React from 'react';
 import type { DashboardStatus } from '../../../shared/api';
 import type { SettingsRoute } from '../../routing';
-import { isRailSearchShortcut, railGroups, settingsSection } from './sections';
+import { ADVANCED_SECTIONS, isRailSearchShortcut, loadShowAdvanced, railGroups, saveShowAdvanced, settingsSection } from './sections';
 import { SettingsHeader } from './shared';
 import { connectionsRailWarning, type ConnectionsFreshness } from './connectionCopy';
 import { railFacts, type RailFacts, type RailFactsInput } from './railFacts';
 import { SettingsNavContext, useSettingsNavState } from './settingsNav';
 import {
   getActions,
+  getAppConfig,
+  getApps,
   getAutomationTriggers,
   getCategoryModules,
   getCounters,
@@ -39,7 +41,7 @@ import { QueuesPage } from './QueuesPage';
  * every visit to Settings.
  */
 function useRailFacts(route: SettingsRoute): { facts: RailFacts; refresh: () => void } {
-  const [facts, setFacts] = React.useState<RailFacts>({ counts: {}, attention: {} });
+  const [facts, setFacts] = React.useState<RailFacts>({ counts: {}, attention: {}, inUse: [] });
   const [attempt, setAttempt] = React.useState(0);
   const refresh = React.useCallback(() => setAttempt(n => n + 1), []);
 
@@ -55,9 +57,11 @@ function useRailFacts(route: SettingsRoute): { facts: RailFacts; refresh: () => 
       settle(getCounters().then(response => response.counters)),
       settle(getQuotes()),
       settle(getMediaAssets()),
-    ]).then(([triggers, actions, modules, counters, quotes, assets]) => {
+      settle(getApps()),
+      settle(getAppConfig().then(config => config.redisConfigured)),
+    ]).then(([triggers, actions, modules, counters, quotes, assets, apps, redisConfigured]) => {
       if (cancelled) return;
-      const input: RailFactsInput = { triggers, actions, modules, counters, quotes, assets };
+      const input: RailFactsInput = { triggers, actions, modules, counters, quotes, assets, apps, redisConfigured };
       setFacts(railFacts(input));
     });
     return () => { cancelled = true; };
@@ -66,27 +70,48 @@ function useRailFacts(route: SettingsRoute): { facts: RailFacts; refresh: () => 
   return { facts, refresh };
 }
 
+/** "Show advanced sections", remembered per browser (sections.ts). */
+function useShowAdvanced(): [boolean, () => void] {
+  const [show, setShow] = React.useState(loadShowAdvanced);
+  const toggle = React.useCallback(() => {
+    setShow(current => {
+      saveShowAdvanced(!current);
+      return !current;
+    });
+  }, []);
+  return [show, toggle];
+}
+
 /**
  * The left rail: a search box (`/` jumps to it), then the sections grouped by job.
  * Sections hang off a single hairline meridian; the active one lights its node gold.
  * A list section shows how many items it holds, and a section Narya knows needs you
  * carries a warning dot, said again in words at the foot of the rail.
+ *
+ * Apps and Modules (Advanced) are drawn only when "Show advanced sections" is on, when
+ * one holds something, or when it is the page open (a link or a URL led there).
  */
 function SettingsRail({
   active,
   onNavigate,
   attention,
   counts,
+  inUse,
 }: {
   active: SettingsRoute;
   onNavigate: (route: SettingsRoute) => void;
   attention: Partial<Record<SettingsRoute, string>>;
   counts: Partial<Record<SettingsRoute, number>>;
+  inUse: ReadonlyArray<SettingsRoute>;
 }) {
   const [query, setQuery] = React.useState('');
+  const [showAdvanced, toggleAdvanced] = useShowAdvanced();
   const searchRef = React.useRef<HTMLInputElement>(null);
-  const groups = railGroups(query);
+  const alwaysShow = new Set<SettingsRoute>([...inUse, active]);
+  const groups = railGroups(query, { showAdvanced, alwaysShow });
   const firstMatch = groups[0]?.sections[0] ?? null;
+  // The switch only matters while some advanced section would be hidden without it.
+  const hiddenByDefault = ADVANCED_SECTIONS.filter(id => !alwaysShow.has(id));
 
   React.useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -170,6 +195,17 @@ function SettingsRail({
           </div>
         ))}
       </div>
+      {hiddenByDefault.length > 0 && !query ? (
+        <button
+          type="button"
+          className="rail-advanced-toggle"
+          aria-pressed={showAdvanced}
+          title={`${hiddenByDefault.map(id => settingsSection(id).label).join(' and ')}: for external apps and per-game reward switching`}
+          onClick={toggleAdvanced}
+        >
+          {showAdvanced ? 'Hide advanced sections' : 'Show advanced sections'}
+        </button>
+      ) : null}
       {notes.length > 0 ? (
         <ul className="rail-notes" aria-label="Needs attention">
           {notes.map(([route, text]) => (
@@ -275,6 +311,7 @@ export function SettingsShell({
           onNavigate={next => { void onNavigate(next); }}
           attention={attention}
           counts={facts.counts}
+          inUse={facts.inUse}
         />
         <div className={'settings-canvas' + (workbench ? ' settings-canvas--workbench' : '')}>
           {/* Keyed by route so switching sections replays the rise-in, and so a section
