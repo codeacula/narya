@@ -111,12 +111,25 @@ describe('resolveQuickMedia', () => {
 
   test('a library asset that already has a plain play Action reuses it and creates nothing', async () => {
     const d = deps();
-    const existing = playAction('p', 'a1');
+    const existing = playAction('p', 'a1', { queueId: 'media' });
     const [option] = quickMediaOptions([asset('a1', 'dinosaur')], []);
     const result = await resolveQuickMedia(option!, [existing], d);
     expect(result).toEqual({ action: existing, createdAction: false, createdAsset: null });
     expect(d.calls.assets).toEqual([]);
     expect(d.calls.actions).toEqual([]);
+  });
+
+  // A pad's play Action has no queue (it plays at once, even while Media is paused). A
+  // redeem or command picking the same clip must not borrow it, or it would skip the
+  // queue; and its new Action must not take the pad's name, which the server holds unique.
+  test('outside a Manual button, a pad\'s no-queue Action is not borrowed, and its name is stepped around', async () => {
+    const d = deps();
+    const pad = playAction('pad', 'a1', { name: 'Play: dinosaur', queueId: null });
+    const [option] = quickMediaOptions([asset('a1', 'dinosaur')], []);
+    const result = await resolveQuickMedia(option!, [pad], d, quickMediaQueueFor('reward'));
+    expect(result.createdAction).toBe(true);
+    expect(d.calls.actions.map(a => a.name)).toEqual(['Play: dinosaur (2)']);
+    expect('queueId' in d.calls.actions[0]!).toBe(false);
   });
 
   // Code's rule: pads still play while Media is paused, so a Manual button gets no queue.

@@ -8,6 +8,7 @@ import type {
   ViewerReward,
 } from '../../../shared/api';
 import { resolveQuickMedia, type NewPadDeps, type QuickMediaOption } from './quickMedia';
+import { settingsLink } from './sections';
 
 /**
  * Viewer rewards → "On redeem": what a reward's redeem does, from the reward itself.
@@ -100,12 +101,17 @@ function oneStepAction(name: string, step: ActionStepInput): ActionUpsert {
   return { name, description: '', enabled: true, steps: [step] };
 }
 
-export type RedeemBindingDeps = NewPadDeps;
+export type RedeemBindingDeps = NewPadDeps & {
+  deleteAction: (id: string) => Promise<void>;
+};
 
 /**
  * Create: the Action (or a plain one reused) and the reward trigger running it. Refuses a
  * reward that already fires a trigger, so two clicks (or a stale list) cannot make the
- * redeem play twice.
+ * redeem play twice. All or nothing for the Action: when the trigger can't be saved, the
+ * Action it just made is deleted again, so a failed Create leaves no orphan behind. (A
+ * loose file it added to the library stays there; it is a plain Media entry, and the
+ * page reloads its lists so a retry picks it from the library.)
  */
 export async function createRedeemBinding(
   reward: Pick<ViewerReward, 'id' | 'title'>,
@@ -120,11 +126,10 @@ export async function createRedeemBinding(
   let createdAction = true;
   let createdAsset: MediaAsset | null = null;
   if (choice.kind === 'media') {
-    // A pad's play Action has no queue (it plays at once, even while Media is paused).
-    // A redeem reusing it would skip the queue, so only queued ones are reused.
-    const queued = lists.actions.filter(item => item.queueId !== null);
-    const media = await resolveQuickMedia(choice.option, queued, deps);
-    ({ action, createdAction, createdAsset } = media);
+    // Every Action goes in, so the new name steps around a pad's "Play: X". Which may be
+    // reused is resolveQuickMedia's rule: with no queue given, only a queued one, never a
+    // pad's no-queue Action (a redeem reusing it would skip the Media queue).
+    ({ action, createdAction, createdAsset } = await resolveQuickMedia(choice.option, lists.actions, deps));
   } else if (choice.kind === 'banner') {
     action = await deps.createAction(oneStepAction(redeemActionName(reward.title, lists.actions), {
       type: 'show_text', enabled: true, delayMs: 0,
@@ -135,6 +140,20 @@ export async function createRedeemBinding(
       type: 'tts_speak', enabled: true, delayMs: 0, payload: { template: '{input}' },
     }));
   }
-  const trigger = await deps.createAutomationTrigger(rewardTriggerInput(reward, action.id));
-  return { trigger, action, createdAction, createdAsset };
+  try {
+    const trigger = await deps.createAutomationTrigger(rewardTriggerInput(reward, action.id));
+    return { trigger, action, createdAction, createdAsset };
+  } catch (caught) {
+    if (!createdAction) throw caught;
+    try {
+      await deps.deleteAction(action.id);
+    } catch {
+      throw new Error(`${errorText(caught)} The action "${action.name}" it made could not be removed; delete it in ${settingsLink('actions').label}.`);
+    }
+    throw caught;
+  }
+}
+
+function errorText(caught: unknown): string {
+  return caught instanceof Error && caught.message ? caught.message : 'Could not save the trigger.';
 }

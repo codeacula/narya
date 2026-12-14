@@ -124,6 +124,12 @@ export type QuickMediaDeps = {
 /**
  * Resolve a pick to the Action to attach, creating the library asset and the Action
  * only when needed. Returns what was created so the caller can refresh its lists.
+ *
+ * `actions` is every Action: the new one's name must not collide with any of them
+ * (names are unique server-side, and a pad's no-queue "Play: dinosaur" holds that name
+ * too). Which ones may be reused follows the queue: with `queueId` given only an Action
+ * on that queue; without it (the server's default queue) only a queued one, never a
+ * pad's no-queue Action, so a redeem or a chat command can't skip the Media queue.
  */
 export async function resolveQuickMedia(
   option: QuickMediaOption,
@@ -133,7 +139,8 @@ export async function resolveQuickMedia(
 ): Promise<{ action: Action; createdAction: boolean; createdAsset: MediaAsset | null }> {
   const createdAsset = option.source === 'file' ? await deps.createMediaAsset(libraryAssetInput(option.file)) : null;
   const asset = createdAsset ?? (option.source === 'library' ? option.asset : null)!;
-  const existing = findPlayAction(actions, asset.id, queueId);
+  const reusable = queueId === undefined ? actions.filter(action => action.queueId !== null) : actions;
+  const existing = findPlayAction(reusable, asset.id, queueId);
   if (existing) return { action: existing, createdAction: false, createdAsset };
   const action = await deps.createAction(playActionUpsert(asset, actions, queueId));
   return { action, createdAction: true, createdAsset };

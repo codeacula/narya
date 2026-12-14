@@ -53,16 +53,28 @@ function asset(id: string, label: string): MediaAsset {
   };
 }
 
-function stubDeps() {
-  const made = { assets: [] as MediaAssetInput[], actions: [] as ActionUpsert[], triggers: [] as AutomationTriggerInput[] };
+function stubDeps(options: { existingNames?: string[]; triggerFails?: string; deleteFails?: boolean } = {}) {
+  const made = { assets: [] as MediaAssetInput[], actions: [] as ActionUpsert[], triggers: [] as AutomationTriggerInput[], deleted: [] as string[] };
+  // Like the server: Action names are unique (case-insensitive), a clash is a 409.
+  const names = new Set((options.existingNames ?? []).map(name => name.toLowerCase()));
   return {
     made,
     deps: {
       createMediaAsset: async (input: MediaAssetInput) => { made.assets.push(input); return { ...asset('new-asset', input.label), src: input.src }; },
-      createAction: async (input: ActionUpsert) => { made.actions.push(input); return action(`new-action-${made.actions.length}`, input.name, { queueId: input.queueId ?? 'media' }); },
+      createAction: async (input: ActionUpsert) => {
+        if (names.has(input.name.toLowerCase())) throw new Error(`An action named "${input.name}" already exists.`);
+        names.add(input.name.toLowerCase());
+        made.actions.push(input);
+        return action(`new-action-${made.actions.length}`, input.name, { queueId: input.queueId ?? 'media' });
+      },
       createAutomationTrigger: async (input: AutomationTriggerInput) => {
+        if (options.triggerFails) throw new Error(options.triggerFails);
         made.triggers.push(input);
         return { ...input, id: 'new-trigger', createdAt: '', updatedAt: '' } as AutomationTrigger;
+      },
+      deleteAction: async (id: string) => {
+        if (options.deleteFails) throw new Error('server down');
+        made.deleted.push(id);
       },
     },
   };
@@ -152,6 +164,44 @@ describe('createRedeemBinding (the Create button)', () => {
     const fresh = stubDeps();
     await createRedeemBinding(reward('r1', 'Dino'), { kind: 'media', option: libraryPick }, { actions: [pad], triggers: [] }, fresh.deps);
     expect(fresh.made.actions).toHaveLength(1);
+  });
+
+  // C6's pad migration and New pad name a pad's no-queue Action "Play: <label>", and
+  // Action names are unique: Create must step around that name, not collide with it.
+  test('next to a pad named "Play: dinosaur", Create makes "Play: dinosaur (2)" instead of a 409', async () => {
+    const pad = { ...playAction('pad', 'asset-dino', null), name: 'Play: dinosaur' };
+    const { made, deps } = stubDeps({ existingNames: ['Play: dinosaur'] });
+    const result = await createRedeemBinding(reward('r1', 'Dino time'), { kind: 'media', option: libraryPick }, { actions: [pad], triggers: [] }, deps);
+    expect(made.actions.map(a => a.name)).toEqual(['Play: dinosaur (2)']);
+    // Queued (server default), not the pad's: the redeem waits in Media.
+    expect('queueId' in made.actions[0]!).toBe(false);
+    expect(result.action.id).not.toBe('pad');
+    expect(made.triggers).toHaveLength(1);
+    expect(made.triggers[0]!.actions[0]!.actionId).toBe(result.action.id);
+  });
+
+  test('all or nothing: when the trigger fails, the Action it made is deleted and the error surfaces', async () => {
+    const { made, deps } = stubDeps({ triggerFails: 'A trigger for this reward already exists.' });
+    await expect(createRedeemBinding(reward('r1', 'Hydrate'), { kind: 'banner' }, { actions: [], triggers: [] }, deps))
+      .rejects.toThrow('A trigger for this reward already exists.');
+    expect(made.actions).toHaveLength(1);
+    expect(made.deleted).toEqual(['new-action-1']);
+    expect(made.triggers).toHaveLength(0);
+  });
+
+  test('a reused Action is never deleted when the trigger fails', async () => {
+    const queued = playAction('queued', 'asset-dino', 'media');
+    const { made, deps } = stubDeps({ triggerFails: 'nope' });
+    await expect(createRedeemBinding(reward('r1', 'Dino'), { kind: 'media', option: libraryPick }, { actions: [queued], triggers: [] }, deps))
+      .rejects.toThrow('nope');
+    expect(made.actions).toHaveLength(0);
+    expect(made.deleted).toEqual([]);
+  });
+
+  test('when the cleanup fails too, the error names the Action left behind', async () => {
+    const { deps } = stubDeps({ triggerFails: 'Trigger save failed.', deleteFails: true });
+    await expect(createRedeemBinding(reward('r1', 'Hydrate'), { kind: 'banner' }, { actions: [], triggers: [] }, deps))
+      .rejects.toThrow('Trigger save failed. The action "Redeem: Hydrate" it made could not be removed; delete it in Settings → Actions.');
   });
 
   test('"Show a banner" makes a text alert naming the viewer and the reward', async () => {

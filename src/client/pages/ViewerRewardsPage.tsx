@@ -16,6 +16,7 @@ import {
   createAutomationTrigger,
   createMediaAsset,
   createViewerReward,
+  deleteAction,
   getActions,
   getApps,
   getAutomationTriggers,
@@ -634,7 +635,7 @@ export function ViewerRewardsPage() {
     setRedeemBusy(true);
     setError(null);
     setMessage(null);
-    void createRedeemBinding(reward, choice, { actions, triggers }, { createMediaAsset, createAction, createAutomationTrigger })
+    void createRedeemBinding(reward, choice, { actions, triggers }, { createMediaAsset, createAction, createAutomationTrigger, deleteAction })
       .then(async result => {
         const asset = result.createdAsset;
         if (asset) {
@@ -648,7 +649,14 @@ export function ViewerRewardsPage() {
         setMessage(`"${reward.title}" now fires the trigger "${result.trigger.name}", which runs "${result.action.name}"${result.createdAction ? ' (new action)' : ''}.`);
         nav.refreshRail();
       })
-      .catch(caught => setError(errorMessage(caught, 'Could not set up the redeem.')))
+      .catch(caught => {
+        setError(errorMessage(caught, 'Could not set up the redeem.'));
+        // A failed Create removes the Action it made, but a loose file it added to the
+        // library stays: reload, so the lists match the server and a retry reuses it.
+        void loadAutomation();
+        void getMediaAssets().then(setAssets, () => undefined);
+        void getDiscoveredMedia().then(setDiscovered, () => undefined);
+      })
       .finally(() => setRedeemBusy(false));
   };
 
