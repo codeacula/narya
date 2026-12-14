@@ -1743,6 +1743,34 @@ export type TriggerOverrideInput = Omit<TriggerOverride, 'id' | 'triggerId' | 'c
 export const DEFAULT_GLOBAL_COOLDOWN_MS = 0;
 export const DEFAULT_USER_COOLDOWN_MS = 0;
 
+/**
+ * Why a trigger that matched did not run. Nothing is written to automation_runs for
+ * one of these (that table is the cooldown source), so a gated attempt never extends a
+ * cooldown; the dispatcher keeps the last few per trigger in memory instead.
+ */
+export type TriggerGateReason =
+  | 'module_inactive'
+  | 'role'
+  | 'condition'
+  | 'no_enabled_action'
+  | 'global_cooldown'
+  | 'user_cooldown'
+  | 'duplicate';
+
+export type TriggerGate = {
+  at: string;
+  reason: TriggerGateReason;
+  /** Reads after "didn't run: ", e.g. "global cooldown, 12 s left". */
+  detail: string;
+  /** The viewer it was for, when the source had one. */
+  login: string | null;
+  /** Time left on the cooldown that stopped it; null for every other reason. */
+  remainingMs: number | null;
+};
+
+/** GET /api/automation/triggers/:id/gates — newest first, since Narya started. */
+export type TriggerGatesResponse = { gates: TriggerGate[] };
+
 /** POST /api/automation/slash — the operator's private dashboard command bar. */
 export type SlashCommandRequest = {
   /** Raw input including the leading slash. */

@@ -4,7 +4,7 @@ import { createAction } from './actions';
 import { createApp, declareAppEvent } from './apps';
 import { createAutomationTrigger } from './automationTriggers';
 import { db } from './db';
-import { createTriggerDispatcher, pruneAutomationRuns, REDIS_SAFE_STEP_TYPES, type TriggerDispatcherDeps } from './triggerDispatcher';
+import { createTriggerDispatcher, formatRemaining, GATE_HISTORY_PER_TRIGGER, pruneAutomationRuns, REDIS_SAFE_STEP_TYPES, type TriggerDispatcherDeps } from './triggerDispatcher';
 import { upsertTriggerOverride } from './triggerOverrides';
 
 // A hand-cranked clock: cooldown tests move time forward explicitly instead of sleeping.
@@ -1679,5 +1679,165 @@ describe('the run source', () => {
     await dispatcher.runTriggerManually(created.id, {}, { test: true });
 
     expect(sources).toEqual(['Hype phrase (chat_phrase)', 'Hype phrase (chat_phrase)', undefined]);
+  });
+});
+
+// C2: a trigger that matched but didn't run says why, instead of returning null with no trace.
+describe('why a trigger did not fire', () => {
+  function runCount(triggerId: string): number {
+    return (db.prepare('select count(*) as n from automation_runs where trigger_id = ?').get(triggerId) as { n: number }).n;
+  }
+
+  test('a global-cooldown skip records its reason and time left, and does not extend the cooldown', async () => {
+    const created = trigger({ kind: 'viewer_command', config: { command: '!lurk', aliases: [], roles: [] }, globalCooldownMs: 30_000 });
+    const { dispatcher, runner, clock } = setup();
+
+    await dispatcher.handleChatMessage(chat({ id: 'm1', username: 'ada', message: '!lurk' }));
+    clock.advance(18_000);
+    await dispatcher.handleChatMessage(chat({ id: 'm2', username: 'bo', message: '!lurk' }));
+
+    expect(dispatcher.recentGates(created.id)).toEqual([{
+      at: '2026-07-11T12:00:18.000Z',
+      reason: 'global_cooldown',
+      detail: 'global cooldown, 12 s left',
+      login: 'bo',
+      remainingMs: 12_000,
+    }]);
+    // No run row for the skip: automation_runs (lastRunAt) holds only the real run…
+    expect(runCount(created.id)).toBe(1);
+
+    // …so the window still ends 30 s after the run, not 30 s after the skip.
+    clock.advance(12_000);
+    await dispatcher.handleChatMessage(chat({ id: 'm3', username: 'bo', message: '!lurk' }));
+    expect(runner.calls.map(call => call.context.login)).toEqual(['ada', 'bo']);
+    expect(dispatcher.recentGates(created.id)).toHaveLength(1);
+  });
+
+  test('a per-viewer skip names the viewer', async () => {
+    const created = trigger({ kind: 'chat_phrase', config: { phrase: 'gg', match: 'contains', roles: [] }, userCooldownMs: 60_000 });
+    const { dispatcher, clock } = setup();
+
+    await dispatcher.handleChatMessage(chat({ id: 'm1', username: 'ada', message: 'gg' }));
+    clock.advance(59_500);
+    await dispatcher.handleChatMessage(chat({ id: 'm2', username: 'ada', message: 'gg' }));
+
+    expect(dispatcher.recentGates(created.id)[0]).toMatchObject({
+      reason: 'user_cooldown',
+      detail: 'per-viewer cooldown for ada, 1 s left',
+      login: 'ada',
+    });
+  });
+
+  test('a failed condition is recorded, with no run row', async () => {
+    const created = trigger({
+      kind: 'twitch_event',
+      config: { eventKind: 'cheer' },
+      conditions: [{ field: 'amount', op: 'gte', value: 100 }],
+    });
+    const { dispatcher, runner } = setup();
+
+    await dispatcher.handleTwitchEvent({ kind: 'cheer', eventId: 'e1', actor: 'Bob', login: 'bob', amount: 50 });
+
+    expect(runner.calls).toHaveLength(0);
+    expect(runCount(created.id)).toBe(0);
+    expect(dispatcher.recentGates(created.id)).toMatchObject([{ reason: 'condition', detail: "its conditions weren't met", login: 'bob', remainingMs: null }]);
+  });
+
+  test('an inactive module, a refused role, no enabled action and a redelivery are each recorded', async () => {
+    makeModule('mod-1', 'Rimworld');
+    const scoped = trigger({ kind: 'chat_phrase', moduleId: 'mod-1', config: { phrase: 'colony', match: 'contains', roles: [] } });
+    const modsOnly = trigger({ kind: 'viewer_command', config: { command: '!raid', aliases: [], roles: ['mod'] } });
+    const inert = trigger({ kind: 'twitch_event', config: { eventKind: 'raid' }, actions: [{ actionId, position: 0, enabled: false }] });
+    const subs = trigger({ kind: 'twitch_event', config: { eventKind: 'sub' } });
+    const { dispatcher } = setup({ getActiveModuleId: () => null });
+
+    await dispatcher.handleChatMessage(chat({ id: 'm1', username: 'ada', message: 'the colony' }));
+    await dispatcher.handleChatMessage(chat({ id: 'm2', username: 'ada', message: '!raid' }));
+    await dispatcher.handleTwitchEvent({ kind: 'raid', eventId: 'r1', actor: 'Bo', login: 'bo', amount: 4 });
+    await dispatcher.handleTwitchEvent({ kind: 'sub', eventId: 's1', actor: 'Cy', login: 'cy' });
+    await dispatcher.handleTwitchEvent({ kind: 'sub', eventId: 's1', actor: 'Cy', login: 'cy' });
+
+    expect(dispatcher.recentGates(scoped.id).map(gate => gate.detail)).toEqual(["its module isn't active"]);
+    expect(dispatcher.recentGates(modsOnly.id).map(gate => gate.detail)).toEqual(["ada isn't allowed to fire it (mod only)"]);
+    expect(dispatcher.recentGates(inert.id).map(gate => gate.detail)).toEqual(['none of its actions are enabled']);
+    expect(dispatcher.recentGates(subs.id).map(gate => gate.detail)).toEqual(['this event was already handled (a redelivery)']);
+  });
+
+  test('a phrase nobody said records nothing, even when the role would refuse', async () => {
+    const created = trigger({ kind: 'chat_phrase', config: { phrase: 'gg', match: 'contains', roles: ['mod'] } });
+    const { dispatcher } = setup();
+
+    await dispatcher.handleChatMessage(chat({ id: 'm1', username: 'ada', message: 'hello' }));
+
+    expect(dispatcher.recentGates(created.id)).toEqual([]);
+  });
+
+  test('a run that went ahead records no gate, and a Settings test records nothing', async () => {
+    const created = trigger({ kind: 'viewer_command', config: { command: '!lurk', aliases: [], roles: [] }, actions: [{ actionId, position: 0, enabled: false }] });
+    const ran = trigger({ kind: 'viewer_command', config: { command: '!hi', aliases: [], roles: [] } });
+    const { dispatcher } = setup();
+
+    await dispatcher.runTriggerManually(created.id, {}, { test: true });
+    await dispatcher.handleChatMessage(chat({ id: 'm1', message: '!hi' }));
+
+    expect(dispatcher.recentGates(created.id)).toEqual([]);
+    expect(dispatcher.recentGates(ran.id)).toEqual([]);
+  });
+
+  test(`keeps the newest ${GATE_HISTORY_PER_TRIGGER} per trigger, newest first`, async () => {
+    const created = trigger({ kind: 'viewer_command', config: { command: '!lurk', aliases: [], roles: [] }, userCooldownMs: 3_600_000 });
+    const { dispatcher, clock } = setup();
+
+    await dispatcher.handleChatMessage(chat({ id: 'm0', username: 'ada', message: '!lurk' }));
+    for (let i = 1; i <= GATE_HISTORY_PER_TRIGGER + 5; i += 1) {
+      clock.advance(1_000);
+      await dispatcher.handleChatMessage(chat({ id: `m${i}`, username: 'ada', message: '!lurk' }));
+    }
+
+    const gates = dispatcher.recentGates(created.id);
+    expect(gates).toHaveLength(GATE_HISTORY_PER_TRIGGER);
+    expect(gates[0]!.at > gates[1]!.at).toBe(true);
+    expect(runCount(created.id)).toBe(1);
+  });
+
+  test('formatRemaining rounds up and switches to minutes past two minutes', () => {
+    expect(formatRemaining(12_000)).toBe('12 s');
+    expect(formatRemaining(200)).toBe('1 s');
+    expect(formatRemaining(119_000)).toBe('119 s');
+    expect(formatRemaining(150_000)).toBe('3 min');
+  });
+
+  describe('the slash reply names the real reason', () => {
+    test('a failed condition says so, not "cooling down"', async () => {
+      trigger({ kind: 'dashboard_slash', config: { command: '/so', aliases: [] }, conditions: [{ field: 'login', op: 'eq', value: 'friend' }] });
+      const { dispatcher, runner } = setup();
+
+      const response = await dispatcher.handleSlashCommand('/so stranger');
+
+      expect(response).toEqual({ ok: false, message: "/so didn't run: its conditions weren't met.", run: null });
+      expect(runner.calls).toHaveLength(0);
+    });
+
+    test('a slash command with no enabled action says so', async () => {
+      trigger({ kind: 'dashboard_slash', config: { command: '/brb', aliases: [] }, actions: [{ actionId, position: 0, enabled: false }] });
+      const { dispatcher } = setup();
+
+      const response = await dispatcher.handleSlashCommand('/brb');
+
+      expect(response.ok).toBe(false);
+      expect(response.message).toBe("/brb didn't run: none of its actions are enabled.");
+      expect(response.message).not.toContain('cooling down');
+    });
+
+    test('an inactive module is recorded for the editor too', async () => {
+      makeModule('mod-1', 'Rimworld');
+      const created = trigger({ kind: 'dashboard_slash', moduleId: 'mod-1', config: { command: '/raid', aliases: [] } });
+      const { dispatcher } = setup({ getActiveModuleId: () => null });
+
+      const response = await dispatcher.handleSlashCommand('/raid friend');
+
+      expect(response.message).toBe('/raid belongs to a module that is not active.');
+      expect(dispatcher.recentGates(created.id).map(gate => gate.reason)).toEqual(['module_inactive']);
+    });
   });
 });

@@ -10,6 +10,8 @@ import type {
   CounterAdjustMode,
   SlashCommandResponse,
   TemplateContext,
+  TriggerGate,
+  TriggerGateReason,
   TriggerRole,
   TriggerRunResult,
   ViewerCommandTriggerConfig,
@@ -118,6 +120,8 @@ export type TriggerDispatcher = {
     moduleName?: string,
   ): Promise<TriggerRunSummary[]>;
   runTriggerManually(triggerId: string, context?: TemplateContext, options?: ManualRunOptions): Promise<TriggerRunResult>;
+  /** Why the trigger recently matched but didn't run, newest first. In memory only. */
+  recentGates(triggerId: string): TriggerGate[];
 };
 
 /**
@@ -129,6 +133,19 @@ export type TriggerDispatcher = {
 export type ManualRunOptions = { test?: boolean };
 
 const MAX_DETAIL_LENGTH = 500;
+
+/**
+ * How many "didn't run" reasons each trigger keeps. In memory, like queue history: it
+ * answers "why didn't that play just now?", and a restart forgetting it is fine.
+ */
+export const GATE_HISTORY_PER_TRIGGER = 20;
+
+/** "12 s" under two minutes, else whole minutes; rounded up so it never says "0 s left". */
+export function formatRemaining(ms: number): string {
+  const seconds = Math.max(1, Math.ceil(ms / 1000));
+  if (seconds < 120) return `${seconds} s`;
+  return `${Math.ceil(seconds / 60)} min`;
+}
 
 const insertRun = db.prepare(`
   insert into automation_runs (id, trigger_id, dedupe_key, actor_login, status, detail, ran_at)
@@ -277,22 +294,72 @@ export function createTriggerDispatcher(deps: TriggerDispatcherDeps): TriggerDis
    * Only the cooldowns the trigger's kind has (enforcedCooldowns): a stored value on a
    * Twitch event, reward, slash or redis trigger is ignored rather than rewritten, so a
    * second sub inside 30 s plays (through the Alerts queue) instead of being dropped.
+   *
+   * Reads automation_runs, which only ever holds runs that were claimed: a gated attempt
+   * is recorded in memory (recordGate), never as a row, so it cannot extend a cooldown.
    */
-  function isOnCooldown(trigger: AutomationTrigger, actorLogin: string | null, at: Date): boolean {
+  function cooldownGate(
+    trigger: AutomationTrigger,
+    actorLogin: string | null,
+    at: Date,
+  ): { reason: 'global_cooldown' | 'user_cooldown'; remainingMs: number } | null {
     const nowMs = at.getTime();
     const { globalMs, userMs } = enforcedCooldowns(trigger);
 
     if (globalMs > 0) {
       const last = lastRunAt.get(trigger.id) as { ranAt: string } | null;
-      if (last && nowMs - Date.parse(last.ranAt) < globalMs) return true;
+      const elapsed = last ? nowMs - Date.parse(last.ranAt) : Infinity;
+      if (elapsed < globalMs) return { reason: 'global_cooldown', remainingMs: globalMs - elapsed };
     }
 
     if (userMs > 0 && actorLogin) {
       const last = lastUserRunAt.get(trigger.id, actorLogin) as { ranAt: string } | null;
-      if (last && nowMs - Date.parse(last.ranAt) < userMs) return true;
+      const elapsed = last ? nowMs - Date.parse(last.ranAt) : Infinity;
+      if (elapsed < userMs) return { reason: 'user_cooldown', remainingMs: userMs - elapsed };
     }
 
-    return false;
+    return null;
+  }
+
+  // Per dispatcher (there is one in production, from automation.ts), newest first.
+  const gateLog = new Map<string, TriggerGate[]>();
+
+  function gateDetail(reason: TriggerGateReason, login: string | null, remainingMs: number | null, roles: TriggerRole[] = []): string {
+    switch (reason) {
+      case 'module_inactive': return "its module isn't active";
+      case 'role': return `${login || 'this viewer'} isn't allowed to fire it (${roles.join(', ')} only)`;
+      case 'condition': return "its conditions weren't met";
+      case 'no_enabled_action': return 'none of its actions are enabled';
+      case 'global_cooldown': return `global cooldown, ${formatRemaining(remainingMs ?? 0)} left`;
+      case 'user_cooldown': return `per-viewer cooldown for ${login ?? 'this viewer'}, ${formatRemaining(remainingMs ?? 0)} left`;
+      case 'duplicate': return 'this event was already handled (a redelivery)';
+    }
+  }
+
+  function recordGate(
+    trigger: AutomationTrigger,
+    reason: TriggerGateReason,
+    at: Date,
+    login: string | null,
+    extra: { remainingMs?: number; roles?: TriggerRole[] } = {},
+  ): TriggerGate {
+    const remainingMs = extra.remainingMs ?? null;
+    const gate: TriggerGate = {
+      at: at.toISOString(),
+      reason,
+      detail: gateDetail(reason, login, remainingMs, extra.roles),
+      login,
+      remainingMs,
+    };
+    const list = gateLog.get(trigger.id) ?? [];
+    list.unshift(gate);
+    if (list.length > GATE_HISTORY_PER_TRIGGER) list.length = GATE_HISTORY_PER_TRIGGER;
+    gateLog.set(trigger.id, list);
+    return gate;
+  }
+
+  function recentGates(triggerId: string): TriggerGate[] {
+    return (gateLog.get(triggerId) ?? []).map(gate => ({ ...gate }));
   }
 
   /**
@@ -326,11 +393,14 @@ export function createTriggerDispatcher(deps: TriggerDispatcherDeps): TriggerDis
     test?: boolean;
   };
 
+  /** A matched trigger either ran (a summary) or was gated (why not). */
+  type InvokeOutcome = { ran: TriggerRunSummary; gate?: undefined } | { ran?: undefined; gate: TriggerGate };
+
   async function invoke(
     trigger: AutomationTrigger,
     context: TemplateContext,
     options: InvokeOptions = {},
-  ): Promise<TriggerRunSummary | null> {
+  ): Promise<InvokeOutcome> {
     const { eventId = null, actorLogin = null, enforceGates = true, allowedStepTypes, test = false } = options;
     // The source a queued item shows in the queue panel: which trigger, of what kind.
     const source = trigger.name ? `${trigger.name} (${trigger.kind})` : trigger.kind;
@@ -338,14 +408,23 @@ export function createTriggerDispatcher(deps: TriggerDispatcherDeps): TriggerDis
       ? { allowedStepTypes, test }
       : { allowedStepTypes, source, trigger: { name: trigger.name || trigger.kind, kind: trigger.kind } };
     const at = now();
+    // Every gate below returns before the claim, so none writes a run row: a gated
+    // attempt neither shows up as an invocation nor extends a cooldown. A Settings test
+    // is not a real attempt, so it records nothing.
+    const gated = (reason: TriggerGateReason, extra?: { remainingMs?: number }): InvokeOutcome => {
+      const gate = test
+        ? { at: at.toISOString(), reason, detail: gateDetail(reason, actorLogin, extra?.remainingMs ?? null), login: actorLogin, remainingMs: extra?.remainingMs ?? null }
+        : recordGate(trigger, reason, at, actorLogin, extra);
+      return { gate };
+    };
 
-    if (enforceGates && !isArmed(trigger)) return null;
+    if (enforceGates && !isArmed(trigger)) return gated('module_inactive');
 
     // Conditions gate BEFORE the enabled-actions skip, the cooldown, and the claim: a
     // non-matching event must consume no run row and burn no cooldown. evaluateConditions
     // fails closed on the unreadable sentinel and on any non-array, so a tampered
     // conditions_json cannot fire. Manual runs (enforceGates: false) bypass conditions.
-    if (enforceGates && !evaluateConditions(trigger.conditions, context)) return null;
+    if (enforceGates && !evaluateConditions(trigger.conditions, context)) return gated('condition');
 
     // The enabled actions, in stored order. A trigger with none enabled is inert: it
     // skips entirely BEFORE the cooldown check and the claim, so it neither records a
@@ -354,14 +433,15 @@ export function createTriggerDispatcher(deps: TriggerDispatcherDeps): TriggerDis
     const enabled = trigger.actions
       .filter(action => action.enabled)
       .sort((a, b) => a.position - b.position);
-    if (enabled.length === 0) return null;
+    if (enabled.length === 0) return gated('no_enabled_action');
 
-    if (enforceGates && isOnCooldown(trigger, actorLogin, at)) return null;
+    const cooling = enforceGates ? cooldownGate(trigger, actorLogin, at) : null;
+    if (cooling) return gated(cooling.reason, { remainingMs: cooling.remainingMs });
 
     const runId = crypto.randomUUID();
     // A test writes no run row: automation_runs is the cooldown source, so a test
     // press would otherwise put the real trigger on cooldown with a fake viewer.
-    if (!test && !claim(runId, trigger, eventId, actorLogin, at)) return null;
+    if (!test && !claim(runId, trigger, eventId, actorLogin, at)) return gated('duplicate');
     const finish = (status: ActionRunStatus, detail: string) => {
       if (!test) finishRun.run(status, detail.slice(0, MAX_DETAIL_LENGTH), runId);
     };
@@ -400,11 +480,11 @@ export function createTriggerDispatcher(deps: TriggerDispatcherDeps): TriggerDis
       console.error(`Automation: trigger ${trigger.id} failed:`, error);
       finish('failed', `${detailPrefix}${detail}`);
       const failed: ActionRunResult[] = list.map(id => ({ actionId: id, status: 'failed', steps: [], ranAt: at.toISOString() }));
-      return { triggerId: trigger.id, status: 'failed', actions: failed };
+      return { ran: { triggerId: trigger.id, status: 'failed', actions: failed } };
     }
 
     finish(status, `${detailPrefix}${summarizeResults(results)}`);
-    return { triggerId: trigger.id, status, actions: results };
+    return { ran: { triggerId: trigger.id, status, actions: results } };
   }
 
   async function invokeAll(
@@ -413,8 +493,8 @@ export function createTriggerDispatcher(deps: TriggerDispatcherDeps): TriggerDis
   ): Promise<TriggerRunSummary[]> {
     const summaries: TriggerRunSummary[] = [];
     for (const candidate of candidates) {
-      const summary = await invoke(candidate.trigger, candidate.context, options);
-      if (summary) summaries.push(summary);
+      const outcome = await invoke(candidate.trigger, candidate.context, options);
+      if (outcome.ran) summaries.push(outcome.ran);
     }
     return summaries;
   }
@@ -437,12 +517,17 @@ export function createTriggerDispatcher(deps: TriggerDispatcherDeps): TriggerDis
     const candidates: Array<{ trigger: AutomationTrigger; context: TemplateContext }> = [];
 
     // Every matching phrase trigger fires — one message legitimately drives several
-    // Actions (a sound, a banner, a chat reply), and cooldowns are the throttle.
+    // Actions (a sound, a banner, a chat reply), and cooldowns are the throttle. The
+    // phrase is matched before the role filter, so a refused viewer is recorded only
+    // when they actually said it.
     for (const trigger of listEnabledTriggersOfKind('chat_phrase')) {
       if (trigger.kind !== 'chat_phrase') continue;
-      if (!passesRoleFilter(trigger.config.roles, message.badges)) continue;
       const { hit, remainder } = phraseMatch(trigger.config, text);
       if (!hit) continue;
+      if (!passesRoleFilter(trigger.config.roles, message.badges)) {
+        recordGate(trigger, 'role', now(), login || null, { roles: trigger.config.roles });
+        continue;
+      }
       candidates.push({
         trigger,
         context: { actor, login, role, roles: getViewerRolesFromBadges(message.badges), tags, message: text, messageId: message.id, input: remainder, args: tokenize(remainder) },
@@ -453,7 +538,10 @@ export function createTriggerDispatcher(deps: TriggerDispatcherDeps): TriggerDis
       for (const trigger of listEnabledTriggersOfKind('viewer_command')) {
         if (trigger.kind !== 'viewer_command') continue;
         if (!commandMatch(trigger.config, word)) continue;
-        if (!passesRoleFilter(trigger.config.roles, message.badges)) continue;
+        if (!passesRoleFilter(trigger.config.roles, message.badges)) {
+          recordGate(trigger, 'role', now(), login || null, { roles: trigger.config.roles });
+          continue;
+        }
         const input = text.trim().slice(word.length).trim();
         candidates.push({
           trigger,
@@ -640,6 +728,7 @@ export function createTriggerDispatcher(deps: TriggerDispatcherDeps): TriggerDis
       return { ok: false, message: `Unknown command ${word}.`, run: null };
     }
     if (!isArmed(trigger)) {
+      recordGate(trigger, 'module_inactive', now(), null);
       return { ok: false, message: `${word} belongs to a module that is not active.`, run: null };
     }
 
@@ -658,10 +747,12 @@ export function createTriggerDispatcher(deps: TriggerDispatcherDeps): TriggerDis
       args,
     };
 
-    const summary = await invoke(trigger, context, { actorLogin: target.toLowerCase() || null });
-    if (!summary) {
-      return { ok: false, message: `${word} is cooling down.`, run: null };
+    const outcome = await invoke(trigger, context, { actorLogin: target.toLowerCase() || null });
+    if (outcome.gate) {
+      // The real reason (a condition, no enabled action, …), not a blanket "cooling down".
+      return { ok: false, message: `${word} didn't run: ${outcome.gate.detail}.`, run: null };
     }
+    const summary = outcome.ran;
 
     const status = summary.status;
     const ok = status === 'succeeded' || status === 'partial';
@@ -692,25 +783,25 @@ export function createTriggerDispatcher(deps: TriggerDispatcherDeps): TriggerDis
       const testContext = buildTestContext(trigger, loadTestValues(), {
         moduleName: trigger.moduleId ? getModuleName(trigger.moduleId) : null,
       });
-      const summary = await invoke(trigger, testContext, {
+      const outcome = await invoke(trigger, testContext, {
         actorLogin: testContext.login || null,
         enforceGates: false,
         test: true,
       });
-      if (!summary) return { status: 'skipped', actions: [], testContext };
-      return { status: summary.status, actions: summary.actions, testContext };
+      if (!outcome.ran) return { status: 'skipped', actions: [], testContext };
+      return { status: outcome.ran.status, actions: outcome.ran.actions, testContext };
     }
 
-    const summary = await invoke(trigger, context, {
+    const outcome = await invoke(trigger, context, {
       actorLogin: stripAt(context.login?.trim() ?? '').toLowerCase() || null,
       enforceGates: false,
     });
-    // A manual run passes eventId: null, so the claim never collides — the only way
-    // invoke() returns null here is the zero-enabled-actions inert skip. That is a
+    // A manual run passes eventId: null, so the claim never collides — the only gate
+    // left here is the zero-enabled-actions inert skip. That is a
     // benign no-op, not a failure: an operator clicking run on a trigger whose
     // actions are all disabled should see "did nothing", not an error toast.
-    if (!summary) return { status: 'skipped', actions: [] };
-    return { status: summary.status, actions: summary.actions };
+    if (!outcome.ran) return { status: 'skipped', actions: [] };
+    return { status: outcome.ran.status, actions: outcome.ran.actions };
   }
 
   return {
@@ -721,5 +812,6 @@ export function createTriggerDispatcher(deps: TriggerDispatcherDeps): TriggerDis
     handleSlashCommand,
     handleModuleLifecycle,
     runTriggerManually,
+    recentGates,
   };
 }

@@ -17,6 +17,7 @@ import type {
   TemplateContext,
   TriggerAction,
   TriggerCondition,
+  TriggerGatesResponse,
   TriggerRole,
   TwitchEventTriggerConfig,
   ViewerCommandTriggerConfig,
@@ -778,6 +779,14 @@ export function registerAutomationTriggerRoutes(app: express.Express, dispatcher
   app.post('/api/automation/triggers/:id/run', handle<{ id: string }>(async (request, response) => {
     const test = asRecord(request.body).test === true;
     response.json(await dispatcher.runTriggerManually(request.params.id, test ? {} : runContext(request.body), { test }));
+  }));
+
+  // Why the trigger recently matched but didn't run (cooldown, condition, module,
+  // role, no enabled action, a redelivery). In memory, newest first.
+  app.get('/api/automation/triggers/:id/gates', handle<{ id: string }>((request, response) => {
+    if (!getAutomationTrigger(request.params.id)) throw new HttpRouteError(404, 'Trigger not found.');
+    const body: TriggerGatesResponse = { gates: dispatcher.recentGates(request.params.id) };
+    response.json(body);
   }));
 
   // Always 200: an unknown command is a normal `ok: false` outcome, not an HTTP error,
