@@ -48,7 +48,7 @@ import {
 import type { QueueParts } from './queueParts';
 import { playMedia } from './rewardMedia';
 import type { RuntimeState } from './runtime';
-import { speakText } from './tts';
+import { getTtsSettings, speakText } from './tts';
 import { clearTwitchChat, moderateTwitchUser, sendTwitchChatMessage, sendTwitchShoutout, sendTwitchWhisper } from './twitch/api';
 import { clearPinnedCard as clearPinnedCardImpl, normalizeTopic, setPinnedTopic as setPinnedTopicImpl } from './pinnedCard';
 import { clearScreenChat as clearScreenChatImpl } from './screenChat';
@@ -99,6 +99,12 @@ export type ActionExecutorDeps = {
   /** Resolves false when nothing was said (TTS off, or `stillWanted` said no once the
    *  audio was ready). Void counts as said. */
   speakText?: (text: string, options?: { queueItemId?: string; stillWanted?: () => boolean }) => Promise<boolean | void>;
+  /**
+   * Whether Speech is switched on. Asked when a tts_speak step is queued, so a line is
+   * skipped then rather than waiting behind a paused queue only to fail when it plays.
+   * Defaults to the stored TTS settings.
+   */
+  speechEnabled?: () => boolean;
   sendChat?: (state: RuntimeState, message: string, sender: ChatSender) => Promise<unknown>;
   /** Runs an assembled request. Prompt construction lives in llmPrompt.ts. */
   askLlm?: (instructions: string, input: string, conversationKey?: string) => Promise<string>;
@@ -201,6 +207,9 @@ type StepOutcome = { status: ActionStepResult['status']; detail: string };
 const SUCCEEDED: StepOutcome = { status: 'succeeded', detail: '' };
 const skipped = (detail: string): StepOutcome => ({ status: 'skipped', detail });
 
+/** A tts_speak step with Speech switched off: said in the step result and the run history. */
+export const SPEECH_OFF_DETAIL = 'Not spoken: speech is turned off.';
+
 function errorDetail(error: unknown): string {
   if (error instanceof Error && error.message) return error.message;
   if (typeof error === 'string' && error) return error;
@@ -221,6 +230,7 @@ export function createActionExecutor(deps: ActionExecutorDeps): ActionExecutor {
     broadcast: emit = broadcast,
     playMedia: play = playMedia,
     speakText: speak = speakText,
+    speechEnabled = () => getTtsSettings().enabled,
     sendChat = (runtime: RuntimeState, message: string, sender: ChatSender) =>
       sendTwitchChatMessage(runtime, message, sender),
     askLlm = runLlmRequest,
@@ -401,7 +411,9 @@ export function createActionExecutor(deps: ActionExecutorDeps): ActionExecutor {
       case 'tts_speak': {
         const output = prepareLive(step, context);
         if (isOutcome(output)) return output;
-        await playLive(output, context);
+        // Only speech comes back unsent, and on this path (no stillWanted) only because
+        // Speech is switched off: say so rather than report a line nobody heard.
+        if (!(await playLive(output, context))) return skipped(SPEECH_OFF_DETAIL);
         return SUCCEEDED;
       }
 
@@ -727,6 +739,10 @@ export function createActionExecutor(deps: ActionExecutorDeps): ActionExecutor {
       return { step, outcome: skipped(`Step type "${step.type}" is not allowed from an external event.`) };
     }
     if (!isLiveStep(step)) return { step, later: true };
+    // Speech off when the line is queued: skip it now. Queued, it would wait its turn
+    // (behind a paused TTS queue, for as long as that lasts) only to fail when it plays.
+    // Switched off after queueing, it still fails at play time (runQueued's start).
+    if (step.type === 'tts_speak' && !speechEnabled()) return { step, outcome: skipped(SPEECH_OFF_DETAIL) };
     try {
       const output = prepareLive(step, context);
       return isOutcome(output) ? { step, outcome: output } : { step, live: output };

@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, test } from 'bun:test';
 import type { Action, ActionStep, MediaAsset, PlaybackQueuesState, RewardMedia } from '../shared/api';
-import { createActionExecutor, type ActionExecutor, type ActionQueuePort } from './actionExecutor';
+import { createActionExecutor, SPEECH_OFF_DETAIL, type ActionExecutor, type ActionQueuePort } from './actionExecutor';
 import {
   createPlaybackEngine,
   DEFAULT_ITEM_TIMEOUT_MS,
@@ -153,6 +153,7 @@ beforeEach(() => {
       raw.push({ event: 'media:play', payload: played });
       out.push({ event: 'media:play', what: played.src, part: queueItemId });
     },
+    speechEnabled: () => ttsEnabled,
     speakText: async (spoken: string, options?: { queueItemId?: string }) => {
       if (!ttsEnabled) return false;
       raw.push({ event: 'tts:speak', payload: { text: spoken, ...options } });
@@ -282,11 +283,14 @@ describe('an Action with a queue is one queue item', () => {
     expect(changes).toHaveLength(0);
   });
 
-  test('a part that never reaches an overlay (TTS off) is settled, so it does not hold the queue', async () => {
-    ttsEnabled = false;
+  test('a part that never reaches an overlay (TTS switched off while it waited) is settled, so it does not hold the queue', async () => {
     add(action('TTS redeem', 'tts', [speech('{input}')]));
+    // Queued with Speech on, behind a paused queue; Speech is switched off before they play.
+    engine.pause('tts');
     await executor.runAction('TTS redeem', { input: 'hello there' });
     await executor.runAction('TTS redeem', { input: 'second' });
+    ttsEnabled = false;
+    engine.resume('tts');
     await settle();
     // Both ran through, one after the other, without any overlay ack.
     expect(playing('tts')).toBeNull();
@@ -296,6 +300,44 @@ describe('an Action with a queue is one queue item', () => {
       ['failed', 'tts_speak: not spoken, speech is turned off'],
       ['failed', 'tts_speak: not spoken, speech is turned off'],
     ]);
+  });
+
+  test('with Speech off when a line arrives, it is skipped then and never waits behind a paused queue', async () => {
+    ttsEnabled = false;
+    engine.pause('tts');
+    add(action('TTS redeem', 'tts', [speech('{input}')]));
+    add(action('Banner and line', 'alerts', [text('{actor} subscribed!'), speech('thanks {actor}')]));
+
+    const line = await executor.runAction('TTS redeem', { input: 'hello there' });
+    expect(line.status).toBe('skipped');
+    expect(line.queued).toBeUndefined();
+    expect(line.steps.map(entry => [entry.status, entry.detail])).toEqual([['skipped', SPEECH_OFF_DETAIL]]);
+    expect(waiting('tts')).toHaveLength(0);
+    expect(enqueued).toHaveLength(0);
+
+    // A mixed Action still queues what can play; only the spoken part is left out, and says why.
+    const mixed = await executor.runAction('Banner and line', { actor: 'Ada' });
+    await settle();
+    expect(mixed.queued).toMatchObject({ queueId: 'alerts' });
+    expect(mixed.steps.map(entry => [entry.type, entry.status, entry.detail])).toEqual([
+      ['show_text', 'succeeded', ''],
+      ['tts_speak', 'skipped', SPEECH_OFF_DETAIL],
+    ]);
+    expect(enqueued[0]!.plays).toEqual([{ kind: 'text', text: 'Ada subscribed!' }]);
+
+    // Switched back on, the TTS queue is empty: nothing was held to play later.
+    ttsEnabled = true;
+    engine.resume('tts');
+    await settle();
+    expect(out.filter(entry => entry.event === 'tts:speak')).toHaveLength(0);
+  });
+
+  test('a queue-less tts_speak with Speech off is skipped with the same reason, not reported as spoken', async () => {
+    ttsEnabled = false;
+    add(action('Say it now', null, [speech('{input}')]));
+    const result = await executor.runAction('Say it now', { input: 'hello' });
+    expect(result.status).toBe('skipped');
+    expect(result.steps.map(entry => entry.detail)).toEqual([SPEECH_OFF_DETAIL]);
   });
 
   test('skipping an item stops its delayed steps from going out later', async () => {
@@ -641,6 +683,7 @@ describe('a queued Action that Stop all cuts', () => {
       resolveMedia: id => ASSETS[id] ?? null,
       loadAction: id => actions.get(id) ?? null,
       broadcast: () => {},
+      speechEnabled: () => true,
       // Like tts.ts: synthesis takes a while, then `stillWanted` decides.
       speakText: async (line, options) => {
         await new Promise<void>(resolve => { finishSynthesis = resolve; });
