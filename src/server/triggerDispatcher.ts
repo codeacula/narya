@@ -282,6 +282,7 @@ const OUTCOME_WORDS: Record<PlaybackQueueOutcome, string> = {
   stopped: 'dropped with its deleted queue',
   failed: 'failed',
   partial: 'partly played',
+  dropped: 'dropped',
 };
 
 function queuedSlots(slots: readonly RunSlot[]): RunSlot[] {

@@ -19,6 +19,7 @@ function queue(id: string, name: string, paused = false, waiting = 0): PlaybackQ
     position: 0,
     paused,
     heldByStopAll: false,
+    maxWaiting: null,
     current: null,
     waiting: Array.from({ length: waiting }, (_, index) => ({ id: `${id}-${index}` }) as never),
     waitingForVideo: false,

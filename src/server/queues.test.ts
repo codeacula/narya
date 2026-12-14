@@ -11,6 +11,8 @@ import { HttpRouteError } from './http';
 import { createPlaybackEngine, type PlaybackEngine, type PlaybackItem } from './playbackQueue';
 import { createQueueParts, type QueueParts } from './queueParts';
 import {
+  DEFAULT_QUEUE_MAX_WAITING,
+  QUEUE_MAX_WAITING_MIGRATION,
   SEEDED_QUEUE_IDS,
   actionsUsingQueue,
   countActionsUsingQueue,
@@ -21,6 +23,8 @@ import {
   renameQueue,
   reorderQueues,
   seedPlaybackQueues,
+  seedQueueMaxWaiting,
+  setQueueMaxWaiting,
 } from './queues';
 
 function reseed() {
@@ -131,6 +135,64 @@ describe('queues table', () => {
     deleteQueue(SEEDED_QUEUE_IDS.tts, unused);
     expectStatus(() => deleteQueue(SEEDED_QUEUE_IDS.alerts, unused), 409);
     expect(queueStore.list().map(row => row.name)).toEqual(['Alerts']);
+  });
+});
+
+/** C4: Alerts 15, Media 10, TTS 10, once per database, for a fresh install and an old one. */
+describe('queue max waiting', () => {
+  const caps = () => Object.fromEntries(queueStore.list().map(row => [row.id, row.maxWaiting]));
+  const forgetCapSeed = () => { db.prepare('delete from schema_migrations where id = ?').run(QUEUE_MAX_WAITING_MIGRATION); };
+
+  test('a fresh install starts with Alerts 15, Media 10, TTS 10', () => {
+    db.exec('delete from queues');
+    db.exec("delete from schema_migrations where id = 'seed-playback-queues'");
+    forgetCapSeed();
+    seedPlaybackQueues();
+    expect(caps()).toEqual({ alerts: 15, media: 10, tts: 10 });
+    expect(DEFAULT_QUEUE_MAX_WAITING).toEqual({ alerts: 15, media: 10, tts: 10 });
+  });
+
+  test('an existing install gets the same, applied once: a renamed seed keeps its cap, a deleted one stays gone, a new queue gets none', () => {
+    // As an install from before C4 has them: seeded, uncapped, one renamed, one deleted, one added.
+    renameQueue(SEEDED_QUEUE_IDS.media, 'Clips');
+    deleteQueue(SEEDED_QUEUE_IDS.tts, () => []);
+    const extra = createQueue('Shoutouts');
+    db.exec('update queues set max_waiting = null');
+    forgetCapSeed();
+    seedQueueMaxWaiting();
+    expect(caps()).toEqual({ alerts: 15, media: 10, [extra.id]: null });
+    expect(queueStore.list().map(row => row.name)).toEqual(['Alerts', 'Clips', 'Shoutouts']);
+
+    // Once: the operator clears and changes caps, and a restart leaves them alone.
+    setQueueMaxWaiting(SEEDED_QUEUE_IDS.alerts, null);
+    setQueueMaxWaiting(SEEDED_QUEUE_IDS.media, 3);
+    seedPlaybackQueues();
+    seedQueueMaxWaiting();
+    expect(caps()).toEqual({ alerts: null, media: 3, [extra.id]: null });
+  });
+
+  test('the cap is editable, validated, and persists across a restart (a new engine over the table)', () => {
+    expect(setQueueMaxWaiting(SEEDED_QUEUE_IDS.tts, 4).maxWaiting).toBe(4);
+    expect(setQueueMaxWaiting(SEEDED_QUEUE_IDS.tts, '6').maxWaiting).toBe(6);
+    expectStatus(() => setQueueMaxWaiting(SEEDED_QUEUE_IDS.tts, 0), 400);
+    expectStatus(() => setQueueMaxWaiting(SEEDED_QUEUE_IDS.tts, -1), 400);
+    expectStatus(() => setQueueMaxWaiting(SEEDED_QUEUE_IDS.tts, 2.5), 400);
+    expectStatus(() => setQueueMaxWaiting(SEEDED_QUEUE_IDS.tts, 501), 400);
+    expectStatus(() => setQueueMaxWaiting(SEEDED_QUEUE_IDS.tts, 'lots'), 400);
+    expectStatus(() => setQueueMaxWaiting('nope', 5), 404);
+    expect(queueStore.get(SEEDED_QUEUE_IDS.tts)!.maxWaiting).toBe(6);
+
+    const restarted = createPlaybackEngine({ store: queueStore, timers: idleTimers });
+    const tts = () => restarted.snapshot().queues.find(queue => queue.id === SEEDED_QUEUE_IDS.tts)!;
+    expect(tts().maxWaiting).toBe(6);
+    restarted.pause(SEEDED_QUEUE_IDS.tts);
+    for (let index = 0; index < 7; index += 1) restarted.enqueue(SEEDED_QUEUE_IDS.tts, item(`line ${index}`));
+    expect(tts().waiting).toHaveLength(6);
+    expect(tts().history.map(entry => entry.outcome)).toEqual(['dropped']);
+
+    // Empty (from a cleared field) or null is no limit.
+    expect(setQueueMaxWaiting(SEEDED_QUEUE_IDS.tts, '').maxWaiting).toBeNull();
+    expect(setQueueMaxWaiting(SEEDED_QUEUE_IDS.tts, null).maxWaiting).toBeNull();
   });
 });
 
@@ -254,6 +316,30 @@ describe('/api/queues', () => {
       expect((await state(response)).queues.map(queue => queue.name)).toEqual(['Alerts', 'Media', 'TTS']);
       // Every one of those was announced.
       expect(changes.length).toBe(4);
+    });
+
+    test('PATCH sets, changes and clears a max waiting, alone or with a rename, and refuses a bad one', async () => {
+      let response = await call('PATCH', `/api/queues/${SEEDED_QUEUE_IDS.alerts}`, { body: { maxWaiting: 15 } });
+      expect(response.status).toBe(200);
+      expect((await state(response)).queues.find(queue => queue.id === SEEDED_QUEUE_IDS.alerts)).toMatchObject({ name: 'Alerts', maxWaiting: 15 });
+      expect(queueStore.get(SEEDED_QUEUE_IDS.alerts)!.maxWaiting).toBe(15);
+
+      response = await call('PATCH', `/api/queues/${SEEDED_QUEUE_IDS.media}`, { body: { name: 'Clips', maxWaiting: 4 } });
+      expect(response.status).toBe(200);
+      expect(media(await state(response))).toMatchObject({ name: 'Clips', maxWaiting: 4 });
+
+      // A bad cap changes nothing, not even the name sent with it.
+      response = await call('PATCH', `/api/queues/${SEEDED_QUEUE_IDS.media}`, { body: { name: 'Videos', maxWaiting: 0 } });
+      expect(response.status).toBe(400);
+      expect((await response.json() as { error: string }).error).toContain('Max waiting must be a whole number from 1 to 500');
+      expect(queueStore.get(SEEDED_QUEUE_IDS.media)).toMatchObject({ name: 'Clips', maxWaiting: 4 });
+
+      response = await call('PATCH', `/api/queues/${SEEDED_QUEUE_IDS.media}`, { body: { maxWaiting: null } });
+      expect(media(await state(response)).maxWaiting).toBeNull();
+      expect((await call('PATCH', `/api/queues/${SEEDED_QUEUE_IDS.media}`, { body: {} })).status).toBe(400);
+      expect((await call('PATCH', '/api/queues/nope', { body: { maxWaiting: 3 } })).status).toBe(404);
+      // Only the operator: the overlay token cannot reach /api/queues at all.
+      expect((await call('PATCH', `/api/queues/${SEEDED_QUEUE_IDS.media}`, { token: getOverlayToken(), body: { maxWaiting: 1 } })).status).toBe(403);
     });
 
     test('refuses a duplicate name, a bad order, and deleting a queue Actions use or the last one', async () => {

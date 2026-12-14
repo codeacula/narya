@@ -674,6 +674,16 @@ describe('run results (single Action — ActionsPage)', () => {
     }));
     expect(summary).toBe('Queued in Alerts: 2 steps will play when it comes up.');
   });
+
+  // C4: a full queue drops the run; it must not say it is waiting.
+  test('a run dropped by a full queue says so, not "Queued"', () => {
+    const summary = summarizeActionRunResult(runResult({
+      status: 'succeeded',
+      steps: [{ stepId: 's1', type: 'show_text', status: 'succeeded', detail: '' }],
+      queued: { queueId: 'alerts', queueName: 'Alerts', itemId: 'item-1', dropped: 'Alerts was full: 15 waiting, max 15' },
+    }));
+    expect(summary).toBe('Dropped: Alerts was full: 15 waiting, max 15. Nothing will play.');
+  });
 });
 
 describe('run results (trigger, N actions — AutomationPage / quickActions)', () => {
@@ -700,6 +710,15 @@ describe('run results (trigger, N actions — AutomationPage / quickActions)', (
     expect(runResultTone(triggerRunResult({ status: 'succeeded' }))).toBe('ok');
     expect(runResultTone(triggerRunResult({ status: 'failed' }))).toBe('error');
     expect(runResultTone(triggerRunResult({ status: 'skipped' }))).toBe('warn');
+  });
+
+  test('a run whose every Action met a full queue says it was dropped, not "Ran"', () => {
+    const queued = { queueId: 'media', queueName: 'Media', itemId: 'i', dropped: 'Media was full: 10 waiting, max 10' };
+    expect(summarizeRunResult(triggerRunResult({ actions: [runResult({ queued })] })))
+      .toBe('Dropped: Media was full: 10 waiting, max 10. Nothing will play.');
+    // One dropped beside one that queued is not dropped as a whole.
+    expect(summarizeRunResult(triggerRunResult({ actions: [runResult({ queued }), runResult({ actionId: 'a2' })] })))
+      .not.toContain('Dropped');
   });
 
   test('a clean run counts the actions it ran', () => {

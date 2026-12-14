@@ -886,6 +886,9 @@ export function createActionExecutor(deps: ActionExecutorDeps): ActionExecutor {
     };
 
     const hooks = options.queueHooks;
+    /** Set while enqueue runs: a full queue drops the item and tells onSettled at once. */
+    let enqueueing = true;
+    let dropped: string | null = null;
     const item: PlaybackItem = {
       run: start,
       stop: itemId => {
@@ -909,8 +912,11 @@ export function createActionExecutor(deps: ActionExecutorDeps): ActionExecutor {
       expectedMs: expectedLengthMs(playable),
       runId: options.runId ?? null,
       redemption: options.redemption ?? null,
+      onSettled: (itemId: string, outcome: PlaybackQueueOutcome, error: string | null) => {
+        if (enqueueing && outcome === 'dropped') dropped = error ?? 'the queue was full';
+        hooks?.settled(itemId, outcome, error);
+      },
       ...(hooks ? {
-        onSettled: (itemId: string, outcome: PlaybackQueueOutcome, error: string | null) => { hooks.settled(itemId, outcome, error); },
         onRequeued: (previousId: string, itemId: string) => { hooks.requeued?.(previousId, itemId); },
       } : {}),
     };
@@ -922,13 +928,20 @@ export function createActionExecutor(deps: ActionExecutorDeps): ActionExecutor {
       if (!(error instanceof UnknownQueueError)) throw error;
       console.error(`Actions: "${action.name}" names a queue that no longer exists (${queueId}); running it now.`);
       return null;
+    } finally {
+      enqueueing = false;
     }
     return {
       actionId: action.id,
       status: rollUp(steps),
       steps,
       ranAt,
-      queued: { queueId, queueName: port.queueName(queueId) ?? queueId, itemId },
+      queued: {
+        queueId,
+        queueName: port.queueName(queueId) ?? queueId,
+        itemId,
+        ...(dropped !== null ? { dropped } : {}),
+      },
     };
   }
 

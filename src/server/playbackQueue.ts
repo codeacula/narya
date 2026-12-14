@@ -19,8 +19,12 @@ import {
  *  - Only one video is on screen at a time, across every queue. A queue whose next item
  *    is a video waits while another video plays; it does not let the audio behind it
  *    jump ahead (that would break its order). Audio in *another* queue never waits.
- *  - A paused queue holds what arrives, and plays it in order on resume. Nothing is
- *    dropped. Pausing does not cut the item already playing.
+ *  - A paused queue holds what arrives, and plays it in order on resume. Pausing does not
+ *    cut the item already playing.
+ *  - A queue may have a max waiting (Alerts 15, Media 10, TTS 10 by default). An item
+ *    that arrives when that many already wait is dropped at once (`dropped`, with the
+ *    reason), so a follow-bot flood cannot build a twenty-minute backlog. Only arrivals
+ *    are checked: nothing already waiting is ever dropped, paused or held or not.
  *  - An item ends when the overlay acknowledges it (`finish`), when the operator skips
  *    it, or on its timeout. The timeout is what keeps a queue from wedging when no
  *    overlay is loaded to acknowledge anything.
@@ -95,6 +99,8 @@ export type QueueRow = {
   paused: boolean;
   /** Paused by Stop all, so Resume all may resume it. Absent reads as false. */
   heldByStopAll?: boolean;
+  /** The most items it holds waiting; an arrival beyond that is dropped. Absent/null = no limit. */
+  maxWaiting?: number | null;
   createdAt: string;
   updatedAt: string;
 };
@@ -139,7 +145,11 @@ export type PlaybackEngineDeps = {
 export type RemoveResult = 'removed' | 'playing' | 'not_found';
 
 export type PlaybackEngine = {
-  /** Adds an item to a queue and returns its id. Throws UnknownQueueError. */
+  /**
+   * Adds an item to a queue and returns its id. Throws UnknownQueueError. When the queue
+   * already holds its max waiting, the item is not added: it goes straight to the history
+   * as `dropped` (its onSettled is told before this returns) and never runs.
+   */
   enqueue(queueId: string, item: PlaybackItem): string;
   /** The overlay reports an item done. False (and no change) unless it is playing. */
   finish(itemId: string): boolean;
@@ -213,6 +223,12 @@ export const ITEM_TIMEOUT_GRACE_MS = 2_000;
 
 function positive(value: number | null | undefined): number | null {
   return typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : null;
+}
+
+/** A queue's cap on waiting items, or null for none (absent, null, or not a positive number). */
+export function maxWaitingOf(row: Pick<QueueRow, 'maxWaiting'>): number | null {
+  const cap = positive(row.maxWaiting);
+  return cap === null ? null : Math.floor(cap);
 }
 
 /** The asset's max duration, else the known duration (each plus grace), else 60 s. */
@@ -522,6 +538,7 @@ export function createPlaybackEngine(deps: PlaybackEngineDeps): PlaybackEngine {
         position: row.position,
         paused: row.paused,
         heldByStopAll: isHeld(row),
+        maxWaiting: maxWaitingOf(row),
         current: state?.current ? view(state.current) : null,
         waiting: (state?.waiting ?? []).map(view),
         waitingForVideo: Boolean(!row.paused && head?.item.video && !state?.current && busy),
@@ -535,7 +552,8 @@ export function createPlaybackEngine(deps: PlaybackEngineDeps): PlaybackEngine {
 
   return {
     enqueue(queueId, item) {
-      if (!store.get(queueId)) throw new UnknownQueueError(queueId);
+      const row = store.get(queueId);
+      if (!row) throw new UnknownQueueError(queueId);
       return operate(() => {
         const entry: Entry = {
           id: newId(),
@@ -548,7 +566,15 @@ export function createPlaybackEngine(deps: PlaybackEngineDeps): PlaybackEngine {
           delivered: false,
           redemption: item.redemption ? { ...item.redemption } : null,
         };
-        lane(queueId).waiting.push(entry);
+        const target = lane(queueId);
+        // Only an arrival is checked against the cap, so nothing already waiting (a Stop
+        // all hold's put-back item included) is ever dropped.
+        const cap = maxWaitingOf(row);
+        if (cap !== null && target.waiting.length >= cap) {
+          remember(target, entry, 'dropped', `${row.name} was full: ${target.waiting.length} waiting, max ${cap}`);
+          return entry.id;
+        }
+        target.waiting.push(entry);
         dirty = true;
         return entry.id;
       });

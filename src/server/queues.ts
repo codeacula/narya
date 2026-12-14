@@ -1,6 +1,6 @@
 import type { Database } from 'bun:sqlite';
 import type express from 'express';
-import type { PlaybackQueuesState, PlaybackStop } from '../shared/api';
+import { PLAYBACK_QUEUE_MAX_WAITING_LIMIT, type PlaybackQueuesState, type PlaybackStop } from '../shared/api';
 import { db, isUniqueConstraintError, runOnce } from './db';
 import { HttpRouteError, handle } from './http';
 import { createPlaybackEngine, type PlaybackEngine, type QueueRow, type QueueStore } from './playbackQueue';
@@ -27,11 +27,12 @@ type Row = {
   position: number;
   paused: number;
   heldByStopAll: number;
+  maxWaiting: number | null;
   createdAt: string;
   updatedAt: string;
 };
 
-const SELECT = 'select id, name, position, paused, held_by_stop_all as heldByStopAll, created_at as createdAt, updated_at as updatedAt from queues';
+const SELECT = 'select id, name, position, paused, held_by_stop_all as heldByStopAll, max_waiting as maxWaiting, created_at as createdAt, updated_at as updatedAt from queues';
 const selectAll = db.prepare(`${SELECT} order by position, created_at, id`);
 const selectOne = db.prepare(`${SELECT} where id = ?`);
 const selectByName = db.prepare(`${SELECT} where name = ? collate nocase`);
@@ -42,6 +43,7 @@ const updatePaused = db.prepare('update queues set paused = ?, updated_at = ? wh
 const updateHeld = db.prepare('update queues set held_by_stop_all = ? where id = ?');
 const updateName = db.prepare('update queues set name = ?, updated_at = ? where id = ?');
 const updatePosition = db.prepare('update queues set position = ?, updated_at = ? where id = ?');
+const updateMaxWaiting = db.prepare('update queues set max_waiting = ?, updated_at = ? where id = ?');
 const deleteRow = db.prepare('delete from queues where id = ?');
 
 function toQueue(row: Row): QueueRow {
@@ -99,6 +101,30 @@ export function seedPlaybackQueues(): void {
       db.prepare('insert or ignore into queues (id, name, position, paused, created_at, updated_at) values (?, ?, ?, 0, ?, ?)')
         .run(id, name, position, now, now);
     });
+  });
+  seedQueueMaxWaiting();
+}
+
+/** The max waiting each seeded queue starts with (Code's call, 2026-12). */
+export const DEFAULT_QUEUE_MAX_WAITING: Readonly<Record<string, number>> = {
+  [SEEDED_QUEUE_IDS.alerts]: 15,
+  [SEEDED_QUEUE_IDS.media]: 10,
+  [SEEDED_QUEUE_IDS.tts]: 10,
+};
+
+export const QUEUE_MAX_WAITING_MIGRATION = '2026-12-queue-max-waiting-defaults';
+
+/**
+ * Once per database, a fresh install and an existing one alike: Alerts 15, Media 10, TTS
+ * 10, by fixed id (so a renamed one still gets its cap; a deleted one is not recreated).
+ * Only a queue with no cap yet is touched. runOnce, so a cap the operator later clears or
+ * changes stays that way across restarts.
+ */
+export function seedQueueMaxWaiting(database: Database = db): void {
+  runOnce(QUEUE_MAX_WAITING_MIGRATION, () => {
+    const now = new Date().toISOString();
+    const set = database.prepare('update queues set max_waiting = ?, updated_at = ? where id = ? and max_waiting is null');
+    for (const [id, cap] of Object.entries(DEFAULT_QUEUE_MAX_WAITING)) set.run(cap, now, id);
   });
 }
 
@@ -220,6 +246,39 @@ export function renameQueue(id: string, rawName: unknown): QueueRow {
     throw error;
   }
   return requireQueue(id);
+}
+
+/** Null, or an empty field, is no limit; otherwise a whole number from 1 to the limit. */
+export function parseMaxWaiting(value: unknown): number | null {
+  if (value === null || value === '') return null;
+  const number = typeof value === 'string' ? Number(value.trim()) : value;
+  if (typeof number !== 'number' || !Number.isInteger(number) || number < 1 || number > PLAYBACK_QUEUE_MAX_WAITING_LIMIT) {
+    throw new HttpRouteError(400, `Max waiting must be a whole number from 1 to ${PLAYBACK_QUEUE_MAX_WAITING_LIMIT}, or empty for no limit.`);
+  }
+  return number;
+}
+
+/**
+ * A queue's max waiting. Applies to the next arrival: lowering it below what already
+ * waits drops nothing that is waiting.
+ */
+export function setQueueMaxWaiting(id: string, rawValue: unknown): QueueRow {
+  requireQueue(id);
+  updateMaxWaiting.run(parseMaxWaiting(rawValue), new Date().toISOString(), id);
+  return requireQueue(id);
+}
+
+/** PATCH /api/queues/:id: a rename, a new max waiting, or both (PlaybackQueueUpdate). */
+export function updateQueue(id: string, body: Record<string, unknown>): QueueRow {
+  const renames = 'name' in body;
+  const caps = 'maxWaiting' in body;
+  if (!renames && !caps) throw new HttpRouteError(400, 'Nothing to change: send a name, a maxWaiting, or both.');
+  requireQueue(id);
+  // Both or neither: a bad cap cannot leave a half-done rename.
+  return db.transaction(() => {
+    if (renames) renameQueue(id, body.name);
+    return caps ? setQueueMaxWaiting(id, body.maxWaiting) : requireQueue(id);
+  })();
 }
 
 /** The new order must name every queue exactly once. */
@@ -386,7 +445,7 @@ export function registerQueueRoutes(app: express.Express, options: QueueRouteOpt
   }));
 
   app.patch('/api/queues/:id', handle<{ id: string }>((request, response) => {
-    renameQueue(request.params.id, body(request).name);
+    updateQueue(request.params.id, body(request));
     current().notify();
     reply(response);
   }));

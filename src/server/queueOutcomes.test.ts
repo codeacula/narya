@@ -78,16 +78,18 @@ describe('a queued run\'s row', () => {
     expect(queued[0]!.options.runId).toBe(run.id);
   });
 
-  const endings: PlaybackQueueOutcome[] = ['played', 'skipped', 'removed', 'cleared', 'timed_out', 'failed'];
+  const endings: PlaybackQueueOutcome[] = ['played', 'skipped', 'removed', 'cleared', 'timed_out', 'failed', 'dropped'];
   for (const outcome of endings) {
     test(`moves from queued to ${outcome} when the item leaves its queue that way`, async () => {
       const trigger = rewardTrigger('reward-1', [alertActionId]);
       await dispatcher().handleRewardRedemption({ eventId: 'e1', rewardId: 'reward-1', rewardTitle: 'Hi', actor: 'Ada', login: 'ada' });
-      queued[0]!.hooks.settled('item-1', outcome, outcome === 'failed' ? 'show_text: no overlay' : null);
+      const why = outcome === 'failed' ? 'show_text: no overlay' : outcome === 'dropped' ? 'Alerts was full: 15 waiting, max 15' : null;
+      queued[0]!.hooks.settled('item-1', outcome, why);
       const run = row(trigger.id);
       expect(run.status).toBe(outcome);
       if (outcome === 'played') expect(run.detail).toBe('');
       if (outcome === 'failed') expect(run.detail).toContain('no overlay');
+      if (outcome === 'dropped') expect(run.detail).toBe('Alerts: dropped (Alerts was full: 15 waiting, max 15).');
     });
   }
 
@@ -198,7 +200,7 @@ describe('a redeem\'s Twitch status', () => {
     expect(marks).toEqual([{ itemIds: ['item-1'], status: 'fulfilled', detail: null }]);
   });
 
-  for (const outcome of ['skipped', 'removed', 'cleared', 'failed'] as const) {
+  for (const outcome of ['skipped', 'removed', 'cleared', 'failed', 'dropped'] as const) {
     test(`${outcome} → CANCELED (the viewer gets the points back)`, async () => {
       rewardTrigger('reward-1', [alertActionId]);
       await redeem(redemptionDispatcher());

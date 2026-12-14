@@ -85,6 +85,7 @@ export const OUTCOME_LABELS: Record<PlaybackQueueOutcome, string> = {
   stopped: 'stopped',
   failed: 'failed',
   partial: 'partly played',
+  dropped: 'dropped',
 };
 
 /** Badge colour: good (it played), warn (nothing acked it), bad (it broke), off (you stopped it). */
@@ -92,6 +93,8 @@ export const OUTCOME_TONES: Record<PlaybackQueueOutcome, 'good' | 'warn' | 'bad'
   played: 'good',
   timed_out: 'warn',
   partial: 'warn',
+  // The queue was full (its max waiting): nothing broke, but it did not play.
+  dropped: 'warn',
   failed: 'bad',
   skipped: 'off',
   removed: 'off',

@@ -304,6 +304,47 @@ describe('a Narya reward\'s redeem through the real automation wiring', () => {
     expect(calls).toEqual([{ redemptionId: 'redemption-from-eventsub', rewardId: 'reward-dino', status: 'CANCELED' }]);
   });
 
+  // C4: a full queue. Media holds one waiting at most here; a third redeem arrives while
+  // one plays and one waits, so it is dropped at once and refunded.
+  test('a redeem arriving at a full queue is dropped (`dropped`, with why) and refunded; the run row says dropped', async () => {
+    const { setQueueMaxWaiting } = await import('./queues');
+    setQueueMaxWaiting('media', 1);
+    dinoRedeem();
+    await redeem(1);
+    await redeem(2);
+    const [third] = await redeem(3);
+    await tick();
+    expect(third!.actions[0]!.queued).toMatchObject({ queueId: 'media', dropped: 'Media was full: 1 waiting, max 1' });
+    expect(media().current!.redemption).toMatchObject({ id: 'redemption-1' });
+    expect(media().waiting.map(entry => entry.redemption?.id)).toEqual(['redemption-2']);
+    expect(media().history[0]).toMatchObject({
+      outcome: 'dropped', error: 'Media was full: 1 waiting, max 1', startedAt: null,
+      redemption: { id: 'redemption-3', status: 'refunded' },
+    });
+    expect(calls).toEqual([{ redemptionId: 'redemption-3', rewardId: 'reward-dino', status: 'CANCELED' }]);
+    const runs = db.prepare('select redemption_id as redemptionId, status, detail from automation_runs order by redemption_id')
+      .all() as Array<{ redemptionId: string; status: string; detail: string }>;
+    expect(runs.map(run => [run.redemptionId, run.status])).toEqual([
+      ['redemption-1', 'queued'], ['redemption-2', 'queued'], ['redemption-3', 'dropped'],
+    ]);
+    expect(runs[2]!.detail).toBe('Media: dropped (Media was full: 1 waiting, max 1).');
+    // Nothing of the dropped one ever reached an overlay.
+    expect(emitted.filter(entry => entry.event === 'media:play')).toHaveLength(1);
+  });
+
+  test('a dropped redeem on a reward Narya did not create is never touched', async () => {
+    const { setQueueMaxWaiting } = await import('./queues');
+    setQueueMaxWaiting('media', 1);
+    clearRewardSource('reward-dino');
+    dinoRedeem();
+    await redeem(1);
+    await redeem(2);
+    await redeem(3);
+    await tick();
+    expect(media().history[0]).toMatchObject({ outcome: 'dropped', redemption: { id: 'redemption-3', status: 'untouched' } });
+    expect(calls).toEqual([]);
+  });
+
   // C4 (the C3 review's probe P6): the clip played, the chat line failed because the bot
   // is not signed in. The viewer saw it, so it is fulfilled, not refunded.
   describe('partial delivery', () => {

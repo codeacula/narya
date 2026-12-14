@@ -804,6 +804,8 @@ export function summarizeActionRunResult(result: ActionRunResult): string {
   const skipped = result.steps.filter(step => step.status === 'skipped').length;
   const succeeded = result.steps.filter(step => step.status === 'succeeded').length;
 
+  // The queue already held its max waiting: nothing will play.
+  if (result.queued?.dropped) return `Dropped: ${result.queued.dropped}. Nothing will play.`;
   switch (result.status) {
     case 'succeeded':
       if (result.queued) return `Queued in ${result.queued.queueName}: ${succeeded} step${succeeded === 1 ? '' : 's'} will play when it comes up.`;
@@ -840,6 +842,9 @@ export function summarizeRunResult(result: TriggerRunResult): string {
   const partial = result.actions.filter(action => action.status === 'partial').length;
   const succeeded = result.actions.filter(action => action.status === 'succeeded').length;
 
+  // Every Action went to a full queue: nothing will play.
+  const dropped = result.actions.map(action => action.queued?.dropped);
+  if (dropped.length > 0 && dropped.every(Boolean)) return `Dropped: ${dropped[0]}. Nothing will play.`;
   switch (result.status) {
     case 'succeeded':
       return `Ran ${succeeded} action${succeeded === 1 ? '' : 's'}.`;

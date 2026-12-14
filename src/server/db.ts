@@ -1009,6 +1009,7 @@ const allowedMigrationColumns = new Set([
   'held_by_stop_all',
   'redemption_id',
   'queue_item_ids',
+  'max_waiting',
 ]);
 const allowedMigrationDefinitions: Record<string, string> = {
   account_user_id: 'text',
@@ -1102,6 +1103,9 @@ const allowedMigrationDefinitions: Record<string, string> = {
   // Stop all requeue).
   redemption_id: 'text',
   queue_item_ids: 'text',
+  // The most items a queue holds waiting (not counting the one playing); one more is
+  // dropped (playbackQueue.ts). Null = no limit. Seeded once per database (queues.ts).
+  max_waiting: 'integer',
 };
 
 function assertMigrationIdentifier(kind: 'table' | 'column', value: string) {
@@ -1214,6 +1218,8 @@ addColumnIfMissing('automation_triggers', 'conditions_json', "text not null defa
 addColumnIfMissing('automation_triggers', 'show_in_commands', 'integer not null default 1');
 // Stop all pauses queues and marks them, so Resume all resumes only those (queues.ts).
 addColumnIfMissing('queues', 'held_by_stop_all', 'integer not null default 0');
+// A queue's optional cap on waiting items: an arrival at a full queue is dropped.
+addColumnIfMissing('queues', 'max_waiting', 'integer');
 // A run's redemption id and its queue item ids, so a queued run links to its item and
 // its row can move from `queued` to how the item ended (triggerDispatcher.ts).
 addColumnIfMissing('automation_runs', 'redemption_id', 'text');

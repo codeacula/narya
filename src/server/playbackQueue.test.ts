@@ -822,3 +822,86 @@ describe('onSettled', () => {
     expect(engine.setRedemption('nope', { id: 'x', status: 'error', detail: 'x' })).toBe(false);
   });
 });
+
+/**
+ * C4: a queue's max waiting. An arrival at a full queue is dropped (`dropped`, with the
+ * reason) and never runs; nothing already waiting is ever dropped, Stop all hold or not.
+ */
+describe('max waiting', () => {
+  function capped(caps: Record<string, number | null>) {
+    const ctx = setup();
+    for (const row of ctx.store.rows) row.maxWaiting = caps[row.id] ?? null;
+    return ctx;
+  }
+
+  test('an item arriving at a full queue is dropped with the reason, told once, and never runs', () => {
+    const { engine, item, queue, started } = capped({ alerts: 2 });
+    const settled: Array<[string, string, string | null]> = [];
+    const onSettled = (id: string, outcome: string, error: string | null) => { settled.push([id, outcome, error]); };
+    engine.enqueue('alerts', item('playing', { onSettled }));
+    engine.enqueue('alerts', item('first', { onSettled }));
+    engine.enqueue('alerts', item('second', { onSettled }));
+    // The one playing does not count: two wait, so the queue is full now.
+    expect(queue('alerts').waiting.map(entry => entry.label)).toEqual(['first', 'second']);
+    const dropped = engine.enqueue('alerts', item('third', { onSettled }));
+    expect(queue('alerts').waiting.map(entry => entry.label)).toEqual(['first', 'second']);
+    expect(queue('alerts').history[0]).toMatchObject({
+      id: dropped, label: 'third', outcome: 'dropped', error: 'Alerts was full: 2 waiting, max 2', startedAt: null,
+    });
+    expect(settled).toEqual([[dropped, 'dropped', 'Alerts was full: 2 waiting, max 2']]);
+    expect(queue('alerts').maxWaiting).toBe(2);
+    // The queue moves on normally, and only the three accepted items ever play.
+    engine.skip('alerts');
+    engine.skip('alerts');
+    engine.skip('alerts');
+    expect(started).toEqual(['playing', 'first', 'second']);
+    // Room again: the next arrival waits.
+    engine.enqueue('alerts', item('fourth'));
+    expect(started).toEqual(['playing', 'first', 'second', 'fourth']);
+  });
+
+  test('a paused queue is capped too: arrivals beyond the max are dropped while it holds', () => {
+    const { engine, item, queue } = capped({ media: 1 });
+    engine.pause('media');
+    engine.enqueue('media', item('held'));
+    engine.enqueue('media', item('one too many'));
+    expect(queue('media').waiting.map(entry => entry.label)).toEqual(['held']);
+    expect(queue('media').history.map(entry => [entry.label, entry.outcome])).toEqual([['one too many', 'dropped']]);
+  });
+
+  test('a Stop all hold never drops what was waiting; only new arrivals are checked', () => {
+    const { engine, item, queue, started } = capped({ media: 2 });
+    engine.enqueue('media', item('clip'));
+    engine.enqueue('media', item('a'));
+    engine.enqueue('media', item('b'));
+    engine.stopAll();
+    // The cut clip went back to the front: three wait against a max of two, and none dropped.
+    expect(queue('media').waiting.map(entry => entry.label)).toEqual(['clip', 'a', 'b']);
+    expect(queue('media').history.map(entry => entry.outcome)).toEqual(['stopped']);
+    engine.enqueue('media', item('late'));
+    expect(queue('media').history.map(entry => [entry.label, entry.outcome])).toEqual([['late', 'dropped'], ['clip', 'stopped']]);
+    engine.resumeAll();
+    engine.skip('media');
+    engine.skip('media');
+    expect(started).toEqual(['clip', 'clip', 'a', 'b']);
+  });
+
+  test('no max (null), the default, drops nothing', () => {
+    const { engine, item, queue } = capped({});
+    engine.pause('tts');
+    for (let index = 0; index < 40; index += 1) engine.enqueue('tts', item(`line ${index}`));
+    expect(queue('tts').waiting).toHaveLength(40);
+    expect(queue('tts').maxWaiting).toBeNull();
+    expect(queue('tts').history).toEqual([]);
+  });
+
+  test('a lowered max drops nothing already waiting, only the next arrival', () => {
+    const { engine, item, queue, store } = capped({ alerts: 5 });
+    engine.pause('alerts');
+    for (const label of ['a', 'b', 'c']) engine.enqueue('alerts', item(label));
+    store.rows.find(row => row.id === 'alerts')!.maxWaiting = 1;
+    engine.enqueue('alerts', item('d'));
+    expect(queue('alerts').waiting.map(entry => entry.label)).toEqual(['a', 'b', 'c']);
+    expect(queue('alerts').history.map(entry => [entry.label, entry.outcome, entry.error])).toEqual([['d', 'dropped', 'Alerts was full: 3 waiting, max 1']]);
+  });
+});

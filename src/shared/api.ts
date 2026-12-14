@@ -197,14 +197,16 @@ export type PlaybackQueueRedemption = {
  *   viewer (`error` says why)
  * - `partial`: a part failed (`error` says which) but another reached the viewer (an
  *   overlay acked it). It counts as delivered: its redeem is fulfilled, not refunded.
+ * - `dropped`: it arrived while its queue already held its `maxWaiting` (`error` says
+ *   so) and never waited at all. A redeem is refunded.
  */
-export type PlaybackQueueOutcome = 'played' | 'timed_out' | 'skipped' | 'removed' | 'cleared' | 'stopped' | 'failed' | 'partial';
+export type PlaybackQueueOutcome = 'played' | 'timed_out' | 'skipped' | 'removed' | 'cleared' | 'stopped' | 'failed' | 'partial' | 'dropped';
 
 export type PlaybackQueueHistoryItem = PlaybackQueueItemView & {
   /** RFC3339 when it left the queue. */
   finishedAt: string;
   outcome: PlaybackQueueOutcome;
-  /** What went wrong, for `failed` and `partial` (and any part error on another outcome). */
+  /** What went wrong, for `failed` and `partial`; why, for `dropped` (and any part error on another outcome). */
   error: string | null;
 };
 
@@ -221,6 +223,13 @@ export type PlaybackQueueView = {
    * own clears this. A queue the operator had paused before Stop all is never this.
    */
   heldByStopAll: boolean;
+  /**
+   * The most items it holds waiting (the one playing does not count). An item arriving
+   * when that many already wait is dropped (`dropped` in its history; a redeem is
+   * refunded). Items already waiting are never dropped, so a Stop all hold that puts the
+   * cut item back can leave one over. Null = no limit.
+   */
+  maxWaiting: number | null;
   /** What is playing now, or null. */
   current: PlaybackQueueItemView | null;
   /** Oldest first: the next to play is waiting[0]. */
@@ -251,6 +260,14 @@ export const MEDIA_QUEUE_ID = 'media';
 
 export type PlaybackQueueCreate = { name: string };
 export type PlaybackQueueRename = { name: string };
+/**
+ * PATCH /api/queues/:id: rename it, set its max waiting, or both. `maxWaiting` null (or
+ * absent from a body that only renames) is no limit; otherwise a whole number from 1 to
+ * PLAYBACK_QUEUE_MAX_WAITING_LIMIT.
+ */
+export type PlaybackQueueUpdate = { name?: string; maxWaiting?: number | null };
+/** The highest max waiting a queue may have. */
+export const PLAYBACK_QUEUE_MAX_WAITING_LIMIT = 500;
 /** PUT /api/queues/order: every queue id, in the new order. */
 export type PlaybackQueueOrder = { ids: string[] };
 
@@ -1573,9 +1590,10 @@ export type ActionRunResult = {
    * steps then report what was ready when it was queued: `succeeded` means "queued",
    * and those steps play when the queue reaches the item. A step that could not play
    * (empty template, no available asset) is already `skipped`, and a run where nothing
-   * could play is `skipped` and never queued.
+   * could play is `skipped` and never queued. `dropped` is set (why) when the queue was
+   * full: the item went straight to its history as `dropped` and will not play.
    */
-  queued?: { queueId: string; queueName: string; itemId: string };
+  queued?: { queueId: string; queueName: string; itemId: string; dropped?: string };
 };
 
 /**
