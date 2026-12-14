@@ -235,6 +235,8 @@ describe('playback queue engine', () => {
     engine.enqueue('media', item('waiting clip'));
     engine.stopAll();
     expect(cut.slice(1).sort()).toEqual([media, tts].sort());
+    // The replays Resume all starts are new items, not cuts.
+    engine.resumeAll();
 
     const doomed = engine.enqueue('alerts', item('in a deleted queue'));
     store.rows.splice(store.rows.findIndex(row => row.id === 'alerts'), 1);
@@ -367,7 +369,7 @@ describe('playback queue engine', () => {
     expect(seen).toBe(id);
   });
 
-  test('stopAll ends everything playing and clears every queue', () => {
+  test('dropAll ends everything playing and clears every queue', () => {
     const { engine, started, stopped, item, queue } = setup();
     engine.enqueue('alerts', item('alert', { video: true }));
     engine.enqueue('alerts', item('alert 2'));
@@ -375,15 +377,16 @@ describe('playback queue engine', () => {
     engine.enqueue('media', item('clip 2'));
     engine.pause('tts');
     engine.enqueue('tts', item('held tts'));
-    engine.stopAll();
+    engine.dropAll();
     expect(stopped).toEqual(['alert']);
     expect(started).toEqual(['alert']);
     for (const id of ['alerts', 'media', 'tts']) {
       expect(queue(id).current).toBeNull();
       expect(queue(id).waiting).toEqual([]);
     }
-    // Paused stays paused: Stop all empties the queues, it does not change their switches.
+    // Paused stays paused: dropAll empties the queues, it does not change their switches.
     expect(queue('tts').paused).toBe(true);
+    expect(queue('alerts').paused).toBe(false);
     // And the video slot is free again.
     engine.enqueue('media', item('after', { video: true }));
     expect(started).toEqual(['alert', 'after']);
@@ -417,9 +420,11 @@ describe('playback queue engine', () => {
     expect(last.queues.map(entry => entry.name)).toEqual(['Alerts', 'Media', 'TTS']);
   });
 
-  test('a no-op (stop all on empty queues) announces nothing', () => {
+  test('a no-op (stop all with every queue already paused and nothing playing) announces nothing', () => {
     const { engine, changes } = setup();
-    engine.stopAll();
+    for (const id of ['alerts', 'media', 'tts']) engine.pause(id);
+    changes.length = 0;
+    expect(engine.stopAll()).toEqual({ held: [] });
     expect(changes).toEqual([]);
   });
 });
@@ -478,14 +483,16 @@ describe('queue history', () => {
     expect(outcomes(engine, 'media')).toEqual([['three', 'cleared'], ['two', 'cleared']]);
   });
 
-  test('Stop all marks what played and what waited as stopped, in every queue', () => {
-    const { engine, item } = setup();
+  test('Stop all marks what played as stopped; what waited stays waiting', () => {
+    const { engine, item, queue } = setup();
     engine.enqueue('media', item('clip'));
     engine.enqueue('media', item('held clip'));
     engine.enqueue('tts', item('line'));
     engine.stopAll();
-    expect(outcomes(engine, 'media')).toEqual([['clip', 'stopped'], ['held clip', 'stopped']]);
+    expect(outcomes(engine, 'media')).toEqual([['clip', 'stopped']]);
     expect(outcomes(engine, 'tts')).toEqual([['line', 'stopped']]);
+    expect(queue('media').waiting.map(entry => entry.label)).toEqual(['clip', 'held clip']);
+    expect(queue('tts').waiting.map(entry => entry.label)).toEqual(['line']);
   });
 
   test('a run that throws or rejects is failed, with the message', async () => {
@@ -580,5 +587,200 @@ describe('itemTimeoutMs', () => {
     expect(itemTimeoutMs({ maxDurationMs: 0, durationMs: Number.NaN })).toBe(DEFAULT_ITEM_TIMEOUT_MS);
     expect(itemTimeoutMs({ maxDurationMs: -5, durationMs: 4_000 })).toBe(4_000 + ITEM_TIMEOUT_GRACE_MS);
     expect(itemTimeoutMs({ maxDurationMs: null, durationMs: null })).toBe(DEFAULT_ITEM_TIMEOUT_MS);
+  });
+});
+
+/**
+ * Stop all is a hold, not a clear (Code's rule, 2026-12): it cuts what each queue plays,
+ * puts it back at the front of its own queue, and pauses every queue that was running.
+ * Resume all resumes exactly the queues Stop all paused.
+ */
+describe('Stop all holds, Resume all restores', () => {
+  test('the cut item goes back to the front of its own queue, ahead of what waited', () => {
+    const { engine, item, queue, started, stopped } = setup();
+    const cut = engine.enqueue('media', item('clip', { video: true }));
+    engine.enqueue('media', item('next clip'));
+    engine.enqueue('alerts', item('alert'));
+    engine.stopAll();
+    expect(stopped.sort()).toEqual(['alert', 'clip']);
+    expect(queue('media').current).toBeNull();
+    expect(queue('media').waiting.map(entry => entry.label)).toEqual(['clip', 'next clip']);
+    expect(queue('alerts').waiting.map(entry => entry.label)).toEqual(['alert']);
+    // A new id: the cut play's id is in the history as stopped, and reaches nothing now.
+    const requeued = queue('media').waiting[0]!;
+    expect(requeued.id).not.toBe(cut);
+    expect(requeued.startedAt).toBeNull();
+    expect(engine.finish(cut)).toBe(false);
+    expect(started).toEqual(['clip', 'alert']);
+  });
+
+  test('pauses only queues that were running, and Resume all restores exactly those', () => {
+    const { engine, item, queue } = setup();
+    engine.pause('tts'); // Code's own pause, before Stop all
+    engine.enqueue('tts', item('held line'));
+    engine.enqueue('media', item('clip'));
+    expect(engine.stopAll()).toEqual({ held: ['alerts', 'media'] });
+    expect(['alerts', 'media', 'tts'].map(id => queue(id).paused)).toEqual([true, true, true]);
+    expect(['alerts', 'media', 'tts'].map(id => queue(id).heldByStopAll)).toEqual([true, true, false]);
+
+    expect(engine.resumeAll().sort()).toEqual(['alerts', 'media']);
+    expect(['alerts', 'media', 'tts'].map(id => queue(id).paused)).toEqual([false, false, true]);
+    expect(['alerts', 'media', 'tts'].map(id => queue(id).heldByStopAll)).toEqual([false, false, false]);
+    // Code's TTS pause still holds its line.
+    expect(queue('tts').waiting.map(entry => entry.label)).toEqual(['held line']);
+    // A second Resume all has nothing left to resume.
+    expect(engine.resumeAll()).toEqual([]);
+  });
+
+  test('the requeued item plays again on Resume all, and settles once, as played', () => {
+    const { engine, item, queue, started } = setup();
+    const settled: Array<[string, string]> = [];
+    const requeued: Array<[string, string]> = [];
+    const first = engine.enqueue('alerts', item('sub alert', {
+      onSettled: (itemId, outcome) => { settled.push([itemId, outcome]); },
+      onRequeued: (previous, next) => { requeued.push([previous, next]); },
+    }));
+    engine.stopAll();
+    // Cut, not settled: it is held, and will play.
+    expect(settled).toEqual([]);
+    const second = queue('alerts').waiting[0]!.id;
+    expect(requeued).toEqual([[first, second]]);
+    // A late ack for the cut play counts for nothing.
+    expect(engine.finish(first)).toBe(false);
+    expect(settled).toEqual([]);
+
+    engine.resumeAll();
+    expect(started).toEqual(['sub alert', 'sub alert']);
+    expect(queue('alerts').current?.id).toBe(second);
+    expect(engine.finish(second)).toBe(true);
+    expect(settled).toEqual([[second, 'played']]);
+    // History: the cut first, then the replay that played.
+    expect(queue('alerts').history.map(entry => [entry.id, entry.outcome])).toEqual([[second, 'played'], [first, 'stopped']]);
+  });
+
+  test('resuming a held queue by hand clears its mark, so Resume all leaves it alone after', () => {
+    const { engine, item, queue } = setup();
+    engine.enqueue('media', item('clip'));
+    engine.stopAll();
+    engine.resume('media');
+    expect(queue('media').heldByStopAll).toBe(false);
+    engine.pause('media'); // now Code's pause
+    expect(engine.resumeAll().sort()).toEqual(['alerts', 'tts']);
+    expect(queue('media').paused).toBe(true);
+  });
+
+  test('pausing a held queue by hand makes the pause the operator\'s', () => {
+    const { engine, queue } = setup();
+    engine.stopAll();
+    engine.pause('tts');
+    expect(queue('tts').heldByStopAll).toBe(false);
+    expect(engine.resumeAll().sort()).toEqual(['alerts', 'media']);
+    expect(queue('tts').paused).toBe(true);
+  });
+
+  test('a cut item that was paused by Code before Stop all is requeued too, and its queue stays paused', () => {
+    const { engine, item, queue } = setup();
+    engine.enqueue('media', item('playing when paused'));
+    engine.pause('media'); // pausing does not cut what plays
+    engine.stopAll();
+    expect(queue('media').current).toBeNull();
+    expect(queue('media').waiting.map(entry => entry.label)).toEqual(['playing when paused']);
+    engine.resumeAll();
+    expect(queue('media').paused).toBe(true);
+    expect(queue('media').current).toBeNull();
+  });
+
+  test('the Stop all mark is persisted through the store, and read back by a new engine', () => {
+    const store = memoryStore(['Alerts', 'Media']);
+    const marks: Array<[string, boolean]> = [];
+    const persisted: QueueStore = {
+      ...store,
+      setHeldByStopAll: (id, held) => {
+        marks.push([id, held]);
+        const row = store.rows.find(candidate => candidate.id === id);
+        if (row) row.heldByStopAll = held;
+      },
+    };
+    const engine = createPlaybackEngine({ store: persisted, timers: fakeTimers().port, log: () => {} });
+    engine.stopAll();
+    expect(marks).toEqual([['alerts', true], ['media', true]]);
+    // A restart: the new engine knows Stop all paused them.
+    const after = createPlaybackEngine({ store: persisted, timers: fakeTimers().port, log: () => {} });
+    expect(after.snapshot().queues.map(entry => entry.heldByStopAll)).toEqual([true, true]);
+    expect(after.resumeAll()).toEqual(['alerts', 'media']);
+    expect(store.rows.map(row => [row.paused, row.heldByStopAll])).toEqual([[false, false], [false, false]]);
+  });
+});
+
+/** An item that leaves for good is told once how it left; a Stop all cut is not an end. */
+describe('onSettled', () => {
+  function settling() {
+    const context = setup();
+    const settled: Array<[string, string, string | null]> = [];
+    const item = (label: string, options: Partial<PlaybackItem> = {}) => context.item(label, {
+      onSettled: (itemId, outcome, error) => { settled.push([label, outcome, error]); void itemId; },
+      ...options,
+    });
+    return { ...context, settled, item };
+  }
+
+  test('each way out is told once, after the change is announced', () => {
+    const { engine, timers, item, settled, store } = settling();
+    const played = engine.enqueue('media', item('played'));
+    engine.finish(played);
+    engine.enqueue('media', item('skipped'));
+    engine.skip('media');
+    engine.enqueue('media', item('times out', { durationMs: 1_000 }));
+    const removed = engine.enqueue('media', item('removed'));
+    engine.remove('media', removed);
+    timers.advance(1_000 + ITEM_TIMEOUT_GRACE_MS);
+    engine.enqueue('media', item('playing'));
+    engine.enqueue('media', item('cleared'));
+    engine.clear('media');
+    engine.finish(engine.snapshot().queues.find(entry => entry.id === 'media')!.current!.id);
+    engine.enqueue('alerts', item('fails', { run: () => { throw new Error('no file'); } }));
+    engine.enqueue('tts', item('in a deleted queue'));
+    engine.enqueue('tts', item('waiting in a deleted queue'));
+    store.rows.splice(store.rows.findIndex(row => row.id === 'tts'), 1);
+    engine.forgetQueue('tts');
+    expect(settled).toEqual([
+      ['played', 'played', null],
+      ['skipped', 'skipped', null],
+      ['removed', 'removed', null],
+      ['times out', 'timed_out', null],
+      ['cleared', 'cleared', null],
+      ['playing', 'played', null],
+      ['fails', 'failed', 'no file'],
+      ['waiting in a deleted queue', 'stopped', null],
+      ['in a deleted queue', 'stopped', null],
+    ]);
+  });
+
+  test('a listener that throws is logged and the queue moves on', () => {
+    const logged: string[] = [];
+    const started: string[] = [];
+    const engine = createPlaybackEngine({ store: memoryStore(['Media']), timers: fakeTimers().port, log: message => { logged.push(message); } });
+    const first = engine.enqueue('media', {
+      label: 'one', kind: 'clip', video: false, run: () => { started.push('one'); },
+      onSettled: () => { throw new Error('twitch down'); },
+    });
+    engine.enqueue('media', { label: 'two', kind: 'clip', video: false, run: () => { started.push('two'); } });
+    expect(engine.finish(first)).toBe(true);
+    expect(started).toEqual(['one', 'two']);
+    expect(logged.some(message => message.includes('"one" could not be reported'))).toBe(true);
+  });
+
+  test('setRedemption marks an item playing, waiting or finished', () => {
+    const { engine, item, queue } = setup();
+    const redemption = { id: 'r-1', status: 'pending' as const, detail: null };
+    const playing = engine.enqueue('media', item('one', { redemption, runId: 'run-1' }));
+    const waiting = engine.enqueue('media', item('two', { redemption: { ...redemption, id: 'r-2' } }));
+    expect(queue('media').current).toMatchObject({ runId: 'run-1', redemption });
+    expect(engine.setRedemption(waiting, { id: 'r-2', status: 'refunded', detail: null })).toBe(true);
+    expect(queue('media').waiting[0]!.redemption?.status).toBe('refunded');
+    engine.finish(playing);
+    expect(engine.setRedemption(playing, { id: 'r-1', status: 'fulfilled', detail: null })).toBe(true);
+    expect(queue('media').history[0]).toMatchObject({ id: playing, redemption: { status: 'fulfilled' } });
+    expect(engine.setRedemption('nope', { id: 'x', status: 'error', detail: 'x' })).toBe(false);
   });
 });

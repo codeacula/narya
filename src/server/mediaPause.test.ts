@@ -80,7 +80,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   config.dashboardToken = savedToken;
-  getPlaybackEngine().stopAll();
+  getPlaybackEngine().dropAll();
   // Leave the three seeded queues, unpaused, for whichever file shares this database next.
   freshQueues();
   clearOwnRows();
@@ -91,12 +91,12 @@ beforeEach(() => {
   clearOwnRows();
   emitted.length = 0;
   freshQueues();
-  getPlaybackEngine().stopAll();
+  getPlaybackEngine().dropAll();
   initAutomation(new RuntimeState());
 });
 
 afterEach(() => {
-  getPlaybackEngine().stopAll();
+  getPlaybackEngine().dropAll();
 });
 
 /** What Pause/Resume Media queue sends (mediaToggleCommand → services/dashboard). */

@@ -63,6 +63,8 @@ function item(overrides: Partial<PlaybackQueueItemView> = {}): PlaybackQueueItem
     viewer: null,
     expectedMs: null,
     timeoutMs: 60_000,
+    runId: null,
+    redemption: null,
     ...overrides,
   };
 }
@@ -73,7 +75,7 @@ function finished(outcome: PlaybackQueueOutcome, overrides: Partial<PlaybackQueu
 
 function queue(overrides: Partial<PlaybackQueueView> = {}): PlaybackQueueView {
   return {
-    id: 'media', name: 'Media', position: 0, paused: false, current: null, waiting: [], waitingForVideo: false,
+    id: 'media', name: 'Media', position: 0, paused: false, heldByStopAll: false, current: null, waiting: [], waitingForVideo: false,
     history: [], createdAt: '', updatedAt: '', ...overrides,
   };
 }

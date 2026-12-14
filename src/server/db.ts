@@ -956,6 +956,7 @@ const allowedMigrationTables = new Set([
   'automation_triggers',
   'apps',
   'media_assets',
+  'queues',
 ]);
 const allowedMigrationColumns = new Set([
   'account_user_id',
@@ -1004,6 +1005,7 @@ const allowedMigrationColumns = new Set([
   'max_duration_ms',
   'queue_id',
   'show_in_commands',
+  'held_by_stop_all',
 ]);
 const allowedMigrationDefinitions: Record<string, string> = {
   account_user_id: 'text',
@@ -1089,6 +1091,9 @@ const allowedMigrationDefinitions: Record<string, string> = {
   // Whether a viewer_command trigger is listed by {commands} (!commands). Default 1:
   // every existing command stays listed; the operator hides joke or secret ones.
   show_in_commands: 'integer not null default 1',
+  // Paused by Stop all rather than by the operator (playbackQueue.ts): Resume all
+  // resumes exactly these, after a restart too.
+  held_by_stop_all: 'integer not null default 0',
 };
 
 function assertMigrationIdentifier(kind: 'table' | 'column', value: string) {
@@ -1199,6 +1204,8 @@ addColumnIfMissing('automation_triggers', 'conditions_json', "text not null defa
 // install already has is listed by {commands} until the operator hides it. Other kinds
 // carry 1 and never read it.
 addColumnIfMissing('automation_triggers', 'show_in_commands', 'integer not null default 1');
+// Stop all pauses queues and marks them, so Resume all resumes only those (queues.ts).
+addColumnIfMissing('queues', 'held_by_stop_all', 'integer not null default 0');
 // One join row per existing trigger, position 0, copied from its legacy
 // action_id. `insert or ignore` is safe against a seed that already wrote a
 // join row for a trigger before this backfill runs.

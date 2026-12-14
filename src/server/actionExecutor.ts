@@ -10,7 +10,9 @@ import type {
   CounterAdjustMode,
   MediaAsset,
   OverlayTextPlayback,
+  PlaybackQueueOutcome,
   PlaybackQueuePlayPart,
+  PlaybackQueueRedemption,
   Quote,
   QuoteInput,
   RewardMedia,
@@ -94,8 +96,9 @@ export type ActionExecutorDeps = {
   broadcast?: (event: string, payload: unknown) => void;
   /** `queueItemId` is passed only for a queued run (see MediaPlayback.queueItemId). */
   playMedia?: (media: RewardMedia, actor?: string, queueItemId?: string) => void;
-  /** Resolves false when nothing was said (TTS off). Void counts as said. */
-  speakText?: (text: string, options?: { queueItemId?: string }) => Promise<boolean | void>;
+  /** Resolves false when nothing was said (TTS off, or `stillWanted` said no once the
+   *  audio was ready). Void counts as said. */
+  speakText?: (text: string, options?: { queueItemId?: string; stillWanted?: () => boolean }) => Promise<boolean | void>;
   sendChat?: (state: RuntimeState, message: string, sender: ChatSender) => Promise<unknown>;
   /** Runs an assembled request. Prompt construction lives in llmPrompt.ts. */
   askLlm?: (instructions: string, input: string, conversationKey?: string) => Promise<string>;
@@ -171,6 +174,22 @@ export type RunActionOptions = {
   source?: string;
   /** The trigger behind the run, for a queued item's detail in the queue panel. */
   trigger?: { name: string; kind: string };
+  /** The automation run (automation_runs.id) behind it, carried onto a queued item. */
+  runId?: string;
+  /** The channel-point redemption behind it, shown on a queued item. */
+  redemption?: PlaybackQueueRedemption | null;
+  /**
+   * Told how a QUEUED run's item fares (the dispatcher records the run's final outcome
+   * and settles the redemption from it). Never called for a run that did not queue.
+   */
+  queueHooks?: QueuedRunHooks;
+};
+
+export type QueuedRunHooks = {
+  /** The item left its queue for good: played, timed out, skipped, removed, … */
+  settled: (itemId: string, outcome: PlaybackQueueOutcome, error: string | null) => void;
+  /** Stop all put it back at the front of its queue under a new id. */
+  requeued?: (previousId: string, itemId: string) => void;
 };
 
 export type ActionExecutor = {
@@ -348,8 +367,10 @@ export function createActionExecutor(deps: ActionExecutorDeps): ActionExecutor {
   /**
    * Puts a prepared step on the overlay. Resolves false when nothing went out (TTS off),
    * so a queued part that never reached an overlay can be settled rather than waited on.
+   * `stillWanted` is asked once speech is synthesized, before it is sent: a queued item
+   * Stop all or Skip cut while its line was being made must not speak after the cut.
    */
-  async function playLive(output: LiveOutput, context: TemplateContext, queueItemId?: string): Promise<boolean> {
+  async function playLive(output: LiveOutput, context: TemplateContext, queueItemId?: string, stillWanted?: () => boolean): Promise<boolean> {
     const ack = queueItemId ? { queueItemId } : {};
     switch (output.kind) {
       case 'text': {
@@ -364,7 +385,8 @@ export function createActionExecutor(deps: ActionExecutorDeps): ActionExecutor {
         else play(output.media, context.actor);
         return true;
       case 'tts':
-        return (queueItemId ? await speak(output.text, ack) : await speak(output.text)) !== false;
+        if (!queueItemId) return (await speak(output.text)) !== false;
+        return (await speak(output.text, stillWanted ? { ...ack, stillWanted } : ack)) !== false;
     }
   }
 
@@ -803,7 +825,14 @@ export function createActionExecutor(deps: ActionExecutorDeps): ActionExecutor {
     if (playable.length === 0) return { actionId: action.id, status: rollUp(steps), steps, ranAt };
 
     const outputs = playable.flatMap(entry => ('live' in entry ? [entry.live] : []));
-    let cancelled = false;
+    /** The plays that were cut (Skip, Stop all), by item id: each play has its own id. */
+    const cancelled = new Set<string>();
+    /**
+     * Non-overlay steps (send_chat, adjust_counter, OBS, …) that have gone out. Stop all
+     * puts a cut item back in line to play again, and a replay must not post the chat line
+     * or bump the counter a second time: only what the viewer sees and hears plays again.
+     */
+    const sideEffectsSent = new Set<string>();
 
     /**
      * The step's overlay output at play time: the queue-time asset pick, and text
@@ -820,24 +849,28 @@ export function createActionExecutor(deps: ActionExecutorDeps): ActionExecutor {
     const start = (itemId: string) => {
       const partIds = port.parts.open(itemId, outputs.length);
       let nextPart = 0;
+      const live = () => !cancelled.has(itemId);
       const fail = (entry: QueuedStep, detail: string) => {
         console.error(`Actions: queued step ${entry.step.id} (${entry.step.type}) failed: ${detail}`);
-        port.reportError?.(itemId, `${entry.step.type}: ${detail}`);
+        if (live()) port.reportError?.(itemId, `${entry.step.type}: ${detail}`);
       };
       const runs = playable.map(async entry => {
         const partId = 'live' in entry ? partIds[nextPart++] : undefined;
         let sent = false;
         try {
           if (entry.step.delayMs > 0) await delay(entry.step.delayMs);
-          if (cancelled) return;
+          if (!live()) return;
           if ('live' in entry) {
             const output = playTimeOutput(entry);
             if (output) {
-              sent = await playLive(output, context, partId);
-              // Only speech can come back unsent: Speech is switched off in Settings.
-              if (!sent) port.reportError?.(itemId, `${entry.step.type}: not spoken, speech is turned off`);
+              sent = await playLive(output, context, partId, live);
+              // Only speech can come back unsent: Speech is switched off in Settings, or
+              // the item was cut while the line was being made.
+              if (!sent && live()) port.reportError?.(itemId, `${entry.step.type}: not spoken, speech is turned off`);
             }
           } else {
+            if (sideEffectsSent.has(entry.step.id)) return;
+            sideEffectsSent.add(entry.step.id);
             const outcome = await dispatch(entry.step, context);
             if (outcome.status === 'failed') fail(entry, outcome.detail);
           }
@@ -851,11 +884,13 @@ export function createActionExecutor(deps: ActionExecutorDeps): ActionExecutor {
       void Promise.all(runs).then(() => { port.parts.dispatched(itemId); });
     };
 
+    const hooks = options.queueHooks;
     const item: PlaybackItem = {
       run: start,
       stop: itemId => {
-        // Skip / Stop all: a step still waiting out its delay must not go out later.
-        cancelled = true;
+        // Skip / Stop all: a step of this play still waiting out its delay must not go out
+        // later. A Stop all replay runs under a new id, so it is not cancelled.
+        cancelled.add(itemId);
         port.parts.forget(itemId);
       },
       video: outputs.some(output => output.kind === 'media' && output.media.kind === 'video'),
@@ -871,6 +906,12 @@ export function createActionExecutor(deps: ActionExecutorDeps): ActionExecutor {
         ? { login: context.login || null, displayName: context.actor || null }
         : null,
       expectedMs: expectedLengthMs(playable),
+      runId: options.runId ?? null,
+      redemption: options.redemption ?? null,
+      ...(hooks ? {
+        onSettled: (itemId: string, outcome: PlaybackQueueOutcome, error: string | null) => { hooks.settled(itemId, outcome, error); },
+        onRequeued: (previousId: string, itemId: string) => { hooks.requeued?.(previousId, itemId); },
+      } : {}),
     };
 
     let itemId: string;

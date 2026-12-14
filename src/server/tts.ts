@@ -542,14 +542,19 @@ export async function getTtsVoices(): Promise<TtsVoice[]> {
  * No `force` escape hatch: the Test button used to pass one, which meant a disabled
  * module still opened a connection to the speech service. Disabled now means every
  * caller stops here.
+ *
+ * `stillWanted` is asked after synthesis, before the line goes out: a queued item that
+ * was cut (Skip, Stop all) while its audio was being made resolves false and says nothing,
+ * so a line Stop all put back in line is not heard twice.
  */
-export async function speakText(text: string, options: { queueItemId?: string } = {}): Promise<boolean> {
+export async function speakText(text: string, options: { queueItemId?: string; stillWanted?: () => boolean } = {}): Promise<boolean> {
   const settings = getTtsSettings();
   if (!settings.enabled) return false;
   if (!text.trim()) return false;
 
   const sanitized = text.trim().slice(0, MAX_TEXT_LENGTH);
   const { audio, mimeType } = await ENGINES[settings.engine].synthesize(sanitized, settings);
+  if (options.stillWanted && !options.stillWanted()) return false;
   const payload: TtsPlayback = {
     id: crypto.randomUUID(),
     audioBase64: audio.toString('base64'),

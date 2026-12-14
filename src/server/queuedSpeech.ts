@@ -4,7 +4,7 @@ import { SEEDED_QUEUE_IDS } from './queues';
 
 export type QueuedSpeechDeps = {
   port: ActionQueuePort;
-  speak: (text: string, options?: { queueItemId?: string }) => Promise<boolean>;
+  speak: (text: string, options?: { queueItemId?: string; stillWanted?: () => boolean }) => Promise<boolean>;
   log?: (message: string, error?: unknown) => void;
 };
 
@@ -21,6 +21,9 @@ export function speakInTtsQueue(
 ): void {
   const line = text.trim();
   if (!line) return;
+  // Plays that were cut (Skip, Stop all). Stop all replays the line under a new id; the
+  // cut play must not speak if its audio was still being made at the cut.
+  const cut = new Set<string>();
 
   const item: PlaybackItem = {
     label: `!tts · ${meta.login}`,
@@ -35,10 +38,11 @@ export function speakInTtsQueue(
     viewer: { login: meta.login, displayName: null },
     run: itemId => {
       const [partId] = port.parts.open(itemId, 1);
-      void speak(line, { queueItemId: partId })
+      const live = () => !cut.has(itemId);
+      void speak(line, { queueItemId: partId, stillWanted: live })
         .then(sent => {
           if (sent) return;
-          port.reportError?.(itemId, 'tts: not spoken, speech is turned off');
+          if (live()) port.reportError?.(itemId, 'tts: not spoken, speech is turned off');
           port.parts.ack(partId!);
         }, (error: unknown) => {
           log('TTS: !tts command failed:', error);
@@ -47,7 +51,10 @@ export function speakInTtsQueue(
         })
         .finally(() => { port.parts.dispatched(itemId); });
     },
-    stop: itemId => { port.parts.forget(itemId); },
+    stop: itemId => {
+      cut.add(itemId);
+      port.parts.forget(itemId);
+    },
   };
 
   try {

@@ -5,6 +5,7 @@ import {
   type PlaybackQueueItemView,
   type PlaybackQueueOutcome,
   type PlaybackQueuePlayPart,
+  type PlaybackQueueRedemption,
   type PlaybackQueuesState,
   type PlaybackQueueView,
 } from '../shared/api';
@@ -21,11 +22,16 @@ import {
  *  - A paused queue holds what arrives, and plays it in order on resume. Nothing is
  *    dropped. Pausing does not cut the item already playing.
  *  - An item ends when the overlay acknowledges it (`finish`), when the operator skips
- *    it, on Stop all, or on its timeout. The timeout is what keeps a queue from wedging
- *    when no overlay is loaded to acknowledge anything.
+ *    it, or on its timeout. The timeout is what keeps a queue from wedging when no
+ *    overlay is loaded to acknowledge anything.
+ *  - Stop all is a hold, not a clear: it pauses every queue not already paused, cuts what
+ *    each plays and puts it back at the front of its queue, so it plays again on resume.
+ *    Resume all resumes only the queues Stop all paused.
  *  - Every item that leaves a queue, played or not, goes into that queue's history with
  *    how it left (PlaybackQueueOutcome), newest first, the last 50. That is what lets the
- *    operator see that nothing is acking ("3 of the last 5 timed out").
+ *    operator see that nothing is acking ("3 of the last 5 timed out"). An item that
+ *    leaves for good is also told (`onSettled`), which is how a redeem gets fulfilled or
+ *    refunded and its run row its final outcome.
  *
  * Queue metadata (name, order, the paused switch) lives in the store, so the paused flag
  * survives a restart. The items themselves are in memory only: an item is a closure that
@@ -39,7 +45,8 @@ export type PlaybackItem = {
    *  item at once, so a broken item cannot hold its queue. */
   run: (itemId: string) => void | Promise<void>;
   /** Told when the item is cut short (skip, Stop all, its queue deleted) so it can take
-   *  itself off screen. Not called when it finishes or times out on its own. */
+   *  itself off screen. Not called when it finishes or times out on its own. After a Stop
+   *  all cut, `run` is called again (with a new id) when its queue resumes. */
   stop?: (itemId: string) => void;
   /** True when the item puts a video on screen: it takes the one video slot. */
   video: boolean;
@@ -63,6 +70,22 @@ export type PlaybackItem = {
   viewer?: { login: string | null; displayName: string | null } | null;
   /** How long it should play when every part's length is known; null otherwise. */
   expectedMs?: number | null;
+  /** The automation run this item belongs to, for the queue panel. */
+  runId?: string | null;
+  /** The redemption behind it, as of when it was queued (setRedemption updates it). */
+  redemption?: PlaybackQueueRedemption | null;
+  /**
+   * Told once, when the item leaves its queue for good, with how it left (`failed` when a
+   * part failed). Not called when Stop all cuts it, because it goes back in line then
+   * (`onRequeued`). A throw is logged and changes nothing.
+   */
+  onSettled?: (itemId: string, outcome: PlaybackQueueOutcome, error: string | null) => void;
+  /**
+   * Stop all cut it while it played and put it back at the front of its queue under a
+   * new id (`itemId`), so it plays again on resume. The old id is in the history as
+   * `stopped`, and its late acks reach nothing.
+   */
+  onRequeued?: (previousId: string, itemId: string) => void;
 };
 
 export type QueueRow = {
@@ -70,6 +93,8 @@ export type QueueRow = {
   name: string;
   position: number;
   paused: boolean;
+  /** Paused by Stop all, so Resume all may resume it. Absent reads as false. */
+  heldByStopAll?: boolean;
   createdAt: string;
   updatedAt: string;
 };
@@ -81,6 +106,11 @@ export type QueueStore = {
   get(id: string): QueueRow | null;
   /** Persists the switch; null when the queue does not exist. */
   setPaused(id: string, paused: boolean): QueueRow | null;
+  /**
+   * Persists "Stop all paused this", so Resume all still knows after a restart. A store
+   * without it (a test's) keeps the mark in the engine's memory only.
+   */
+  setHeldByStopAll?(id: string, held: boolean): void;
 };
 
 export type TimerPort = {
@@ -127,10 +157,33 @@ export type PlaybackEngine = {
   remove(queueId: string, itemId: string): RemoveResult;
   /** Drops every waiting item; the playing one keeps playing. Returns how many. */
   clear(queueId: string): number;
-  /** Stop all: end everything playing and drop everything waiting, in every queue. */
-  stopAll(): void;
+  /**
+   * Stop all, a hold (Code's rule, 2026-12): every queue that is not paused is paused
+   * (and remembered as paused by Stop all), then whatever each queue is playing is cut
+   * (`stopped` in its history, `playback:stop` to the overlays) and put back at the
+   * front of its own queue under a new id, so it plays again on resume. Waiting items
+   * stay where they are. Returns the queues it paused.
+   */
+  stopAll(): { held: string[] };
+  /**
+   * Resume all: resumes only the queues Stop all paused and are still paused, and
+   * forgets the mark. A queue the operator had paused stays paused. Returns the queues
+   * it resumed.
+   */
+  resumeAll(): string[];
+  /**
+   * End everything playing and drop everything waiting, in every queue (`stopped`), for
+   * good; nothing is requeued and no paused switch changes. What Stop all did before it
+   * became a hold; tests use it to leave the shared engine empty.
+   */
+  dropAll(): void;
   /** A queue was deleted from the store: end and drop whatever it held. */
   forgetQueue(queueId: string): void;
+  /**
+   * What Narya did with the item's redemption on Twitch, shown on the item (playing,
+   * waiting or in history). False when the id is nowhere.
+   */
+  setRedemption(itemId: string, redemption: PlaybackQueueRedemption): boolean;
   /** Re-announce after a store-only change (create, rename, reorder). */
   notify(): void;
   snapshot(): PlaybackQueuesState;
@@ -187,6 +240,8 @@ type Entry = {
   startedAt: string | null;
   timer: unknown;
   errors: string[];
+  /** The item's redemption as it stands now (setRedemption), carried onto a requeue. */
+  redemption: PlaybackQueueRedemption | null;
 };
 
 type Lane = {
@@ -221,6 +276,15 @@ export function createPlaybackEngine(deps: PlaybackEngineDeps): PlaybackEngine {
   } = deps;
 
   const lanes = new Map<string, Lane>();
+  /**
+   * Queues Stop all paused (and Resume all may resume), for a store that does not keep
+   * the mark itself. A store whose rows carry `heldByStopAll` (the SQLite one) is the
+   * truth, so a restart or a reset table never leaves a stale mark here.
+   */
+  const held = new Set<string>();
+  const isHeld = (row: QueueRow): boolean => row.paused && (row.heldByStopAll ?? held.has(row.id));
+  /** Items that left for good during this operation, told once it is done. */
+  let settled: Array<{ entry: Entry; outcome: PlaybackQueueOutcome; error: string | null }> = [];
   let seq = 0;
   let depth = 0;
   let dirty = false;
@@ -236,10 +300,23 @@ export function createPlaybackEngine(deps: PlaybackEngineDeps): PlaybackEngine {
     return found;
   }
 
+  function markHeld(queueId: string, value: boolean) {
+    if (value) held.add(queueId);
+    else held.delete(queueId);
+    try {
+      store.setHeldByStopAll?.(queueId, value);
+    } catch (error) {
+      log('Playback queues: could not save the Stop all mark:', error);
+    }
+    dirty = true;
+  }
+
   /**
    * Every public operation runs inside this, so the state is announced once, after the
    * whole operation (and the starts it caused) — and so a `run()` that reports its own
-   * item finished from inside the start does not announce a half-done state.
+   * item finished from inside the start does not announce a half-done state. Items that
+   * left for good are told (onSettled) after the announcement, so a listener sees the
+   * finished state and can act on the engine again.
    */
   function operate<T>(fn: () => T): T {
     depth++;
@@ -257,6 +334,17 @@ export function createPlaybackEngine(deps: PlaybackEngineDeps): PlaybackEngine {
           log('Playback queues: change listener failed:', error);
         }
       }
+      if (depth === 0 && settled.length > 0) {
+        const told = settled;
+        settled = [];
+        for (const { entry, outcome, error } of told) {
+          try {
+            entry.item.onSettled?.(entry.id, outcome, error);
+          } catch (caught) {
+            log(`Playback queues: the end of "${entry.item.label}" could not be reported:`, caught);
+          }
+        }
+      }
     }
   }
 
@@ -267,16 +355,22 @@ export function createPlaybackEngine(deps: PlaybackEngineDeps): PlaybackEngine {
     return false;
   }
 
-  function remember(target: Lane, entry: Entry, outcome: PlaybackQueueOutcome, error: string | null = null) {
+  /**
+   * Into the history, newest first. `final` (every ending but a Stop all cut, which puts
+   * the item back in line) also queues the item's onSettled for the end of the operation.
+   */
+  function remember(target: Lane, entry: Entry, outcome: PlaybackQueueOutcome, error: string | null = null, final = true) {
     const errors = error ? [...entry.errors, error] : entry.errors;
+    const joined = errors.length > 0 ? errors.join(' · ') : null;
     target.history.unshift({
       ...view(entry),
       finishedAt: now().toISOString(),
       outcome,
-      error: errors.length > 0 ? errors.join(' · ') : null,
+      error: joined,
     });
     if (target.history.length > PLAYBACK_QUEUE_HISTORY_LIMIT) target.history.length = PLAYBACK_QUEUE_HISTORY_LIMIT;
     dirty = true;
+    if (final) settled.push({ entry, outcome, error: joined });
   }
 
   /**
@@ -289,13 +383,14 @@ export function createPlaybackEngine(deps: PlaybackEngineDeps): PlaybackEngine {
     return ending;
   }
 
-  function end(target: Lane, ending: Ending, error: string | null = null) {
+  /** `final` false: a Stop all cut, which puts the item back in line (see stopAll). */
+  function end(target: Lane, ending: Ending, error: string | null = null, final = true) {
     const entry = target.current;
     if (!entry) return;
     timers.clear(entry.timer);
     target.current = null;
     dirty = true;
-    remember(target, entry, outcomeOf(entry, ending), error);
+    remember(target, entry, outcomeOf(entry, ending), error, final);
     const cut = ending === 'skipped' || ending === 'stopped';
     // Ending frees a queue (and maybe the video slot): if a pump is running, go round again.
     if (pumping) pumpAgain = true;
@@ -398,6 +493,8 @@ export function createPlaybackEngine(deps: PlaybackEngineDeps): PlaybackEngine {
       viewer: item.viewer ? { ...item.viewer } : null,
       expectedMs: positive(item.expectedMs),
       timeoutMs: itemTimeoutMs(item),
+      runId: item.runId ?? null,
+      redemption: entry.redemption ? { ...entry.redemption } : null,
     };
   }
 
@@ -411,6 +508,7 @@ export function createPlaybackEngine(deps: PlaybackEngineDeps): PlaybackEngine {
         name: row.name,
         position: row.position,
         paused: row.paused,
+        heldByStopAll: isHeld(row),
         current: state?.current ? view(state.current) : null,
         waiting: (state?.waiting ?? []).map(view),
         waitingForVideo: Boolean(!row.paused && head?.item.video && !state?.current && busy),
@@ -434,6 +532,7 @@ export function createPlaybackEngine(deps: PlaybackEngineDeps): PlaybackEngine {
           startedAt: null,
           timer: null,
           errors: [],
+          redemption: item.redemption ? { ...item.redemption } : null,
         };
         lane(queueId).waiting.push(entry);
         dirty = true;
@@ -467,6 +566,8 @@ export function createPlaybackEngine(deps: PlaybackEngineDeps): PlaybackEngine {
           store.setPaused(queueId, true);
           dirty = true;
         }
+        // The operator pausing it makes the pause theirs: Resume all leaves it alone.
+        if (row.heldByStopAll || held.has(queueId)) markHeld(queueId, false);
         return true;
       });
     },
@@ -479,6 +580,7 @@ export function createPlaybackEngine(deps: PlaybackEngineDeps): PlaybackEngine {
           store.setPaused(queueId, false);
           dirty = true;
         }
+        if (row.heldByStopAll || held.has(queueId)) markHeld(queueId, false);
         return true;
       });
     },
@@ -519,6 +621,60 @@ export function createPlaybackEngine(deps: PlaybackEngineDeps): PlaybackEngine {
     },
 
     stopAll() {
+      return operate(() => {
+        // Pause first: nothing may start in the gap between cutting one item and the next.
+        const paused: string[] = [];
+        for (const row of store.list()) {
+          if (row.paused) continue;
+          store.setPaused(row.id, true);
+          markHeld(row.id, true);
+          paused.push(row.id);
+        }
+        // Cut what each queue plays and put it back at the front under a new id: the old
+        // id is `stopped` in the history and told to stop on the overlays (onCut), so its
+        // late acks and its in-flight output reach nothing, and the replay starts clean.
+        for (const target of lanes.values()) {
+          const cut = target.current;
+          if (!cut) continue;
+          end(target, 'stopped', null, false);
+          const again: Entry = {
+            id: newId(),
+            seq: cut.seq,
+            item: cut.item,
+            enqueuedAt: cut.enqueuedAt,
+            startedAt: null,
+            timer: null,
+            errors: [],
+            redemption: cut.redemption,
+          };
+          target.waiting.unshift(again);
+          try {
+            cut.item.onRequeued?.(cut.id, again.id);
+          } catch (error) {
+            log(`Playback queues: requeueing "${cut.item.label}" could not be reported:`, error);
+          }
+        }
+        return { held: paused };
+      });
+    },
+
+    resumeAll() {
+      return operate(() => {
+        const resumed: string[] = [];
+        for (const row of store.list()) {
+          const marked = row.heldByStopAll || held.has(row.id);
+          if (!marked) continue;
+          const wasHeld = isHeld(row);
+          markHeld(row.id, false);
+          if (!wasHeld) continue;
+          store.setPaused(row.id, false);
+          resumed.push(row.id);
+        }
+        return resumed;
+      });
+    },
+
+    dropAll() {
       operate(() => {
         // Empty every queue before ending anything, so ending one item cannot start the
         // next in line.
@@ -535,15 +691,42 @@ export function createPlaybackEngine(deps: PlaybackEngineDeps): PlaybackEngine {
 
     forgetQueue(queueId) {
       operate(() => {
+        held.delete(queueId);
         const target = lanes.get(queueId);
         if (!target) {
           dirty = true;
           return;
         }
+        // Gone for good: each item is told (onSettled), though the history goes with it.
+        const dropped = target.waiting;
         target.waiting = [];
+        for (const entry of dropped) remember(target, entry, 'stopped');
         end(target, 'stopped');
         lanes.delete(queueId);
         dirty = true;
+      });
+    },
+
+    setRedemption(itemId, redemption) {
+      return operate(() => {
+        for (const target of lanes.values()) {
+          const entry = target.current?.id === itemId
+            ? target.current
+            : target.waiting.find(candidate => candidate.id === itemId);
+          if (entry) {
+            entry.redemption = { ...redemption };
+            dirty = true;
+            return true;
+          }
+          // Newest first: the latest record under this id is the one to mark.
+          const finished = target.history.find(candidate => candidate.id === itemId);
+          if (finished) {
+            finished.redemption = { ...redemption };
+            dirty = true;
+            return true;
+          }
+        }
+        return false;
       });
     },
 

@@ -26,11 +26,12 @@ type Row = {
   name: string;
   position: number;
   paused: number;
+  heldByStopAll: number;
   createdAt: string;
   updatedAt: string;
 };
 
-const SELECT = 'select id, name, position, paused, created_at as createdAt, updated_at as updatedAt from queues';
+const SELECT = 'select id, name, position, paused, held_by_stop_all as heldByStopAll, created_at as createdAt, updated_at as updatedAt from queues';
 const selectAll = db.prepare(`${SELECT} order by position, created_at, id`);
 const selectOne = db.prepare(`${SELECT} where id = ?`);
 const selectByName = db.prepare(`${SELECT} where name = ? collate nocase`);
@@ -38,12 +39,13 @@ const selectMaxPosition = db.prepare('select max(position) as position from queu
 const selectCount = db.prepare('select count(*) as count from queues');
 const insertRow = db.prepare('insert into queues (id, name, position, paused, created_at, updated_at) values (?, ?, ?, 0, ?, ?)');
 const updatePaused = db.prepare('update queues set paused = ?, updated_at = ? where id = ?');
+const updateHeld = db.prepare('update queues set held_by_stop_all = ? where id = ?');
 const updateName = db.prepare('update queues set name = ?, updated_at = ? where id = ?');
 const updatePosition = db.prepare('update queues set position = ?, updated_at = ? where id = ?');
 const deleteRow = db.prepare('delete from queues where id = ?');
 
 function toQueue(row: Row): QueueRow {
-  return { ...row, paused: row.paused === 1 };
+  return { ...row, paused: row.paused === 1, heldByStopAll: row.heldByStopAll === 1 };
 }
 
 function requireQueue(id: string): QueueRow {
@@ -74,6 +76,9 @@ export const queueStore: QueueStore = {
   setPaused: (id, paused) => {
     updatePaused.run(paused ? 1 : 0, new Date().toISOString(), id);
     return queueStore.get(id);
+  },
+  setHeldByStopAll: (id, held) => {
+    updateHeld.run(held ? 1 : 0, id);
   },
 };
 
@@ -392,6 +397,14 @@ export function registerQueueRoutes(app: express.Express, options: QueueRouteOpt
 
   app.post('/api/queues/:id/resume', handle<{ id: string }>((request, response) => {
     if (!current().resume(request.params.id)) throw new HttpRouteError(404, 'Queue not found.');
+    reply(response);
+  }));
+
+  // Resume all: only the queues Stop all paused (POST /api/media/stop). A queue the
+  // operator paused stays paused. No POST route takes /api/queues/:id, so this path
+  // cannot be read as a queue id.
+  app.post('/api/queues/resume-all', handle((_request, response) => {
+    current().resumeAll();
     reply(response);
   }));
 

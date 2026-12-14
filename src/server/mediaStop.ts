@@ -1,27 +1,34 @@
 import type express from 'express';
-import type { MediaStop } from '../shared/api';
+import type { MediaStop, StopAllResult } from '../shared/api';
 import type { PlaybackEngine } from './playbackQueue';
 import { getPlaybackEngine } from './queues';
 import { broadcast } from './realtime';
 
 /**
- * "Stop all": the one way to cut media that is already playing on stream.
+ * "Stop all": the one way to cut media that is already playing on stream. A hold, not a
+ * clear (Code's rule, 2026-12).
  *
- * Two halves. The playback queues (playbackQueue.ts) end whatever is playing in every
- * queue and drop everything waiting, so nothing queued starts a moment after the stop;
- * each queue's paused switch is left as it was; every item it cut also gets its own
- * `playback:stop`. Then `media:stop` tells `/overlay/sounds` to pause every sound and TTS
- * line it started and `/overlay/clips` to stop everything it is playing, including a
- * video waiting for the screen. Nothing is stored: a source that loads after the stop has
- * nothing to stop, and a restart has nothing to restore.
+ * Two halves. The playback queues (playbackQueue.ts) pause every queue that is not paused
+ * already (and remember that Stop all paused it), cut what each queue is playing, and
+ * put that item back at the front of its queue, so it plays again from the start on
+ * Resume all. Waiting items stay held. Every item it cut gets its own `playback:stop`.
+ * Then `media:stop` tells `/overlay/sounds` to pause every sound and TTS line it started
+ * and `/overlay/clips` to stop everything it is playing, including a video waiting for
+ * the screen: that is what stops output no queue owns (tablet pads, Settings tests).
  *
- * Anything an Action schedules after the stop (a step with a later `delayMs`) still runs.
+ * A cut item is never fulfilled or refunded on Twitch here: it is held, and it settles
+ * when it plays (or is skipped, removed or cleared) later. Resume all
+ * (POST /api/queues/resume-all) resumes only the queues Stop all paused.
+ *
+ * Anything an Action schedules after the stop outside a queue (a step with a later
+ * `delayMs` on an Action with no queue) still runs.
  */
-export function stopAllMedia(nowMs = Date.now(), engine: PlaybackEngine = getPlaybackEngine()): MediaStop {
-  engine.stopAll();
+export function stopAllMedia(nowMs = Date.now(), engine: PlaybackEngine = getPlaybackEngine()): StopAllResult {
+  const { held } = engine.stopAll();
   const payload: MediaStop = { stoppedAt: new Date(nowMs).toISOString() };
+  // The overlays get only the timestamp: queue names and items are operator detail.
   broadcast('media:stop', payload);
-  return payload;
+  return { ...payload, held, queues: engine.snapshot() };
 }
 
 /**

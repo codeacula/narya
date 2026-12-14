@@ -558,3 +558,114 @@ describe('estimateSpeechMs', () => {
     expect(estimateSpeechMs('one two three')).toBe(3_000 + 3 * 400);
   });
 });
+
+/**
+ * Stop all is a hold: the item it cuts goes back to the front of its queue and plays
+ * again on Resume all. Only what the viewer sees and hears replays; a chat line or a
+ * counter bump that already went out does not go out twice.
+ */
+describe('a queued Action that Stop all cuts', () => {
+  test('replays its overlay output on resume, under new ack ids, and acks once', async () => {
+    add(action('Sub alert', 'alerts', [text('{actor} subscribed!'), media('cheer')]));
+    const result = await executor.runAction('Sub alert', { actor: 'Ada', login: 'ada' });
+    await settle();
+    const first = result.queued!.itemId;
+    expect(out.map(entry => entry.part)).toEqual([`${first}-p1`, `${first}-p2`]);
+
+    engine.stopAll();
+    const second = waiting('alerts')[0]!.id;
+    expect(second).not.toBe(first);
+    // The cut play's parts are forgotten: a late ack from the overlay reaches nothing.
+    expect(parts.ack(`${first}-p1`)).toBe(false);
+    expect(playing('alerts')).toBeNull();
+
+    engine.resumeAll();
+    await settle();
+    expect(out.slice(2).map(entry => [entry.event, entry.what, entry.part])).toEqual([
+      ['overlay:text', 'Ada subscribed!', `${second}-p1`],
+      ['media:play', '/sounds/cheer.mp3', `${second}-p2`],
+    ]);
+    ackAll(entry => entry.part?.startsWith(second) ?? false);
+    await settle();
+    const history = engine.snapshot().queues.find(queue => queue.id === 'alerts')!.history;
+    expect(history.map(entry => [entry.id, entry.outcome])).toEqual([[second, 'played'], [first, 'stopped']]);
+  });
+
+  test('does not send a chat line or bump a counter a second time', async () => {
+    add(action('Death', 'alerts', [
+      step('adjust_counter', { counterId: 'counter-deaths', mode: 'add', amountTemplate: '1' }),
+      chat('Deaths: {counter:deaths}'),
+      text('Deaths: {counter:deaths}'),
+    ]));
+    await executor.runAction('Death', {});
+    await settle();
+    expect(counters.deaths).toBe(42);
+    expect(chatSent).toHaveLength(1);
+
+    engine.stopAll();
+    engine.resumeAll();
+    await settle();
+    expect(counters.deaths).toBe(42);
+    expect(chatSent).toHaveLength(1);
+    // The banner shows again, rendered at its new play time.
+    expect(out.filter(entry => entry.event === 'overlay:text').map(entry => entry.what)).toEqual(['Deaths: 42', 'Deaths: 42']);
+  });
+
+  test('a delayed step of the cut play never goes out, and the replay plays it once', async () => {
+    add(action('Raid alert', 'alerts', [text('Raid!'), media('cheer', 2_000), chat('Welcome raiders')]));
+    // The chat line is delayed too, so it has not gone out when Stop all cuts.
+    actions.get('Raid alert')!.steps[2]!.delayMs = 2_000;
+    await executor.runAction('Raid alert', {});
+    await settle();
+    expect(out.map(entry => entry.event)).toEqual(['overlay:text']);
+
+    engine.stopAll();
+    // The cut play's delays end now: nothing of it may go out.
+    await elapseDelays();
+    expect(out.map(entry => entry.event)).toEqual(['overlay:text']);
+    expect(chatSent).toEqual([]);
+
+    engine.resumeAll();
+    await settle();
+    await elapseDelays();
+    expect(out.map(entry => entry.event)).toEqual(['overlay:text', 'overlay:text', 'media:play']);
+    expect(chatSent).toEqual(['Welcome raiders']);
+  });
+
+  test('a TTS line cut while it was being made is not spoken after the cut', async () => {
+    let finishSynthesis: () => void = () => {};
+    const spoken: string[] = [];
+    executor = createActionExecutor({
+      state: new RuntimeState(),
+      queue: port,
+      resolveMedia: id => ASSETS[id] ?? null,
+      loadAction: id => actions.get(id) ?? null,
+      broadcast: () => {},
+      // Like tts.ts: synthesis takes a while, then `stillWanted` decides.
+      speakText: async (line, options) => {
+        await new Promise<void>(resolve => { finishSynthesis = resolve; });
+        if (options?.stillWanted && !options.stillWanted()) return false;
+        spoken.push(`${line} (${options?.queueItemId})`);
+        return true;
+      },
+      delay: ms => new Promise<void>(resolve => { pendingDelays.push({ ms, resolve }); }),
+    });
+    add(action('TTS redeem', 'tts', [speech('{input}')]));
+    const result = await executor.runAction('TTS redeem', { input: 'hello there' });
+    await settle();
+    engine.stopAll();
+    finishSynthesis();
+    await settle();
+    expect(spoken).toEqual([]);
+    // No "speech is turned off" error for the cut play: it was cut, not refused.
+    expect(reported).toEqual([]);
+
+    engine.resumeAll();
+    await settle();
+    finishSynthesis();
+    await settle();
+    const replay = engine.snapshot().queues.find(queue => queue.id === 'tts')!.current!.id;
+    expect(replay).not.toBe(result.queued!.itemId);
+    expect(spoken).toEqual([`hello there (${replay}-p1)`]);
+  });
+});

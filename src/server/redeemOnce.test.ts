@@ -46,7 +46,7 @@ beforeEach(() => {
   // earlier file left in the queues table would otherwise decide createAction's default
   // queue, and an unacked queued item would hold the next banner. getPlaybackEngine()
   // comes first because creating the engine seeds the queues.
-  getPlaybackEngine().stopAll();
+  getPlaybackEngine().dropAll();
   db.exec('delete from queues');
   emitted.length = 0;
 
@@ -68,7 +68,7 @@ beforeEach(() => {
 
 // Every other file expects the three seeded queues: put them back.
 afterAll(() => {
-  getPlaybackEngine().stopAll();
+  getPlaybackEngine().dropAll();
   db.exec("delete from schema_migrations where id = 'seed-playback-queues'");
   seedPlaybackQueues();
 });

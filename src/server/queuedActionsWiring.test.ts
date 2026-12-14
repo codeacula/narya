@@ -41,18 +41,18 @@ describe('a queued Action through the real automation wiring', () => {
     db.exec('delete from queues');
     db.exec("delete from schema_migrations where id = 'seed-playback-queues'");
     seedPlaybackQueues();
-    getPlaybackEngine().stopAll();
+    getPlaybackEngine().dropAll();
     initAutomation(new RuntimeState());
   });
 
   afterEach(() => {
-    getPlaybackEngine().stopAll();
+    getPlaybackEngine().dropAll();
   });
 
   // Other files share this in-memory database and the one real engine: leave no Action
   // (it would count as "in use" for a queue) and nothing playing or waiting behind us.
   afterAll(() => {
-    getPlaybackEngine().stopAll();
+    getPlaybackEngine().dropAll();
     clearOwnRows();
   });
 

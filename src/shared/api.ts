@@ -85,6 +85,17 @@ export type MediaStop = {
 };
 
 /**
+ * POST /api/media/stop's answer (operator-only; the overlays get only `MediaStop`). Stop
+ * all is a hold: what each queue was playing went back to the front of it, and every
+ * queue that was not already paused is paused. `held` names the queues Stop all paused,
+ * the ones Resume all (POST /api/queues/resume-all) will resume.
+ */
+export type StopAllResult = MediaStop & {
+  held: string[];
+  queues: PlaybackQueuesState;
+};
+
+/**
  * `playback:stop` (an overlay event): a playback queue cut this item short (Skip, Stop
  * all, its queue deleted). Each overlay stops only what it is playing for that item,
  * matched against the `queueItemId` it was handed (the item id or one of its part ids,
@@ -141,6 +152,35 @@ export type PlaybackQueueItemView = {
   expectedMs: number | null;
   /** How long the engine waits for the overlay to report it done, from its start. */
   timeoutMs: number;
+  /**
+   * The automation run (`automation_runs.id`) this item is the queued half of, when a
+   * trigger fired it. The run row lists the item's id back (`queue_item_ids`).
+   */
+  runId: string | null;
+  /** The channel-point redemption behind it, and what Narya did about its status. */
+  redemption: PlaybackQueueRedemption | null;
+};
+
+/**
+ * What Narya did with a queued redeem's Twitch status (redemptionStatus.ts):
+ * - `pending`: Narya's reward; it is marked when the item ends
+ * - `fulfilled`: it played, and Twitch has it FULFILLED
+ * - `refunded`: it was skipped, removed, cleared or failed, and Twitch CANCELED it (the
+ *   viewer got the points back)
+ * - `unconfirmed`: it timed out (no overlay reported it), so it was left UNFULFILLED in
+ *   Twitch's request queue for the operator to judge
+ * - `untouched`: not a reward Narya created (Twitch lets only the creating app change
+ *   it), or Twitch had already fulfilled it (the reward skips the request queue)
+ * - `error`: Narya asked Twitch and it refused or failed (`detail` says why); playback
+ *   was not affected
+ */
+export type PlaybackQueueRedemptionStatus = 'pending' | 'fulfilled' | 'refunded' | 'unconfirmed' | 'untouched' | 'error';
+
+export type PlaybackQueueRedemption = {
+  /** Twitch's redemption id (EventSub `event.id`). */
+  id: string;
+  status: PlaybackQueueRedemptionStatus;
+  detail: string | null;
 };
 
 /**
@@ -150,7 +190,9 @@ export type PlaybackQueueItemView = {
  * - `skipped`: the operator skipped it while it played
  * - `removed`: the operator removed it while it waited
  * - `cleared`: the operator cleared the queue while it waited
- * - `stopped`: Stop all
+ * - `stopped`: Stop all cut it while it played. It went back to the front of its queue
+ *   (under a new id) and plays again when the queue is resumed, so this is not where it
+ *   ended. A deleted queue's items also end `stopped`, for good.
  * - `failed`: it could not start, or a part failed to play (`error` says why)
  */
 export type PlaybackQueueOutcome = 'played' | 'timed_out' | 'skipped' | 'removed' | 'cleared' | 'stopped' | 'failed';
@@ -171,6 +213,11 @@ export type PlaybackQueueView = {
   name: string;
   position: number;
   paused: boolean;
+  /**
+   * Paused by Stop all (not by the operator): Resume all resumes it. Resuming it on its
+   * own clears this. A queue the operator had paused before Stop all is never this.
+   */
+  heldByStopAll: boolean;
   /** What is playing now, or null. */
   current: PlaybackQueueItemView | null;
   /** Oldest first: the next to play is waiting[0]. */
