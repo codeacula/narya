@@ -20,6 +20,12 @@ import { isLoginIgnored } from './viewerIdentity';
 let twitchRoomId: string | null = null;
 let runtimeState: RuntimeState | null = null;
 
+/** The state chat reads the bot's login from (and tells the bot's role). connectTwitchChat
+ *  sets it; tests set it without connecting to Twitch. */
+export function setChatRuntimeState(state: RuntimeState | null) {
+  runtimeState = state;
+}
+
 const insertChat = db.prepare(`
   insert or ignore into chat_messages
     (
@@ -260,8 +266,12 @@ export function handleChatMessage(
   // The chat client is anonymous, so messages from Narya's own bot carry no
   // self-flag. Bot messages sent via Helix arrive here as ordinary chat; skip
   // command dispatch for them so replies can't re-enter their own commands
-  // (loop guard).
-  if (runtimeState?.twitchBotLogin && username === runtimeState.twitchBotLogin) return;
+  // (loop guard). Their badges say whether the bot is a mod/VIP here, which is what
+  // sets how fast it may chat (chatPacer.ts).
+  if (runtimeState?.twitchBotLogin && username === runtimeState.twitchBotLogin) {
+    runtimeState.noteBotChatRole(getRoleFromBadges(badgesRecord));
+    return;
+  }
 
   const ttsMatch = /^!tts\s+(.+)/i.exec(message.trim());
   if (ttsMatch?.[1]) {
@@ -368,7 +378,7 @@ export function handleChatClear(channel: string) {
 }
 
 export function connectTwitchChat(state: RuntimeState) {
-  runtimeState = state;
+  setChatRuntimeState(state);
   joinedChannel = getTwitchChannel();
   // connect() is fire-and-forget: Twurple reconnects on its own and reports
   // failures through onDisconnect (registered once at module level above).

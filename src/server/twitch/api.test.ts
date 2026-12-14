@@ -4,6 +4,7 @@ import type { AddressInfo } from 'node:net';
 import { reloadAppConfig, saveAppConfig } from '../appConfig';
 import { db } from '../db';
 import { HttpRouteError } from '../http';
+import { createChatPacer, type ChatPacer } from '../chatPacer';
 import { RuntimeState } from '../runtime';
 import type { TwitchUserToken } from '../runtime';
 import { resetTwitchIdentityCache } from '../twitchIdentity';
@@ -1120,6 +1121,33 @@ describe('sendTwitchChatMessage', () => {
     const call = fetchCalls.find((c) => c.url.pathname === '/helix/chat/messages')!;
     expect(call.method).toBe('POST');
     expect(JSON.parse(call.body!).sender_id).toBe('botid');
+  });
+
+  test('bot lines go through the pacer: 18 reach Twitch, the 19th waits and is dropped as not sent (429)', async () => {
+    seedBotToken(state, REQUIRED_TWITCH_BOT_OAUTH_SCOPES);
+    state.broadcasterId = 'bid';
+    state.twitchBotSenderId = 'botid';
+    // The real pacer waits 10 s before dropping; a short wait keeps the test quick.
+    (state as { botChatPacer: ChatPacer }).botChatPacer = createChatPacer({ maxWaitMs: 50, log: () => {} });
+    installFetch(({ url }) => (url.pathname === '/helix/chat/messages' ? jsonResponse({ data: [{ message_id: 'm', is_sent: true }] }) : null));
+    for (let i = 0; i < 18; i++) await sendTwitchChatMessage(state, `line ${i}`, 'bot');
+    expect(fetchCalls.filter(c => c.url.pathname === '/helix/chat/messages')).toHaveLength(18);
+
+    const err = await catchError(() => sendTwitchChatMessage(state, 'line 19', 'bot'));
+    expect(err).toBeInstanceOf(HttpRouteError);
+    expect(err.status).toBe(429);
+    expect(err.message).toContain('Not sent');
+    expect(fetchCalls.filter(c => c.url.pathname === '/helix/chat/messages')).toHaveLength(18);
+  });
+
+  test('lines sent as the broadcaster (not the bot) are not paced by the bot pacer', async () => {
+    seedUserToken(state, ['user:write:chat']);
+    state.broadcasterId = 'bid';
+    state.twitchSenderId = 'uid';
+    (state as { botChatPacer: ChatPacer }).botChatPacer = createChatPacer({ maxWaitMs: 50, log: () => {} });
+    installFetch(({ url }) => (url.pathname === '/helix/chat/messages' ? jsonResponse({ data: [{ message_id: 'm', is_sent: true }] }) : null));
+    for (let i = 0; i < 20; i++) await sendTwitchChatMessage(state, `line ${i}`, 'user');
+    expect(fetchCalls.filter(c => c.url.pathname === '/helix/chat/messages')).toHaveLength(20);
   });
 });
 

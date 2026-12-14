@@ -9,6 +9,7 @@ import { parseTwitchGameId } from '../streamCategories';
 import { mergeTagSuggestions, normalizeTag, normalizeTags, recordTagHistory, suggestTagHistory } from '../tags';
 import { onCategorySignal } from '../categoryModules';
 import { commitWindDownRebase, rebaseWindDownTitle } from '../windDown';
+import { ChatLineDroppedError } from '../chatPacer';
 import {
   getTwitchBotAccessToken,
   getTwitchAuthStatus,
@@ -557,6 +558,17 @@ export async function sendTwitchChatMessage(
     if (resolvedUser?.login) state.twitchBotLogin = resolvedUser.login.toLowerCase();
   } else {
     state.twitchSenderId = senderId;
+  }
+
+  // Every bot line waits for a slot under Twitch's chat limit (chatPacer.ts); one that
+  // waited too long is dropped (logged there) and reported as not sent.
+  if (credentials.senderIdKey === 'bot') {
+    try {
+      await state.botChatPacer.acquire(`a bot line ("${trimmedMessage.slice(0, 60)}${trimmedMessage.length > 60 ? '…' : ''}")`);
+    } catch (error) {
+      if (error instanceof ChatLineDroppedError) throw new HttpRouteError(429, error.message);
+      throw error;
+    }
   }
 
   const res = await twitchFetch('https://api.twitch.tv/helix/chat/messages', {

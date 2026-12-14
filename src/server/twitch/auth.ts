@@ -171,6 +171,8 @@ function persistTwitchToken(
     state.runtimeBotToken = token;
     state.twitchBotSenderId = null;
     state.twitchBotLogin = null;
+    // Possibly another account: the chat pacer assumes an ordinary one until its next line.
+    state.twitchBotChatRole = null;
   } else {
     state.runtimeUserToken = token;
     state.twitchSenderId = null;

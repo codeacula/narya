@@ -1,4 +1,5 @@
 import { EVENTSUB_DEFAULT_KEEPALIVE_MS } from '../shared/constants';
+import { botChatLimitForRole, createChatPacer, type ChatPacer } from './chatPacer';
 
 export type TwitchUserToken = {
   accessToken: string;
@@ -57,6 +58,14 @@ export class RuntimeState {
   twitchSenderLogin: string | null = null;
   twitchBotSenderId: string | null = null;
   twitchBotLogin: string | null = null;
+  /**
+   * The bot's role in the channel, as the badges on its own chat lines say (chat.ts reads
+   * them as they echo back). Null until the bot's first line after a boot or a channel
+   * change: the pacer then assumes an ordinary account.
+   */
+  twitchBotChatRole: string | null = null;
+  /** Paces every line the bot sends (chatPacer.ts): 18 per 30 s, 90 as mod/VIP/broadcaster. */
+  readonly botChatPacer: ChatPacer = createChatPacer({ limit: () => botChatLimitForRole(this.twitchBotChatRole) });
   eventSubKeepaliveMs = EVENTSUB_DEFAULT_KEEPALIVE_MS;
   eventSubKeepaliveTimer: ReturnType<typeof setTimeout> | null = null;
   eventSubError: string | null = null;
@@ -74,8 +83,17 @@ export class RuntimeState {
     this.twitchAdScheduleCache = null;
   }
 
+  /** The bot's badges on a line it sent: its role decides its chat limit. */
+  noteBotChatRole(role: string | null) {
+    const before = botChatLimitForRole(this.twitchBotChatRole);
+    this.twitchBotChatRole = role;
+    if (botChatLimitForRole(role) > before) this.botChatPacer.refresh();
+  }
+
   clearTwitchChannelState() {
     this.broadcasterId = null;
+    // A role in the old channel says nothing about the new one.
+    this.twitchBotChatRole = null;
     this.clearTwitchCaches();
   }
 
@@ -90,6 +108,7 @@ export class RuntimeState {
     this.runtimeBotToken = null;
     this.twitchBotSenderId = null;
     this.twitchBotLogin = null;
+    this.twitchBotChatRole = null;
   }
 
   clearEventSubSocket() {

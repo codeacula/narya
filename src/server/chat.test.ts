@@ -1,13 +1,16 @@
-import { beforeEach, describe, expect, test } from 'bun:test';
+import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import {
   handleBan,
   handleChatClear,
   handleChatMessage,
   handleMessageDeleted,
   handleTimeout,
+  setChatRuntimeState,
   type ChatMessageInfo,
 } from './chat';
+import { botChatLimitForRole } from './chatPacer';
 import { db } from './db';
+import { RuntimeState } from './runtime';
 import { endActiveStreamSession, getOrStartStreamSession } from './streamSession';
 import { getTwitchChannel } from './twitchIdentity';
 
@@ -209,5 +212,25 @@ describe('chat moderation events', () => {
     const row = db.prepare('select deleted_reason as deletedReason from chat_messages where id = ?')
       .get(id) as { deletedReason: string };
     expect(row.deletedReason).toBe('ban: no reason provided');
+  });
+});
+
+describe("the bot's own chat lines set its chat limit", () => {
+  afterEach(() => { setChatRuntimeState(null); });
+
+  test('a moderator badge on the bot line raises the pacer to 90; losing it drops back to 18', () => {
+    const state = new RuntimeState();
+    state.twitchBotLogin = 'narya_bot';
+    setChatRuntimeState(state);
+    expect(state.twitchBotChatRole).toBeNull();
+    expect(botChatLimitForRole(state.twitchBotChatRole)).toBe(18);
+
+    sendMessage(`msg-${crypto.randomUUID()}`, 'narya_bot', { moderator: '1' });
+    expect(state.twitchBotChatRole).toBe('moderator');
+    expect(botChatLimitForRole(state.twitchBotChatRole)).toBe(90);
+
+    sendMessage(`msg-${crypto.randomUUID()}`, 'narya_bot', null);
+    expect(state.twitchBotChatRole).toBe('regular');
+    expect(botChatLimitForRole(state.twitchBotChatRole)).toBe(18);
   });
 });
