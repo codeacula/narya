@@ -57,7 +57,23 @@ export async function twitchFetch(url: string, options: TwitchFetchOptions): Pro
 
   const passthroughStatuses = options.passthroughStatuses ?? DEFAULT_PASSTHROUGH_STATUSES;
   const message = await readResponseError(res, options.errorMessage);
+  if (res.status === 429) throw rateLimitedError(res, message, passthroughStatuses.includes(429));
   throw new HttpRouteError(passthroughStatuses.includes(res.status) ? res.status : 502, message);
+}
+
+/**
+ * Twitch's 429 is always a 429, never the generic 502: the dashboard reads it as "on
+ * cooldown" (outwardAction.tsx) and a step's detail says what happened. A caller that
+ * listed 429 (shout-outs, whispers) keeps Twitch's own words, which already say which
+ * limit it hit; anything else gets them prefixed with "Rate limited by Twitch", plus when
+ * Twitch says the bucket refills (`Ratelimit-Reset`, epoch seconds).
+ */
+function rateLimitedError(res: Response, message: string, callerExpectsIt: boolean): HttpRouteError {
+  if (callerExpectsIt) return new HttpRouteError(429, message);
+  const resetAt = Number(res.headers.get('ratelimit-reset'));
+  const waitSeconds = Number.isFinite(resetAt) && resetAt > 0 ? Math.ceil(resetAt - Date.now() / 1000) : null;
+  const retry = waitSeconds !== null && waitSeconds > 0 ? ` Try again in ${waitSeconds} s.` : ' Try again shortly.';
+  return new HttpRouteError(429, `Rate limited by Twitch: ${message}${retry}`);
 }
 
 export async function getEventSubCredentials(state: RuntimeState): Promise<{ clientId: string; userToken: string } | null> {

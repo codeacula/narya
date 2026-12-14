@@ -178,6 +178,37 @@ describe('twitchFetch', () => {
     expect(err.status).toBe(429);
   });
 
+  test("maps Twitch's 429 to a clear rate-limited 429, not the generic 502", async () => {
+    const { twitchFetch } = await import('./api');
+    installFetch(() => jsonResponse({ error: 'Too Many Requests', status: 429, message: 'Too Many Requests' }, 429));
+    const err = await catchError(() => twitchFetch('https://api.twitch.tv/helix/test', { credentials: CREDS, errorMessage: 'x' }));
+    expect(err).toBeInstanceOf(HttpRouteError);
+    expect(err.status).toBe(429);
+    expect(err.message).toBe('Rate limited by Twitch: Too Many Requests Try again shortly.');
+  });
+
+  test('a rate-limited 429 says when Twitch refills the bucket (Ratelimit-Reset)', async () => {
+    const { twitchFetch } = await import('./api');
+    const resetAt = Math.floor(Date.now() / 1000) + 20;
+    installFetch(() => new Response(JSON.stringify({ message: 'Too Many Requests' }), {
+      status: 429,
+      headers: { 'Content-Type': 'application/json', 'Ratelimit-Reset': String(resetAt) },
+    }));
+    const err = await catchError(() => twitchFetch('https://api.twitch.tv/helix/test', { credentials: CREDS, errorMessage: 'x' }));
+    expect(err.status).toBe(429);
+    expect(err.message).toMatch(/^Rate limited by Twitch: Too Many Requests Try again in (19|20|21) s\.$/);
+  });
+
+  test('a caller that expects 429 (shout-outs) keeps Twitch\'s own words', async () => {
+    const { twitchFetch } = await import('./api');
+    installFetch(() => jsonResponse({ message: 'The broadcaster may not give a Shoutout more than once every 2 minutes.' }, 429));
+    const err = await catchError(() =>
+      twitchFetch('https://api.twitch.tv/helix/test', { credentials: CREDS, errorMessage: 'x', passthroughStatuses: [401, 403, 429] }),
+    );
+    expect(err.status).toBe(429);
+    expect(err.message).toBe('The broadcaster may not give a Shoutout more than once every 2 minutes.');
+  });
+
   test('sets Client-Id and Authorization headers and passes method through', async () => {
     const { twitchFetch } = await import('./api');
     installFetch(() => jsonResponse({}));
@@ -1042,6 +1073,16 @@ describe('sendTwitchChatMessage', () => {
     state.twitchSenderId = 'uid';
     installFetch(({ url }) => (url.pathname === '/helix/chat/messages' ? jsonResponse({ data: [{ message_id: 'mid' }] }) : null));
     expect(await sendTwitchChatMessage(state, 'hi', 'user')).toEqual({ messageId: 'mid' });
+  });
+
+  test("Twitch's 429 on a chat send reads as rate limited (429), not a 502", async () => {
+    seedUserToken(state, ['user:write:chat']);
+    state.broadcasterId = 'bid';
+    state.twitchSenderId = 'uid';
+    installFetch(({ url }) => (url.pathname === '/helix/chat/messages' ? jsonResponse({ message: 'Too Many Requests' }, 429) : null));
+    const err = await catchError(() => sendTwitchChatMessage(state, 'hi', 'user'));
+    expect(err.status).toBe(429);
+    expect(err.message).toContain('Rate limited by Twitch');
   });
 
   test('bot path 401s when no bot token is seeded', async () => {
