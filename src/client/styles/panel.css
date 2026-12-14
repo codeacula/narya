@@ -2926,14 +2926,20 @@ button.settings-item-row.is-selected .settings-item-main b { color: var(--fg-acc
 }
 .on-redeem-link {
   padding: 0; border: 0; background: transparent; cursor: pointer;
-  font: inherit; color: var(--fg-accent);
+  font: inherit; font-size: 14px; color: var(--fg-accent);
   text-decoration: underline; text-underline-offset: 2px;
 }
 .on-redeem-link:hover { color: var(--accent-fg); }
 .on-redeem-link:focus-visible { outline: 1px solid var(--gold-500); outline-offset: 2px; border-radius: var(--radius-1); }
 .on-redeem-missing { color: var(--warning-fg); font-size: 12px; }
 .on-redeem-create { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
-.on-redeem-create select { min-width: 0; max-width: 100%; }
+.on-redeem-create select {
+  min-width: 0; max-width: 100%;
+  border: 1px solid var(--border-1); border-radius: var(--radius-2);
+  background: var(--bg-void); color: var(--fg-1);
+  font: 13px var(--font-body); padding: 8px 10px;
+}
+.on-redeem-create select:focus { outline: none; border-color: var(--border-3); box-shadow: 0 0 0 3px var(--accent-soft); }
 .reward-meta-prompt {
   min-width: 0;
   max-width: 42ch;
@@ -3515,6 +3521,8 @@ button.settings-item-row.is-selected .settings-item-main b { color: var(--fg-acc
 }
 .automod-held { display: flex; flex-direction: column; gap: 8px; }
 .automod-held .automod-item { padding: 8px 10px; gap: 4px; }
+.automod-held .automod-message { font-size: 13px; line-height: 1.4; }
+.automod-held .automod-item-head strong { font-size: 13px; }
 .automod-when { margin-left: auto; font-size: 11px; color: var(--fg-3); white-space: nowrap; }
 .att-automod-body .automod-history { margin-top: 0; }
 .automod-history-message {
