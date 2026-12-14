@@ -913,6 +913,7 @@ const allowedMigrationColumns = new Set([
   'redemption_id',
   'queue_item_ids',
   'max_waiting',
+  'stream_start_ad',
 ]);
 const allowedMigrationDefinitions: Record<string, string> = {
   account_user_id: 'text',
@@ -1004,6 +1005,9 @@ const allowedMigrationDefinitions: Record<string, string> = {
   // The most items a queue holds waiting (not counting the one playing); one more is
   // dropped (playbackQueue.ts). Null = no limit. Seeded once per database (queues.ts).
   max_waiting: 'integer',
+  // Run an ad the moment Twitch says the stream is live (eventsub.ts). Default 1: it
+  // always did, before it had a switch on the Go live page.
+  stream_start_ad: 'integer not null default 1',
 };
 
 function assertMigrationIdentifier(kind: 'table' | 'column', value: string) {
@@ -1056,6 +1060,7 @@ addColumnIfMissing('app_config', 'obs_scene_prefix', "text not null default 'Sce
 addColumnIfMissing('app_config', 'sound_button_volume', 'real not null default 0.2');
 // Redis stream target for the automation event bus (see redis.ts).
 addColumnIfMissing('app_config', 'redis_url', "text not null default ''");
+addColumnIfMissing('go_live_settings', 'stream_start_ad', 'integer not null default 1');
 addColumnIfMissing('actions', 'queue_id', 'text');
 addColumnIfMissing('stream_sessions', 'discord_announce_error', 'text');
 // A failed go-live announcement used to be suppressed forever. Track how many

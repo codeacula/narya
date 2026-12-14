@@ -27,6 +27,7 @@ const getGoLiveSettingsRow = db.prepare(`
     discord_channel_id as discordChannelId,
     discord_channel_name as discordChannelName,
     discord_message as discordMessage,
+    stream_start_ad as streamStartAd,
     updated_at as updatedAt
   from go_live_settings
   where id = ?
@@ -41,9 +42,10 @@ const upsertGoLiveSettingsRow = db.prepare(`
     discord_channel_id,
     discord_channel_name,
     discord_message,
+    stream_start_ad,
     updated_at
   )
-  values (?, ?, ?, ?, ?, ?, ?, ?)
+  values (?, ?, ?, ?, ?, ?, ?, ?, ?)
   on conflict(id) do update set
     obs_scene_name = excluded.obs_scene_name,
     discord_guild_id = excluded.discord_guild_id,
@@ -51,6 +53,7 @@ const upsertGoLiveSettingsRow = db.prepare(`
     discord_channel_id = excluded.discord_channel_id,
     discord_channel_name = excluded.discord_channel_name,
     discord_message = excluded.discord_message,
+    stream_start_ad = excluded.stream_start_ad,
     updated_at = excluded.updated_at
 `);
 
@@ -70,14 +73,16 @@ function defaultDiscordMessage(): string {
 }
 
 export function getGoLiveSettings(): GoLiveSettings {
-  const row = getGoLiveSettingsRow.get(SETTINGS_ID) as GoLiveSettings | null;
-  return row ?? {
+  const row = getGoLiveSettingsRow.get(SETTINGS_ID) as (Omit<GoLiveSettings, 'streamStartAd'> & { streamStartAd: number }) | null;
+  if (row) return { ...row, streamStartAd: row.streamStartAd !== 0 };
+  return {
     obsSceneName: defaultGoLiveScene(),
     discordGuildId: '',
     discordGuildName: '',
     discordChannelId: '',
     discordChannelName: '',
     discordMessage: defaultDiscordMessage(),
+    streamStartAd: true,
     updatedAt: null,
   };
 }
@@ -94,7 +99,7 @@ function normalizeSnowflake(value: unknown, label: string): string {
   return text;
 }
 
-function normalizeGoLiveSettings(body: unknown): GoLiveSettingsUpdate {
+function normalizeGoLiveSettings(body: unknown): Required<GoLiveSettingsUpdate> {
   const value = body as Partial<GoLiveSettingsUpdate>;
   const obsSceneName = normalizeText(value.obsSceneName, 160);
   const discordGuildId = normalizeSnowflake(value.discordGuildId, 'Discord server');
@@ -104,6 +109,9 @@ function normalizeGoLiveSettings(body: unknown): GoLiveSettingsUpdate {
   if (!obsSceneName) throw new HttpRouteError(400, 'OBS starting scene is required.');
   if (!discordMessage) throw new HttpRouteError(400, 'Discord announcement message is required.');
   if (discordMessage.length > 2000) throw new HttpRouteError(400, 'Discord announcement message must be 2000 characters or fewer.');
+  if (value.streamStartAd !== undefined && typeof value.streamStartAd !== 'boolean') {
+    throw new HttpRouteError(400, 'The stream-start ad must be true or false.');
+  }
 
   return {
     obsSceneName,
@@ -112,6 +120,9 @@ function normalizeGoLiveSettings(body: unknown): GoLiveSettingsUpdate {
     discordChannelId,
     discordChannelName: normalizeText(value.discordChannelName, 160),
     discordMessage,
+    // Absent keeps what is stored (on when nothing is), so an older dashboard tab that
+    // never sends the field cannot switch the ad back on, or off.
+    streamStartAd: value.streamStartAd ?? getGoLiveSettings().streamStartAd,
   };
 }
 
@@ -126,6 +137,7 @@ export function saveGoLiveSettings(body: unknown): GoLiveSettings {
     settings.discordChannelId,
     settings.discordChannelName,
     settings.discordMessage,
+    settings.streamStartAd ? 1 : 0,
     updatedAt,
   );
   return getGoLiveSettings();

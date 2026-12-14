@@ -8,7 +8,7 @@ import { recordAutomodHold, resolveAutomodHold } from './automod';
 import { onCategorySignal, reconcileCategoryModules } from './categoryModules';
 import { db } from './db';
 import { publishRedeem, publishTwitchEvent } from './eventBus';
-import { announceTwitchStreamOnline } from './goLive';
+import { announceTwitchStreamOnline, getGoLiveSettings } from './goLive';
 import { getRewardSource } from './rewardProvenance';
 import { broadcast } from './realtime';
 import { broadcastOverlayAdBreak } from './overlayAds';
@@ -161,6 +161,34 @@ function resubDetail(event: Record<string, unknown>): string {
   return `resub · ${tier} · ${months} month${months !== 1 ? 's' : ''}`;
 }
 
+export type StreamStartAdDeps = {
+  /** The Go live switch; read when the stream starts, not at boot. */
+  enabled?: () => boolean;
+  run?: (state: RuntimeState) => Promise<{ durationSeconds: number }>;
+};
+
+/**
+ * The ad Narya runs as the stream starts: once per Twitch stream id (a redelivered or
+ * reconnect-replayed stream.online does not run a second), and only while the Go live
+ * page's "Run an ad when the stream starts" is on (default on). A failure is logged and
+ * never thrown into the rest of the go-live handling.
+ */
+export async function maybeRunStreamStartAd(state: RuntimeState, streamId: string, deps: StreamStartAdDeps = {}): Promise<void> {
+  if (!streamId || state.streamStartAdStreamId === streamId) return;
+  const enabled = deps.enabled ?? (() => getGoLiveSettings().streamStartAd);
+  if (!enabled()) {
+    console.log('Twitch ads: no stream-start commercial (turned off in Go live settings).');
+    return;
+  }
+  state.streamStartAdStreamId = streamId;
+  try {
+    const commercial = await (deps.run ?? runTwitchCommercial)(state);
+    console.log(`Twitch ads: started a ${commercial.durationSeconds}s stream-start commercial.`);
+  } catch (error) {
+    console.error('Twitch ads: stream-start commercial failed:', error);
+  }
+}
+
 export async function handleEventSubNotification(
   state: RuntimeState,
   type: string,
@@ -190,13 +218,8 @@ export async function handleEventSubNotification(
       const tasks: Promise<unknown>[] = [
         announceTwitchStreamOnline(streamId, startedAt, state),
         reconcileCategoryModules(state),
+        maybeRunStreamStartAd(state, streamId),
       ];
-      if (streamId && state.streamStartAdStreamId !== streamId) {
-        state.streamStartAdStreamId = streamId;
-        tasks.push(runTwitchCommercial(state)
-          .then(commercial => console.log(`Twitch ads: started a ${commercial.durationSeconds}s stream-start commercial.`))
-          .catch(error => console.error('Twitch ads: stream-start commercial failed:', error)));
-      }
       await Promise.all(tasks);
       break;
     }

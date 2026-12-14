@@ -1,5 +1,6 @@
-import { describe, expect, test } from 'bun:test';
-import { isTerminalDiscordFailure } from './goLive';
+import { afterAll, describe, expect, test } from 'bun:test';
+import { db } from './db';
+import { getGoLiveSettings, isTerminalDiscordFailure, saveGoLiveSettings } from './goLive';
 import { HttpRouteError } from './http';
 import {
   clearSessionAnnounceError,
@@ -62,5 +63,37 @@ describe('session announce state', () => {
     const after = getOrStartStreamSession(session.source, session.startedAt);
     expect(after.discordAnnounceError).toBeNull();
     expect(after.discordAnnounceAttempts).toBe(0);
+  });
+});
+
+// Narya runs an ad the moment Twitch says the stream is live. It had no setting; now it
+// is a switch on the Go live page, on unless the operator turns it off.
+describe('the stream-start ad setting', () => {
+  const FORM = {
+    obsSceneName: 'Starting Soon',
+    discordGuildId: '',
+    discordGuildName: '',
+    discordChannelId: '',
+    discordChannelName: '',
+    discordMessage: 'Live now',
+  };
+  afterAll(() => { db.prepare(`delete from go_live_settings where id = 'default'`).run(); });
+
+  test('is on before anything is saved, as it always ran', () => {
+    db.prepare(`delete from go_live_settings where id = 'default'`).run();
+    expect(getGoLiveSettings().streamStartAd).toBe(true);
+  });
+
+  test('a save carries it, and a save without it keeps what is stored', () => {
+    expect(saveGoLiveSettings({ ...FORM }).streamStartAd).toBe(true);
+    expect(saveGoLiveSettings({ ...FORM, streamStartAd: false }).streamStartAd).toBe(false);
+    expect(getGoLiveSettings().streamStartAd).toBe(false);
+    // An older dashboard tab that never sends the field must not switch the ad back on.
+    expect(saveGoLiveSettings({ ...FORM, discordMessage: 'Live!' }).streamStartAd).toBe(false);
+    expect(saveGoLiveSettings({ ...FORM, streamStartAd: true }).streamStartAd).toBe(true);
+  });
+
+  test('a value that is not true or false is refused', () => {
+    expect(() => saveGoLiveSettings({ ...FORM, streamStartAd: 'no' })).toThrow('true or false');
   });
 });

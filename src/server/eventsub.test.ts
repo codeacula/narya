@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { getAutomodQueue } from './automod';
 import { db } from './db';
-import { handleEventSubNotification, reconcileStreamEndOnReconnect, resetSubMergeState } from './eventsub';
+import { handleEventSubNotification, maybeRunStreamStartAd, reconcileStreamEndOnReconnect, resetSubMergeState } from './eventsub';
 import { RuntimeState } from './runtime';
 import { getActiveStreamSession, getOrStartStreamSession } from './streamSession';
 import { getWindDownState, setWindDownActive, setWindDownBaseTitle, setWindDownTitleApplier } from './windDown';
@@ -314,5 +314,49 @@ describe('reconcileStreamEndOnReconnect (Finding 3)', () => {
     await expect(reconcileStreamEndOnReconnect()).resolves.toBeUndefined();
     expect(getActiveStreamSession()).toBeNull();
     expect(getWindDownState().active).toBe(false);
+  });
+});
+
+// The ad Narya runs at go-live is a setting now (Go live, on by default). The commercial
+// call is stubbed: no test reaches Twitch.
+describe('maybeRunStreamStartAd', () => {
+  function stubRun() {
+    const calls: RuntimeState[] = [];
+    return { calls, run: async (state: RuntimeState) => { calls.push(state); return { durationSeconds: 180 }; } };
+  }
+
+  test('runs one ad per stream while the setting is on', async () => {
+    const state = new RuntimeState();
+    const stub = stubRun();
+    await maybeRunStreamStartAd(state, 'stream-1', { enabled: () => true, run: stub.run });
+    // A redelivered stream.online for the same stream does not run a second ad.
+    await maybeRunStreamStartAd(state, 'stream-1', { enabled: () => true, run: stub.run });
+    expect(stub.calls).toHaveLength(1);
+    await maybeRunStreamStartAd(state, 'stream-2', { enabled: () => true, run: stub.run });
+    expect(stub.calls).toHaveLength(2);
+  });
+
+  test('runs nothing while the setting is off', async () => {
+    const state = new RuntimeState();
+    const stub = stubRun();
+    await maybeRunStreamStartAd(state, 'stream-3', { enabled: () => false, run: stub.run });
+    expect(stub.calls).toHaveLength(0);
+    expect(state.streamStartAdStreamId).toBeNull();
+  });
+
+  test('reads the Go live setting by default, which starts on', async () => {
+    db.prepare(`delete from go_live_settings where id = 'default'`).run();
+    const state = new RuntimeState();
+    const stub = stubRun();
+    await maybeRunStreamStartAd(state, 'stream-5', { run: stub.run });
+    expect(stub.calls).toHaveLength(1);
+  });
+
+  test('a failed ad is logged, never thrown into the go-live handling', async () => {
+    const state = new RuntimeState();
+    await expect(maybeRunStreamStartAd(state, 'stream-4', {
+      enabled: () => true,
+      run: async () => { throw new Error('Twitch said no'); },
+    })).resolves.toBeUndefined();
   });
 });

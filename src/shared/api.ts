@@ -461,6 +461,8 @@ export type GoLiveSettings = {
   discordChannelId: string;
   discordChannelName: string;
   discordMessage: string;
+  /** Run an ad the moment Twitch says the stream is live. On unless turned off. */
+  streamStartAd: boolean;
   updatedAt: string | null;
 };
 
@@ -471,6 +473,8 @@ export type GoLiveSettingsUpdate = {
   discordChannelId: string;
   discordChannelName: string;
   discordMessage: string;
+  /** Absent keeps the stored value, so a client that predates it cannot flip it. */
+  streamStartAd?: boolean;
 };
 
 export type GoLiveResult = {

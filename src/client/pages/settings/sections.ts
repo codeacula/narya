@@ -44,8 +44,8 @@ export const SETTINGS_SECTIONS: ReadonlyArray<SettingsSection> = [
     group: 'stream',
     label: 'Go live',
     title: 'Go live',
-    blurb: 'What happens the moment Twitch confirms you are live: the Discord announcement and the scene OBS starts from.',
-    keywords: ['discord', 'announcement', 'obs', 'start', 'online'],
+    blurb: 'What happens the moment Twitch confirms you are live: the Discord announcement, the scene OBS starts from, and whether an ad runs.',
+    keywords: ['discord', 'announcement', 'obs', 'start', 'online', 'ad', 'commercial'],
   },
   {
     id: 'scenes',

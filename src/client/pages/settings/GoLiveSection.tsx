@@ -43,6 +43,7 @@ const EMPTY_GO_LIVE_SETTINGS: GoLiveSettingsForm = {
   discordChannelId: '',
   discordChannelName: '',
   discordMessage: '',
+  streamStartAd: true,
   updatedAt: null,
 };
 
@@ -229,6 +230,7 @@ export function GoLiveSection() {
       discordChannelId: goLiveSettings.discordChannelId,
       discordChannelName: goLiveSettings.discordChannelName,
       discordMessage: goLiveSettings.discordMessage,
+      streamStartAd: goLiveSettings.streamStartAd,
     })
       .then(saved => {
         resetGoLiveSettings(saved);
@@ -406,6 +408,23 @@ export function GoLiveSection() {
             {goLiveSettings.discordMessage.length}/2000 · variables: <code>{'{title}'}</code> <code>{'{category}'}</code> <code>{'{channel}'}</code> <code>{'{url}'}</code>
           </small>
         </label>
+
+        <div className="field settings-wide-field">
+          <label className="command-enabled">
+            <input
+              type="checkbox"
+              data-testid="stream-start-ad"
+              checked={goLiveSettings.streamStartAd}
+              disabled={goLiveLoading || goLiveSaving}
+              onChange={event => setGoLiveSettings(current => ({ ...current, streamStartAd: event.target.checked }))}
+            />
+            <span>Run an ad when the stream starts</span>
+          </label>
+          <small>
+            As soon as Twitch says you are live, Narya runs one ad break. Off: no ad at the
+            start. Scheduled ads still run either way.
+          </small>
+        </div>
 
         <div className="command-settings-actions">
           <button className="modbtn gold" type="submit" disabled={goLiveLoading || goLiveSaving}>
