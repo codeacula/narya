@@ -51,6 +51,14 @@ export function redeemBindings(
 
 export const NOTHING_ON_REDEEM = 'nothing on redeem';
 
+/**
+ * The reward form's "Skip the request queue" hint. Twitch marks a skip-queue redeem
+ * fulfilled the moment it happens, so the refund a dropped or failed queue item gets
+ * (a redeem is fulfilled or refunded by its queue outcome) can't apply to it.
+ */
+export const SKIP_QUEUE_HINT = 'Mark redemptions fulfilled instantly — no manual approval. '
+  + 'Twitch fulfills them right away, so Narya can\'t refund one if its queue drops or fails.';
+
 /** The reward row's line: "on redeem: Play: dinosaur", or "nothing on redeem". */
 export function redeemSummary(bindings: readonly RedeemBinding[]): string {
   if (bindings.length === 0) return NOTHING_ON_REDEEM;

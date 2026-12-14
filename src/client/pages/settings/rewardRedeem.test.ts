@@ -10,7 +10,7 @@ import type {
   ViewerReward,
 } from '../../../shared/api';
 import type { QuickMediaOption } from './quickMedia';
-import { createRedeemBinding, redeemBindings, redeemSummary, rewardTriggerInput } from './rewardRedeem';
+import { createRedeemBinding, redeemBindings, redeemSummary, rewardTriggerInput, SKIP_QUEUE_HINT } from './rewardRedeem';
 
 /**
  * Viewer rewards → "On redeem": a reward shows the trigger and Action its redeem fires,
@@ -231,5 +231,14 @@ describe('createRedeemBinding (the Create button)', () => {
     )).rejects.toThrow('already fires');
     expect(made.actions).toHaveLength(0);
     expect(made.triggers).toHaveLength(0);
+  });
+});
+
+describe('the "Skip the request queue" hint', () => {
+  // C3 refunds a redeem whose queue item is dropped or fails; Twitch has already
+  // fulfilled a skip-queue one, so the form says that refund can't happen.
+  test('says a skip-queue redeem is fulfilled at once and can\'t be refunded', () => {
+    expect(SKIP_QUEUE_HINT).toContain('fulfilled instantly');
+    expect(SKIP_QUEUE_HINT).toContain('can\'t refund');
   });
 });

@@ -45,6 +45,7 @@ import {
   NOTHING_ON_REDEEM,
   redeemBindings,
   redeemSummary,
+  SKIP_QUEUE_HINT,
   type RedeemChoice,
 } from './settings/rewardRedeem';
 
@@ -271,7 +272,7 @@ function RewardEditor({
         <SwitchRow
           label="Skip the request queue"
           badge="new"
-          hint="Mark redemptions fulfilled instantly — no manual approval."
+          hint={SKIP_QUEUE_HINT}
           checked={form.skipQueue}
           disabled={busy}
           onToggle={next => onChange(current => ({ ...current, skipQueue: next }))}
