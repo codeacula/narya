@@ -1,10 +1,26 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { useConfirm } from '../ui/confirm';
-import type { ViewerReward, ViewerRewardCategory, ViewerRewardsResponse, ViewerRewardUpsert } from '../../shared/api';
+import type {
+  Action,
+  AutomationTrigger,
+  DiscoveredMediaResponse,
+  MediaAsset,
+  ViewerReward,
+  ViewerRewardCategory,
+  ViewerRewardsResponse,
+  ViewerRewardUpsert,
+} from '../../shared/api';
 import {
   applyViewerRewardCategoryColor,
+  createAction,
+  createAutomationTrigger,
+  createMediaAsset,
   createViewerReward,
+  getActions,
   getApps,
+  getAutomationTriggers,
+  getDiscoveredMedia,
+  getMediaAssets,
   createViewerRewardCategory,
   deleteViewerReward,
   deleteViewerRewardCategory,
@@ -20,7 +36,16 @@ import { neverLoaded } from './settings/listState';
 import { useDirtyGuard, useDraft } from '../ui/dirtyGuard';
 import { EmptyState } from '../ui/emptyState';
 import { SettingsLink } from '../ui/settingsLink';
-import { TRIGGER_KIND_LABELS } from './settings/automation';
+import { useSettingsNav } from './settings/settingsNav';
+import { OnRedeem } from './settings/OnRedeem';
+import { quickMediaOptions } from './settings/quickMedia';
+import {
+  createRedeemBinding,
+  NOTHING_ON_REDEEM,
+  redeemBindings,
+  redeemSummary,
+  type RedeemChoice,
+} from './settings/rewardRedeem';
 
 /**
  * "Category" is the Twitch stream category everywhere in Narya. The groups this page
@@ -125,6 +150,7 @@ function RewardEditor({
   form,
   editing,
   busy,
+  onRedeem,
   onChange,
   onCancel,
   onSubmit,
@@ -133,6 +159,8 @@ function RewardEditor({
   form: ViewerRewardUpsert;
   editing: boolean;
   busy: boolean;
+  /** The "On redeem" fieldset's body (OnRedeem, or why it waits for the reward to exist). */
+  onRedeem: React.ReactNode;
   onChange: React.Dispatch<React.SetStateAction<ViewerRewardUpsert>>;
   onCancel: () => void;
   onSubmit: (event: React.FormEvent) => void;
@@ -219,12 +247,7 @@ function RewardEditor({
 
       <fieldset className="reward-fieldset">
         <legend className="reward-legend">On redeem</legend>
-        <div className="set-sub">
-          What a redeem does — play a clip or sound, speak with TTS, show overlay text, run several
-          of those together — is an <strong>action</strong> now, fired by a “{TRIGGER_KIND_LABELS.reward}”
-          trigger. Set it up in <SettingsLink section="automation" />.
-          Your existing media and TTS bindings were migrated there automatically.
-        </div>
+        {onRedeem}
       </fieldset>
 
       <fieldset className="reward-fieldset">
@@ -339,6 +362,7 @@ function RewardRow({
   categories,
   sources,
   busy,
+  redeem,
   onEdit,
   onDelete,
   onCategoryChange,
@@ -349,6 +373,8 @@ function RewardRow({
   categories: ViewerRewardCategory[];
   sources: string[];
   busy: boolean;
+  /** "on redeem: …" / "nothing on redeem", or null while the triggers are not known. */
+  redeem: string | null;
   onEdit: () => void;
   onDelete: () => void;
   onCategoryChange: (categoryId: string | null) => void;
@@ -376,6 +402,9 @@ function RewardRow({
           {reward.maxPerStream.enabled ? <span>{reward.maxPerStream.max} / stream</span> : null}
           {reward.maxPerUserPerStream.enabled ? <span>{reward.maxPerUserPerStream.max} / user</span> : null}
           {reward.isUserInputRequired ? <span>text required</span> : null}
+          {redeem ? (
+            <span className={'reward-meta-redeem' + (redeem === NOTHING_ON_REDEEM ? ' none' : '')} data-testid="reward-redeem">{redeem}</span>
+          ) : null}
           {reward.prompt ? <span className="reward-meta-prompt">{reward.prompt}</span> : null}
         </div>
       </div>
@@ -444,6 +473,39 @@ export function ViewerRewardsPage() {
   // 'narya' and 'manual' are reserved source sentinels (never rows in the apps registry);
   // the rest come from enabled apps registered in Settings → Apps.
   const [sources, setSources] = useState<string[]>(['narya', 'manual']);
+  const nav = useSettingsNav();
+
+  // "On redeem": the reward triggers and Actions, read beside the rewards. Undefined
+  // until loaded (or when the read failed), so a row never claims "nothing on redeem"
+  // it does not know. Media is only for the Create pick.
+  const [triggers, setTriggers] = useState<AutomationTrigger[] | undefined>(undefined);
+  const [actions, setActions] = useState<Action[] | undefined>(undefined);
+  const [assets, setAssets] = useState<MediaAsset[] | undefined>(undefined);
+  const [discovered, setDiscovered] = useState<DiscoveredMediaResponse | null | undefined>(undefined);
+  const [redeemBusy, setRedeemBusy] = useState(false);
+  const [automationFailed, setAutomationFailed] = useState(false);
+  const loadAutomation = React.useCallback(async () => {
+    try {
+      const [nextTriggers, nextActions] = await Promise.all([getAutomationTriggers(), getActions()]);
+      setTriggers(nextTriggers);
+      setActions(nextActions);
+      setAutomationFailed(false);
+    } catch {
+      setAutomationFailed(true);
+    }
+  }, []);
+  useEffect(() => {
+    void loadAutomation();
+    void getMediaAssets().then(setAssets, () => setAssets([]));
+    void getDiscoveredMedia().then(setDiscovered, () => setDiscovered(null));
+  }, [loadAutomation]);
+  const mediaOptions = useMemo(
+    () => (assets === undefined || discovered === undefined
+      ? undefined
+      : quickMediaOptions(assets, discovered?.files ?? [], discovered?.configuredSrcs ?? [])),
+    [assets, discovered],
+  );
+  const bindingsFor = (rewardId: string) => (triggers && actions ? redeemBindings(rewardId, triggers, actions) : null);
 
   const groupedRewards = useMemo(() => {
     const groups = new Map<string | null, ViewerReward[]>();
@@ -541,19 +603,53 @@ export function ViewerRewardsPage() {
     setError(null);
     setMessage(null);
     try {
+      const before = new Set(data.rewards.map(reward => reward.id));
       const next = editingId
         ? await updateViewerReward(editingId, rewardForm)
         : await createViewerReward(rewardForm);
       applyRewards(next);
-      setShowEditor(false);
-      setEditingId(null);
-      resetRewardForm(EMPTY_REWARD);
-      setMessage(editingId ? 'Reward updated on Twitch.' : 'Reward created on Twitch.');
+      // A new reward stays open, now as itself, so "On redeem" can be set right away:
+      // one place to make a redeem that does something.
+      const created = editingId ? null : next.rewards.find(reward => !before.has(reward.id)) ?? null;
+      if (created) {
+        setEditingId(created.id);
+        resetRewardForm(formFromReward(created));
+        setMessage('Reward created on Twitch. Now pick what a redeem does, under On redeem.');
+      } else {
+        setShowEditor(false);
+        setEditingId(null);
+        resetRewardForm(EMPTY_REWARD);
+        setMessage(editingId ? 'Reward updated on Twitch.' : 'Reward created on Twitch.');
+      }
     } catch (saveError) {
       setError(errorMessage(saveError, 'Could not save reward.'));
     } finally {
       setBusyId(null);
     }
+  };
+
+  // "On redeem" → Create: the Action (made or reused) and the reward trigger, in one go.
+  const handleCreateRedeem = (reward: ViewerReward, choice: RedeemChoice) => {
+    if (!triggers || !actions) return;
+    setRedeemBusy(true);
+    setError(null);
+    setMessage(null);
+    void createRedeemBinding(reward, choice, { actions, triggers }, { createMediaAsset, createAction, createAutomationTrigger })
+      .then(async result => {
+        const asset = result.createdAsset;
+        if (asset) {
+          setAssets(current => (current ? [...current, asset] : [asset]));
+          setDiscovered(current => (current ? { ...current, configuredSrcs: [...current.configuredSrcs, asset.src] } : current));
+        }
+        // Known at once, even if the reload below fails, so a second Create is refused.
+        setTriggers(current => (current ? [...current, result.trigger] : current));
+        if (result.createdAction) setActions(current => (current ? [...current, result.action] : current));
+        await loadAutomation();
+        setMessage(`"${reward.title}" now fires the trigger "${result.trigger.name}", which runs "${result.action.name}"${result.createdAction ? ' (new action)' : ''}.`);
+        nav.refreshRail();
+      })
+      .catch(caught => setError(errorMessage(caught, 'Could not set up the redeem.')))
+      .finally(() => setRedeemBusy(false));
   };
 
   const handleRewardDelete = async (reward: ViewerReward) => {
@@ -751,6 +847,7 @@ export function ViewerRewardsPage() {
               categories={data.categories}
               sources={sources}
               busy={Boolean(busyId)}
+              redeem={(() => { const bindings = bindingsFor(reward.id); return bindings ? redeemSummary(bindings) : null; })()}
               onEdit={() => startEdit(reward)}
               onDelete={() => void handleRewardDelete(reward)}
               onCategoryChange={categoryId => void handleCategoryAssignment(reward, categoryId)}
@@ -801,6 +898,26 @@ export function ViewerRewardsPage() {
               form={rewardForm}
               editing={Boolean(editingId)}
               busy={Boolean(busyId)}
+              onRedeem={(() => {
+                const editingReward = editingId ? data.rewards.find(reward => reward.id === editingId) ?? null : null;
+                if (!editingReward) {
+                  return <p className="set-sub">Create the reward first. It stays open here, and you pick what a redeem does next.</p>;
+                }
+                return (
+                  <OnRedeem
+                    bindings={bindingsFor(editingReward.id) ?? []}
+                    listsLoaded={triggers !== undefined && actions !== undefined}
+                    listsFailed={automationFailed}
+                    onRetry={() => void loadAutomation()}
+                    needsInput={editingReward.isUserInputRequired}
+                    mediaOptions={mediaOptions}
+                    busy={redeemBusy || Boolean(busyId)}
+                    onCreate={choice => handleCreateRedeem(editingReward, choice)}
+                    onOpenTrigger={id => nav.openIn('automation', id)}
+                    onOpenAction={id => nav.openIn('actions', id)}
+                  />
+                );
+              })()}
               onChange={setRewardForm}
               // Cancel throws the draft away, so it asks first, as New and Edit do.
               onCancel={() => discardThen(() => { setShowEditor(false); setEditingId(null); })}

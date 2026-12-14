@@ -2912,6 +2912,28 @@ button.settings-item-row.is-selected .settings-item-main b { color: var(--fg-acc
 .reward-meta > span:first-child { padding-left: 0; }
 .reward-meta > span + span { border-left: 1px solid var(--border-1); }
 .reward-meta-cost { color: var(--gold-300); }
+/* What a redeem runs ("on redeem: Play: dinosaur"); quieter when it runs nothing. */
+.reward-meta-redeem { color: var(--fg-2); }
+.reward-meta-redeem.none { color: var(--fg-3); font-style: italic; }
+/* The reward editor's "On redeem": the bound trigger and Action as links into their
+   editors, or the pick and Create that make both. */
+.on-redeem { display: flex; flex-direction: column; gap: 8px; }
+.on-redeem-binding { display: flex; flex-wrap: wrap; gap: 6px 18px; align-items: baseline; }
+.on-redeem-step { display: inline-flex; flex-wrap: wrap; gap: 8px; align-items: baseline; }
+.on-redeem-label {
+  font-family: var(--font-mono); font-size: 10px; letter-spacing: 0.12em; text-transform: uppercase;
+  color: var(--fg-3);
+}
+.on-redeem-link {
+  padding: 0; border: 0; background: transparent; cursor: pointer;
+  font: inherit; color: var(--fg-accent);
+  text-decoration: underline; text-underline-offset: 2px;
+}
+.on-redeem-link:hover { color: var(--accent-fg); }
+.on-redeem-link:focus-visible { outline: 1px solid var(--gold-500); outline-offset: 2px; border-radius: var(--radius-1); }
+.on-redeem-missing { color: var(--warning-fg); font-size: 12px; }
+.on-redeem-create { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.on-redeem-create select { min-width: 0; max-width: 100%; }
 .reward-meta-prompt {
   min-width: 0;
   max-width: 42ch;

@@ -66,7 +66,7 @@ import {
   WorkbenchRow,
 } from './Workbench';
 import { actionBarState, changedFieldCount, groupRows } from './workbenchLogic';
-import { useSettingsNav } from './settingsNav';
+import { useOpenRequest, useSettingsNav } from './settingsNav';
 import { ActionStepsPreview } from './ActionStepsPreview';
 import {
   ALERT_EVENT_KINDS,
@@ -1914,6 +1914,13 @@ export function AutomationSettingsPage() {
     resetDraft(triggerToInput(trigger));
     setMessage(null);
     setError(null);
+  });
+
+  // A trigger link from another section (Viewer rewards → On redeem) lands here with that
+  // trigger open.
+  useOpenRequest('automation', !loading, id => {
+    const trigger = triggers.find(entry => entry.id === id);
+    if (trigger) startEdit(trigger);
   });
 
   // "New pad": the one pick saves the asset (if needed), the no-queue play Action and
