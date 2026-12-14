@@ -4226,6 +4226,22 @@ button.settings-item-row.is-selected .settings-item-main b { color: var(--fg-acc
   font-size: 11px;
   line-height: 1.4;
 }
+/* Says something may be wrong without blocking Save (a "Raid" that fires on Follow).
+   Named with `.field small` so it outranks that rule's grey. */
+.action-hint--warn,
+.field small.action-hint--warn { color: var(--warning-fg); font-size: 11px; }
+
+/* "· fires on Follow" beside a Twitch-event trigger's name, in the list row and the
+   editor head. Quieter than the name; the event itself reads at full strength. */
+.trigger-fires-on {
+  font-family: var(--font-body);
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--fg-3);
+}
+.wb-editor-title .trigger-fires-on { font-size: 14px; }
+.trigger-fires-on strong { color: var(--fg-1); font-weight: 600; }
+.trigger-fires-on em { color: var(--warning-fg); font-style: normal; }
 
 /* ---- Action step editor ---- */
 .action-steps {

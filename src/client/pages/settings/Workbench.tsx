@@ -153,7 +153,7 @@ export function WorkbenchEditor({
   bar,
 }: {
   eyebrow: string;
-  title: string;
+  title: React.ReactNode;
   chips?: React.ReactNode;
   headActions?: React.ReactNode;
   children: React.ReactNode;

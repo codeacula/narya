@@ -3,6 +3,7 @@
 import { OBS_OFFLINE } from '../../obsNotice';
 import type {
   Action,
+  AlertEventKind,
   ActionRunResult,
   ActionStep,
   ActionStepResult,
@@ -705,7 +706,7 @@ export function describeTriggerConfig(trigger: AutomationTrigger, rewardTitles: 
     case 'reward':
       return rewardTitles[trigger.config.rewardId] ?? trigger.config.rewardId ?? '(no reward)';
     case 'twitch_event':
-      return trigger.config.eventKind;
+      return ALERT_EVENT_LABELS[trigger.config.eventKind] ?? trigger.config.eventKind;
     case 'chat_phrase':
       return `${CHAT_PHRASE_MATCH_LABELS[trigger.config.match].toLowerCase()} "${trigger.config.phrase}" · ${formatRoles(trigger.config.roles)}`;
     // The server's normalizeCommand stores the sigil, so command and aliases already
@@ -1012,8 +1013,77 @@ export function validateAction(action: ActionUpsert): string | null {
   return null;
 }
 
+// --- Twitch-event triggers ----------------------------------------------------
+
+/** The Twitch events a twitch_event trigger can fire on, in the picker's order. */
+export const ALERT_EVENT_KINDS: AlertEventKind[] = ['sub', 'gift', 'cheer', 'raid', 'follow'];
+
+/** Each event in plain words: the picker, the list row, the editor head, the tooltip. */
+export const ALERT_EVENT_LABELS: Record<AlertEventKind, string> = {
+  follow: 'Follow',
+  sub: 'Sub',
+  gift: 'Gift sub',
+  cheer: 'Cheer',
+  raid: 'Raid',
+};
+
+/** A twitch_event draft's config: `''` until the operator picks an event. */
+export type TwitchEventDraftConfig = { eventKind: AlertEventKind | '' };
+
+type TwitchEventInput = Extract<AutomationTriggerInput, { kind: 'twitch_event' }>;
+
+/**
+ * The trigger editor's working copy. It is an `AutomationTriggerInput` except that a
+ * Twitch-event draft may have no event yet. A new trigger used to start on `follow`,
+ * so one named "Raid" and saved untouched fired on follows and raids got no alert.
+ * Now nothing is picked for the operator: validateTrigger refuses `''` and
+ * readyTrigger is the only way from a draft to a request body.
+ */
+export type TriggerDraft =
+  | Exclude<AutomationTriggerInput, { kind: 'twitch_event' }>
+  | (Omit<TwitchEventInput, 'config'> & { config: TwitchEventDraftConfig });
+
+/** The draft as a request body, or null while it would not validate. */
+export function readyTrigger(draft: TriggerDraft): AutomationTriggerInput | null {
+  if (validateTrigger(draft) !== null) return null;
+  if (draft.kind === 'twitch_event') {
+    const { eventKind } = draft.config;
+    return eventKind ? { ...draft, config: { eventKind } } : null;
+  }
+  return draft;
+}
+
+// Words in a trigger's name that say which event it is for. Whole words with the usual
+// endings, so "Raiders" counts and "Submarine" does not.
+const EVENT_NAME_WORDS: Record<AlertEventKind, RegExp> = {
+  follow: /\bfollow(?:s|ed|er|ers|ing)?\b/i,
+  sub: /\b(?:re)?sub(?:s|bed|scribe|scribed|scriber|scribers|scription|scriptions)?\b/i,
+  gift: /\bgift(?:s|ed|er|ers|ing)?\b/i,
+  cheer: /\b(?:cheer(?:s|ed|er|ers|ing)?|bits)\b/i,
+  raid: /\braid(?:s|ed|er|ers|ing)?\b/i,
+};
+
+/** The events a trigger's name talks about. "Gift sub" is the gift event, not a sub. */
+export function eventsNamedIn(name: string): AlertEventKind[] {
+  const named = ALERT_EVENT_KINDS.filter(kind => EVENT_NAME_WORDS[kind].test(name));
+  return named.includes('gift') ? named.filter(kind => kind !== 'sub') : named;
+}
+
+/**
+ * A non-blocking warning when the name says one event and the trigger fires on
+ * another ("Raid" on Follow). Null when the name names no event, names the picked
+ * one, or nothing is picked yet (validateTrigger already says so).
+ */
+export function eventNameMismatch(name: string, eventKind: AlertEventKind | ''): string | null {
+  if (!eventKind) return null;
+  const named = eventsNamedIn(name);
+  if (named.length === 0 || named.includes(eventKind)) return null;
+  const said = named.map(kind => ALERT_EVENT_LABELS[kind]).join(' / ');
+  return `The name says ${said}, but this fires on ${ALERT_EVENT_LABELS[eventKind]}.`;
+}
+
 /** The first problem that would make the server reject this trigger, or null. */
-export function validateTrigger(trigger: AutomationTriggerInput): string | null {
+export function validateTrigger(trigger: TriggerDraft): string | null {
   if (trigger.actions.length === 0) return 'Add at least one action.';
   if (trigger.actions.length > MAX_ACTIONS_PER_TRIGGER) {
     return `A trigger can run at most ${MAX_ACTIONS_PER_TRIGGER} actions.`;

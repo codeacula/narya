@@ -8,7 +8,6 @@ import type {
   AppEventDataKey,
   AppEventDataKeyType,
   AutomationTrigger,
-  AutomationTriggerInput,
   AutomationTriggerKind,
   CategoryModule,
   ChatPhraseMatch,
@@ -69,6 +68,8 @@ import { actionBarState, changedFieldCount, groupRows } from './workbenchLogic';
 import { useSettingsNav } from './settingsNav';
 import { ActionStepsPreview } from './ActionStepsPreview';
 import {
+  ALERT_EVENT_KINDS,
+  ALERT_EVENT_LABELS,
   CHAT_PHRASE_MATCHES,
   CHAT_PHRASE_MATCH_LABELS,
   CONDITION_OP_LABELS,
@@ -82,6 +83,7 @@ import {
   conditionFieldLabel,
   conditionFieldsForKind,
   describeTriggerConfig,
+  eventNameMismatch,
   formatCooldown,
   isGlobalTrigger,
   listInertReason,
@@ -93,6 +95,7 @@ import {
   triggerToInput,
   parseAliases,
   isLifecycleKind,
+  readyTrigger,
   runResultTone,
   summarizeRunResult,
   testValuesPreview,
@@ -100,6 +103,7 @@ import {
   supportsOverrides,
   triggerScopeLabel,
   validateTrigger,
+  type TriggerDraft,
 } from './automation';
 import { EmptyState } from '../../ui/emptyState';
 import { SettingsLink } from '../../ui/settingsLink';
@@ -108,10 +112,12 @@ import { Icon } from '../../ui/icons';
 import type { TestValueOverrides } from '../../../shared/testRun';
 import { RunStepList, TestValuesSection, TestValuesUsed } from './TestRunView';
 
-const ALERT_EVENT_KINDS: AlertEventKind[] = ['sub', 'gift', 'cheer', 'raid', 'follow'];
-
-/** A blank trigger of the given kind, with the right config shape for the union. */
-export function newTrigger(kind: AutomationTriggerKind): AutomationTriggerInput {
+/**
+ * A blank trigger of the given kind, with the right config shape for the union. A kind
+ * whose source is picked from a drop-down (reward, Twitch event, app event) starts with
+ * nothing picked, so Save refuses until the operator chooses one.
+ */
+export function newTrigger(kind: AutomationTriggerKind): TriggerDraft {
   const base = {
     name: '',
     // Legacy single-Action pointer, additive alongside actions[].
@@ -131,7 +137,7 @@ export function newTrigger(kind: AutomationTriggerKind): AutomationTriggerInput 
     case 'reward':
       return { ...base, kind, config: { rewardId: '' } };
     case 'twitch_event':
-      return { ...base, kind, config: { eventKind: 'follow' } };
+      return { ...base, kind, config: { eventKind: '' } };
     case 'chat_phrase':
       return { ...base, kind, config: { phrase: '', match: 'contains', roles: [] } };
     case 'viewer_command':
@@ -187,9 +193,9 @@ function CooldownFields({
   disabled,
   onChange,
 }: {
-  draft: AutomationTriggerInput;
+  draft: TriggerDraft;
   disabled: boolean;
-  onChange: (next: AutomationTriggerInput) => void;
+  onChange: (next: TriggerDraft) => void;
 }) {
   return (
     <>
@@ -443,7 +449,22 @@ function RedisEventConfigFields({
   );
 }
 
-function TriggerConfigFields({
+/**
+ * "· fires on Follow": a Twitch-event trigger's event in plain words, beside its name in
+ * the list and the editor head, so a "Raid" that fires on follows is visible at a glance.
+ */
+export function TriggerFiresOn({ eventKind }: { eventKind: AlertEventKind | '' }) {
+  return (
+    <span className="trigger-fires-on">
+      {' · '}
+      {eventKind
+        ? <>fires on <strong>{ALERT_EVENT_LABELS[eventKind]}</strong></>
+        : <em>no event picked</em>}
+    </span>
+  );
+}
+
+export function TriggerConfigFields({
   draft,
   rewards,
   rewardsLoad,
@@ -458,7 +479,7 @@ function TriggerConfigFields({
   disabled,
   onChange,
 }: {
-  draft: AutomationTriggerInput;
+  draft: TriggerDraft;
   rewards: ViewerReward[];
   rewardsLoad: PickerLoad;
   apps: App[];
@@ -470,7 +491,7 @@ function TriggerConfigFields({
   loadingEvents: boolean;
   redisInertReason: string | null;
   disabled: boolean;
-  onChange: (next: AutomationTriggerInput) => void;
+  onChange: (next: TriggerDraft) => void;
 }) {
   switch (draft.kind) {
     case 'reward':
@@ -507,7 +528,8 @@ function TriggerConfigFields({
         </label>
       );
 
-    case 'twitch_event':
+    case 'twitch_event': {
+      const mismatch = eventNameMismatch(draft.name, draft.config.eventKind);
       return (
         <label className="field settings-wide-field">
           <span>Twitch event</span>
@@ -516,10 +538,15 @@ function TriggerConfigFields({
             disabled={disabled}
             onChange={event => onChange({ ...draft, config: { eventKind: event.target.value as AlertEventKind } })}
           >
-            {ALERT_EVENT_KINDS.map(kind => <option key={kind} value={kind}>{kind}</option>)}
+            {/* Nothing is picked for the operator: a default event is how a trigger
+                named "Raid" ended up firing on follows. */}
+            <option value="" disabled>Pick an event…</option>
+            {ALERT_EVENT_KINDS.map(kind => <option key={kind} value={kind}>{ALERT_EVENT_LABELS[kind]}</option>)}
           </select>
+          {mismatch ? <small className="action-hint action-hint--warn" role="status">{mismatch}</small> : null}
         </label>
       );
+    }
 
     case 'chat_phrase':
       return (
@@ -1327,7 +1354,7 @@ function TriggerEditor({
 }: {
   /** The id the action bar's Save submits by. */
   formId: string;
-  draft: AutomationTriggerInput;
+  draft: TriggerDraft;
   editingId: string | null;
   /** Bumped each time a trigger is opened, created or closed. It keys the override
    *  add row, so a half-typed row the operator agreed to discard really is discarded,
@@ -1356,7 +1383,7 @@ function TriggerEditor({
   saving: boolean;
   overrides: TriggerOverride[];
   overrideBusy: boolean;
-  onChange: (next: AutomationTriggerInput) => void;
+  onChange: (next: TriggerDraft) => void;
   onSubmit: () => void;
   onSaveOverride: (triggerId: string, input: TriggerOverrideInput) => Promise<boolean>;
   onDeleteOverride: (id: string) => Promise<boolean>;
@@ -1533,7 +1560,7 @@ export function AutomationSettingsPage() {
   const [rewards, setRewards] = useState<ViewerReward[]>([]);
   const [apps, setApps] = useState<App[]>([]);
   const [overrides, setOverrides] = useState<TriggerOverride[]>([]);
-  const { draft, setDraft, baseline, resetDraft, dirty } = useDraft<AutomationTriggerInput | null>(null);
+  const { draft, setDraft, baseline, resetDraft, dirty } = useDraft<TriggerDraft | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [openCount, setOpenCount] = useState(0);
   // Overrides for a trigger that does not exist yet, saved right after it is created.
@@ -1786,12 +1813,13 @@ export function AutomationSettingsPage() {
   };
 
   const handleSubmit = () => {
-    if (!draft) return;
+    const input = draft ? readyTrigger(draft) : null;
+    if (!input) return;
     setSaving(true);
     setMessage(null);
     setError(null);
 
-    const request = editingId ? updateAutomationTrigger(editingId, draft) : createAutomationTrigger(draft);
+    const request = editingId ? updateAutomationTrigger(editingId, input) : createAutomationTrigger(input);
     void request
       .then(async saved => {
         // A new trigger's overrides can only be saved once it has an id. One failing
@@ -2008,7 +2036,9 @@ export function AutomationSettingsPage() {
                 muted={!trigger.enabled}
                 title={`${describeTriggerConfig(trigger, rewardTitles)} → ${actionLabel}${cooldown}${overrideNote}`}
                 onClick={() => startEdit(trigger)}
-                name={trigger.name || 'Untitled trigger'}
+                name={trigger.kind === 'twitch_event'
+                  ? <>{trigger.name || 'Untitled trigger'}<TriggerFiresOn eventKind={trigger.config.eventKind} /></>
+                  : trigger.name || 'Untitled trigger'}
                 chips={<>
                   {selected && dirty ? <Chip tone="gold">unsaved</Chip> : null}
                   {missingAction ? <Chip tone="bad">action missing</Chip> : null}
@@ -2041,7 +2071,9 @@ export function AutomationSettingsPage() {
         ) : (
           <WorkbenchEditor
             eyebrow={`trigger · ${TRIGGER_KIND_LABELS[draft.kind].toLowerCase()}`}
-            title={draft.name.trim() || (editingId ? 'Untitled trigger' : 'New trigger')}
+            title={draft.kind === 'twitch_event'
+              ? <>{draft.name.trim() || (editingId ? 'Untitled trigger' : 'New trigger')}<TriggerFiresOn eventKind={draft.config.eventKind} /></>
+              : draft.name.trim() || (editingId ? 'Untitled trigger' : 'New trigger')}
             chips={<>
               {!draft.enabled ? <Chip tone="off">disabled</Chip> : null}
               {editingTrigger ? (
