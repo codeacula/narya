@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import type { Action, PlaybackQueuesState, PlaybackQueueView } from '../../../shared/api';
+import { PLAYBACK_QUEUE_MAX_WAITING_LIMIT, type Action, type PlaybackQueuesState, type PlaybackQueueView } from '../../../shared/api';
 import {
   createPlaybackQueue,
   deletePlaybackQueue,
@@ -7,12 +7,13 @@ import {
   getPlaybackQueues,
   renamePlaybackQueue,
   reorderPlaybackQueues,
+  setPlaybackQueueMaxWaiting,
 } from '../../services/dashboard';
 import { useSocket } from '../../realtime';
 import { useConfirm } from '../../ui/confirm';
 import { EmptyState } from '../../ui/emptyState';
 import { errorMessage } from '../../errors';
-import { actionsByQueue, moveQueueId } from './queueSettings';
+import { actionsByQueue, maxWaitingField, maxWaitingNote, moveQueueId, parseMaxWaitingField } from './queueSettings';
 import { ListUnavailable, SettingsHeader, SettingsStatus } from './shared';
 import { listFace } from './listState';
 import { useSettingsNav } from './settingsNav';
@@ -21,7 +22,8 @@ import { useSettingsNav } from './settingsNav';
 const QUEUE_NAME_MAX = 40;
 
 /**
- * The playback queues themselves: create, rename, reorder, delete. What is in them, and
+ * The playback queues themselves: create, rename, reorder, delete, and each one's max
+ * waiting (an arrival beyond it is dropped; a redeem is refunded). What is in them, and
  * pausing them, is the dashboard's Queues tab and the tablet; which queue an Action uses
  * is its editor's Queue picker. A delete is refused while Actions use the queue, and the
  * server's refusal names them.
@@ -105,6 +107,21 @@ export function QueuesPage() {
       .then(ok => { if (ok) setRenaming(null); });
   };
 
+  // Max-waiting drafts by queue id; a queue with no draft shows its stored cap.
+  const [capDrafts, setCapDrafts] = useState<Record<string, string>>({});
+  const capDraft = (queue: PlaybackQueueView) => capDrafts[queue.id] ?? maxWaitingField(queue.maxWaiting);
+  const saveCap = (queue: PlaybackQueueView) => {
+    const parsed = parseMaxWaitingField(capDraft(queue), PLAYBACK_QUEUE_MAX_WAITING_LIMIT);
+    if (!parsed.ok) {
+      setMessage(null);
+      setError(parsed.error);
+      return;
+    }
+    const done = parsed.value === null ? `"${queue.name}" has no limit now.` : `"${queue.name}" holds at most ${parsed.value} waiting now.`;
+    void act(setPlaybackQueueMaxWaiting(queue.id, parsed.value), done, 'Could not save the max waiting')
+      .then(ok => { if (ok) setCapDrafts(({ [queue.id]: _saved, ...rest }) => rest); });
+  };
+
   const move = (queue: PlaybackQueueView, delta: -1 | 1) => {
     const order = moveQueueId(state.queues.map(entry => entry.id), queue.id, delta);
     void act(reorderPlaybackQueues(order), `Moved "${queue.name}" ${delta < 0 ? 'up' : 'down'}.`, 'Could not reorder the queues');
@@ -181,6 +198,24 @@ export function QueuesPage() {
                       ? 'No Action uses it.'
                       : `Used by ${usedBy.length} Action${usedBy.length === 1 ? '' : 's'}: ${usedBy.join(', ')}`}
                 </div>
+                <form className="queue-cap" onSubmit={event => { event.preventDefault(); saveCap(queue); }}>
+                  <label>
+                    <span>Max waiting</span>
+                    <input
+                      type="number"
+                      inputMode="numeric"
+                      min={1}
+                      max={PLAYBACK_QUEUE_MAX_WAITING_LIMIT}
+                      placeholder="no limit"
+                      aria-label={`Max waiting for ${queue.name}`}
+                      value={capDraft(queue)}
+                      disabled={busy}
+                      onChange={event => setCapDrafts(drafts => ({ ...drafts, [queue.id]: event.target.value }))}
+                    />
+                  </label>
+                  <button className="modbtn" type="submit" disabled={busy || capDraft(queue) === maxWaitingField(queue.maxWaiting)}>Save</button>
+                  <span className="queue-cap-note">{maxWaitingNote(queue.maxWaiting)}</span>
+                </form>
               </div>
               <div className="queue-settings-actions">
                 <button

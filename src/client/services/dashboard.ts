@@ -28,6 +28,7 @@ import type {
   PlaybackQueueCreate,
   PlaybackQueueOrder,
   PlaybackQueueRename,
+  PlaybackQueueUpdate,
   PlaybackQueuesState,
   StopAllResult,
   MusicInfo,
@@ -549,6 +550,12 @@ export async function createPlaybackQueue(name: string): Promise<PlaybackQueuesS
 
 export async function renamePlaybackQueue(id: string, name: string): Promise<PlaybackQueuesState> {
   const body: PlaybackQueueRename = { name };
+  return sendJson<PlaybackQueuesState>(queuePath(id), 'PATCH', body);
+}
+
+/** Null is no limit. The server refuses anything but a whole number from 1 to 500. */
+export async function setPlaybackQueueMaxWaiting(id: string, maxWaiting: number | null): Promise<PlaybackQueuesState> {
+  const body: PlaybackQueueUpdate = { maxWaiting };
   return sendJson<PlaybackQueuesState>(queuePath(id), 'PATCH', body);
 }
 
