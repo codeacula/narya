@@ -2,6 +2,7 @@ import type { ActionExecutor } from './actionExecutor';
 import { createActionExecutor } from './actionExecutor';
 import { getCategoryModule, getCategoryModulesResponse } from './categoryModules';
 import { createCommandsResolver } from './commandList';
+import { type LostRunsResult, recoverLostRuns } from './lostRuns';
 import { resolveMediaAssetForPlayback } from './mediaAssets';
 import { getPlaybackEngine, playbackQueuePort } from './queues';
 import type { RedemptionPort, RedemptionRef, RedemptionStatusUpdate } from './redemptionStatus';
@@ -45,10 +46,24 @@ export function naryaCreatedReward(rewardId: string): boolean {
   return source !== null && source !== 'manual';
 }
 
+function redemptionUpdater(state: RuntimeState, options: AutomationOptions): RedemptionPort['update'] {
+  return options.updateRedemptionStatus
+    ?? ((ref: RedemptionRef, status: RedemptionStatusUpdate) => updateTwitchRedemptionStatus(state, ref.rewardId, ref.redemptionId, status));
+}
+
+/**
+ * Once per boot, after initAutomation and before chat or EventSub can enqueue anything:
+ * runs still `queued` from before the restart become `lost`, and the redeems they served
+ * are settled in the background (refunded when nothing was delivered). Never throws, and
+ * never makes boot wait on Twitch.
+ */
+export function recoverLostQueuedRuns(state: RuntimeState, options: AutomationOptions = {}): LostRunsResult {
+  return recoverLostRuns({ manages: naryaCreatedReward, update: redemptionUpdater(state, options) });
+}
+
 export function initAutomation(state: RuntimeState, options: AutomationOptions = {}): void {
   const getActiveModuleId = () => getActiveModuleIdNow();
-  const update = options.updateRedemptionStatus
-    ?? ((ref: RedemptionRef, status: RedemptionStatusUpdate) => updateTwitchRedemptionStatus(state, ref.rewardId, ref.redemptionId, status));
+  const update = redemptionUpdater(state, options);
   const redemptions: RedemptionPort = {
     manages: naryaCreatedReward,
     update,

@@ -3,7 +3,7 @@ import { registerAppConfigRoutes, type AppConfigChange } from './appConfig';
 import { registerAppRewardRoutes } from './appRewards';
 import { registerAppsRoutes } from './apps';
 import { getOverlayToken, requireAppToken, requireDashboardToken } from './auth';
-import { getActionExecutor, getTriggerDispatcher, initAutomation } from './automation';
+import { getActionExecutor, getTriggerDispatcher, initAutomation, recoverLostQueuedRuns } from './automation';
 import { registerAutomationTriggerRoutes, seedBuiltInSlashCommands, seedBuiltInViewerCommands } from './automationTriggers';
 import { registerTriggerOverrideRoutes } from './triggerOverrides';
 import { registerTestValueRoutes } from './testValues';
@@ -81,6 +81,10 @@ migrateActionsIntoQueues();
 // After the queues exist, before anything can enqueue.
 migrateMediaMuteIntoPause();
 initAutomation(runtimeState);
+// Queue items live in memory: runs still `queued` from before this restart are `lost`,
+// and their redeems on Narya's rewards are refunded in the background (lostRuns.ts).
+// Before chat and EventSub connect, so nothing new can be queued yet.
+recoverLostQueuedRuns(runtimeState);
 // The four commands the dashboard chat bar used to parse client-side, seeded as
 // ordinary editable Action + trigger rows rather than special-cased code paths.
 seedBuiltInSlashCommands();

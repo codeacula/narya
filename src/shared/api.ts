@@ -1563,8 +1563,10 @@ export type ActionRunStatus = 'succeeded' | 'partial' | 'failed' | 'skipped';
  * `timed_out`, `failed`, or `stopped` for a deleted queue), so `succeeded` never means
  * only "accepted". Mixed endings across a run's Actions read `partial`, with each in the
  * detail. The row's `queue_item_ids` names the item(s), and each item carries the run id.
+ * `lost`: it was still `queued` when Narya restarted (queues live in memory), so it never
+ * played; set once on boot (lostRuns.ts), which also refunds a redeem it served.
  */
-export type AutomationRunStatus = ActionRunStatus | 'queued' | PlaybackQueueOutcome;
+export type AutomationRunStatus = ActionRunStatus | 'queued' | 'lost' | PlaybackQueueOutcome;
 
 export type ActionStepResult = {
   stepId: string;
