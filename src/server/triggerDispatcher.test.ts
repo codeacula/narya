@@ -432,6 +432,131 @@ describe('cooldowns', () => {
   });
 });
 
+/**
+ * C2: which cooldowns a kind has (shared/triggerCooldowns.ts). Each trigger below is
+ * stored with the OLD defaults or larger, so a pass proves the dispatcher ignores the
+ * stored number for kinds that no longer have the field — no migration rewrote it.
+ */
+describe('cooldowns by trigger kind', () => {
+  const OLD_DEFAULTS = { globalCooldownMs: 30_000, userCooldownMs: 60_000 };
+
+  test('a second sub inside 30 s runs, even from the same viewer', async () => {
+    trigger({ kind: 'twitch_event', config: { eventKind: 'sub' }, ...OLD_DEFAULTS });
+    const { dispatcher, runner, clock } = setup();
+
+    await dispatcher.handleTwitchEvent({ kind: 'sub', eventId: 's1', actor: 'Ada', login: 'ada' });
+    clock.advance(5_000);
+    await dispatcher.handleTwitchEvent({ kind: 'sub', eventId: 's2', actor: 'Bo', login: 'bo' });
+    clock.advance(5_000);
+    await dispatcher.handleTwitchEvent({ kind: 'gift', eventId: 'g0', actor: 'Ada', login: 'ada' }); // other kind, no trigger
+    await dispatcher.handleTwitchEvent({ kind: 'sub', eventId: 's3', actor: 'Ada', login: 'ada' });
+
+    expect(runner.calls.map(call => call.context.login)).toEqual(['ada', 'bo', 'ada']);
+  });
+
+  test('the same gifter gifting twice inside 60 s gets both alerts', async () => {
+    trigger({ kind: 'twitch_event', config: { eventKind: 'gift' }, ...OLD_DEFAULTS });
+    const { dispatcher, runner, clock } = setup();
+
+    await dispatcher.handleTwitchEvent({ kind: 'gift', eventId: 'g1', actor: 'Ada', login: 'ada', amount: 5 });
+    clock.advance(20_000);
+    await dispatcher.handleTwitchEvent({ kind: 'gift', eventId: 'g2', actor: 'Ada', login: 'ada', amount: 1 });
+
+    expect(runner.calls).toHaveLength(2);
+  });
+
+  test('a redelivered sub is still deduped', async () => {
+    trigger({ kind: 'twitch_event', config: { eventKind: 'sub' } });
+    const { dispatcher, runner } = setup();
+
+    await dispatcher.handleTwitchEvent({ kind: 'sub', eventId: 's1', actor: 'Ada', login: 'ada' });
+    await dispatcher.handleTwitchEvent({ kind: 'sub', eventId: 's1', actor: 'Ada', login: 'ada' });
+
+    expect(runner.calls).toHaveLength(1);
+  });
+
+  test('a follow keeps its per-viewer limit but not a global one', async () => {
+    trigger({ kind: 'twitch_event', config: { eventKind: 'follow' }, ...OLD_DEFAULTS });
+    const { dispatcher, runner, clock } = setup();
+
+    await dispatcher.handleTwitchEvent({ kind: 'follow', eventId: 'f1', actor: 'Ada', login: 'ada' });
+    clock.advance(1_000);
+    await dispatcher.handleTwitchEvent({ kind: 'follow', eventId: 'f2', actor: 'Bo', login: 'bo' }); // global ignored
+    await dispatcher.handleTwitchEvent({ kind: 'follow', eventId: 'f3', actor: 'Ada', login: 'ada' }); // unfollow/refollow: dropped
+    clock.advance(60_000);
+    await dispatcher.handleTwitchEvent({ kind: 'follow', eventId: 'f4', actor: 'Ada', login: 'ada' });
+
+    expect(runner.calls.map(call => call.context.login)).toEqual(['ada', 'bo', 'ada']);
+  });
+
+  test('a reward trigger with stored cooldowns runs every redeem: Twitch owns reward limits', async () => {
+    trigger({ kind: 'reward', config: { rewardId: 'reward-1' }, globalCooldownMs: 60_000, userCooldownMs: 120_000 });
+    const { dispatcher, runner, clock } = setup();
+
+    await dispatcher.handleRewardRedemption({ eventId: 'r1', rewardId: 'reward-1', rewardTitle: 'Hydrate', actor: 'Ada', login: 'ada' });
+    clock.advance(1_000);
+    await dispatcher.handleRewardRedemption({ eventId: 'r2', rewardId: 'reward-1', rewardTitle: 'Hydrate', actor: 'Ada', login: 'ada' });
+
+    expect(runner.calls).toHaveLength(2);
+  });
+
+  test('a slash command with stored cooldowns runs every time', async () => {
+    trigger({ kind: 'dashboard_slash', config: { command: '/so', aliases: [] }, globalCooldownMs: 60_000, userCooldownMs: 60_000 });
+    const { dispatcher, runner } = setup();
+
+    const first = await dispatcher.handleSlashCommand('/so friend');
+    const second = await dispatcher.handleSlashCommand('/so friend');
+
+    expect(first.ok).toBe(true);
+    expect(second.ok).toBe(true);
+    expect(runner.calls).toHaveLength(2);
+  });
+
+  test('a redis event trigger with a stored cooldown runs every event', async () => {
+    db.exec('delete from app_events');
+    db.exec('delete from apps');
+    const app = createApp('bossapp');
+    declareAppEvent(app.id, 'boss_killed');
+    trigger({ kind: 'redis_event', config: { appId: app.id, eventName: 'boss_killed' }, globalCooldownMs: 60_000 });
+    const { dispatcher, runner } = setup();
+
+    await dispatcher.handleRedisEvent({ appId: app.id, eventName: 'boss_killed', eventId: 'x1', data: {} });
+    await dispatcher.handleRedisEvent({ appId: app.id, eventName: 'boss_killed', eventId: 'x2', data: {} });
+
+    expect(runner.calls).toHaveLength(2);
+  });
+
+  test('a viewer command still respects both its cooldowns', async () => {
+    trigger({ kind: 'viewer_command', config: { command: '!lurk', aliases: [], roles: [] }, globalCooldownMs: 5_000, userCooldownMs: 60_000 });
+    const { dispatcher, runner, clock } = setup();
+
+    await dispatcher.handleChatMessage(chat({ id: 'm1', username: 'ada', message: '!lurk' }));
+    clock.advance(1_000);
+    await dispatcher.handleChatMessage(chat({ id: 'm2', username: 'bo', message: '!lurk' })); // global: dropped
+    clock.advance(5_000);
+    await dispatcher.handleChatMessage(chat({ id: 'm3', username: 'bo', message: '!lurk' })); // global over: runs
+    await dispatcher.handleChatMessage(chat({ id: 'm4', username: 'ada', message: '!lurk' })); // global again: dropped
+    clock.advance(10_000);
+    await dispatcher.handleChatMessage(chat({ id: 'm5', username: 'ada', message: '!lurk' })); // per-viewer (16 s of 60): dropped
+    clock.advance(50_000);
+    await dispatcher.handleChatMessage(chat({ id: 'm6', username: 'ada', message: '!lurk' })); // 66 s: runs
+
+    expect(runner.calls.map(call => call.context.login)).toEqual(['ada', 'bo', 'ada']);
+  });
+
+  test('a chat phrase still respects both its cooldowns', async () => {
+    trigger({ kind: 'chat_phrase', config: { phrase: 'gg', match: 'contains', roles: [] }, globalCooldownMs: 5_000, userCooldownMs: 60_000 });
+    const { dispatcher, runner, clock } = setup();
+
+    await dispatcher.handleChatMessage(chat({ id: 'm1', username: 'ada', message: 'gg' }));
+    clock.advance(6_000);
+    await dispatcher.handleChatMessage(chat({ id: 'm2', username: 'ada', message: 'gg' })); // per-viewer: dropped
+    await dispatcher.handleChatMessage(chat({ id: 'm3', username: 'bo', message: 'gg' }));
+
+    expect(runner.calls.map(call => call.context.login)).toEqual(['ada', 'bo']);
+  });
+});
+
 describe('module scoping', () => {
   test('a global trigger fires when no module is active', async () => {
     trigger({ kind: 'chat_phrase', moduleId: null, config: { phrase: 'hype', match: 'contains', roles: [] } });
@@ -1229,15 +1354,17 @@ describe('per-viewer trigger overrides', () => {
 
   test('the override run arms the base trigger cooldowns (shared throttle)', async () => {
     const specialId = specialAction();
-    const created = trigger({ kind: 'twitch_event', config: { eventKind: 'sub' }, globalCooldownMs: 60_000 });
+    // A viewer command: Twitch events no longer have a global cooldown to share.
+    const created = trigger({ kind: 'viewer_command', config: { command: '!lurk', aliases: [], roles: [] }, globalCooldownMs: 60_000 });
     upsertTriggerOverride(created.id, { login: 'sorlus', actionId: specialId, enabled: true, note: '' });
     const { dispatcher, runner } = setup();
 
-    await dispatcher.handleTwitchEvent({ kind: 'sub', eventId: 'evt-6', actor: 'Sorlus', login: 'sorlus' });
-    await dispatcher.handleTwitchEvent({ kind: 'sub', eventId: 'evt-7', actor: 'Frodo', login: 'frodo' });
+    await dispatcher.handleChatMessage(chat({ id: 'm-6', username: 'sorlus', message: '!lurk' }));
+    await dispatcher.handleChatMessage(chat({ id: 'm-7', username: 'frodo', displayName: 'Frodo', message: '!lurk' }));
 
-    // Frodo's generic alert is gated by the same trigger's global cooldown.
+    // Frodo's generic reply is gated by the same trigger's global cooldown.
     expect(runner.calls).toHaveLength(1);
+    expect(runner.calls[0]!.actionId).toBe(specialId);
   });
 
   test('runTriggerManually with a login exercises the override path', async () => {

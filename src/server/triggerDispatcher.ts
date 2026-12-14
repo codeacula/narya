@@ -30,6 +30,7 @@ import { getViewerTags } from './viewerIdentity';
 import type { RunActionOptions } from './actionExecutor';
 import { buildTestContext, isTestSkipDetail, type TestValues } from '../shared/testRun';
 import { getResolvedTestValues } from './testValues';
+import { enforcedCooldowns } from '../shared/triggerCooldowns';
 
 /**
  * The safe subset an inbound external event (a Redis trigger) is allowed to run:
@@ -272,17 +273,23 @@ export function createTriggerDispatcher(deps: TriggerDispatcherDeps): TriggerDis
     return trigger.moduleId === null || trigger.moduleId === getActiveModuleId();
   }
 
+  /**
+   * Only the cooldowns the trigger's kind has (enforcedCooldowns): a stored value on a
+   * Twitch event, reward, slash or redis trigger is ignored rather than rewritten, so a
+   * second sub inside 30 s plays (through the Alerts queue) instead of being dropped.
+   */
   function isOnCooldown(trigger: AutomationTrigger, actorLogin: string | null, at: Date): boolean {
     const nowMs = at.getTime();
+    const { globalMs, userMs } = enforcedCooldowns(trigger);
 
-    if (trigger.globalCooldownMs > 0) {
+    if (globalMs > 0) {
       const last = lastRunAt.get(trigger.id) as { ranAt: string } | null;
-      if (last && nowMs - Date.parse(last.ranAt) < trigger.globalCooldownMs) return true;
+      if (last && nowMs - Date.parse(last.ranAt) < globalMs) return true;
     }
 
-    if (trigger.userCooldownMs > 0 && actorLogin) {
+    if (userMs > 0 && actorLogin) {
       const last = lastUserRunAt.get(trigger.id, actorLogin) as { ranAt: string } | null;
-      if (last && nowMs - Date.parse(last.ranAt) < trigger.userCooldownMs) return true;
+      if (last && nowMs - Date.parse(last.ranAt) < userMs) return true;
     }
 
     return false;

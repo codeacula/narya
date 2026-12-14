@@ -1735,9 +1735,13 @@ export type TriggerOverride = {
 // triggerId comes from the route path, so the body cannot disagree with it.
 export type TriggerOverrideInput = Omit<TriggerOverride, 'id' | 'triggerId' | 'createdAt' | 'updatedAt'>;
 
-/** Default cooldowns for a new chat-phrase trigger. Zero disables either limit. */
-export const DEFAULT_GLOBAL_COOLDOWN_MS = 30_000;
-export const DEFAULT_USER_COOLDOWN_MS = 60_000;
+/**
+ * Default cooldowns for a new trigger of any kind: off. The operator adds one where a
+ * repeat should be dropped. Zero disables either limit. Which kinds have the fields at
+ * all is `cooldownFields` (shared/triggerCooldowns.ts).
+ */
+export const DEFAULT_GLOBAL_COOLDOWN_MS = 0;
+export const DEFAULT_USER_COOLDOWN_MS = 0;
 
 /** POST /api/automation/slash — the operator's private dashboard command bar. */
 export type SlashCommandRequest = {

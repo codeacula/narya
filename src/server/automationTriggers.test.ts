@@ -74,6 +74,21 @@ describe('normalizeAutomationTriggerInput', () => {
     expect(result.userCooldownMs).toBe(DEFAULT_USER_COOLDOWN_MS);
   });
 
+  // C2 (Code's call): every new trigger starts with no cooldown; he adds one where a
+  // repeat should be dropped. Was 30 s / 60 s.
+  test('a new trigger saved without cooldowns gets 0 s / 0 s', () => {
+    expect(DEFAULT_GLOBAL_COOLDOWN_MS).toBe(0);
+    expect(DEFAULT_USER_COOLDOWN_MS).toBe(0);
+    const created = createAutomationTrigger(input({
+      kind: 'viewer_command',
+      config: { command: '!lurk', aliases: [], roles: [] },
+      globalCooldownMs: undefined,
+      userCooldownMs: undefined,
+    }));
+    expect(created.globalCooldownMs).toBe(0);
+    expect(created.userCooldownMs).toBe(0);
+  });
+
   test('keeps a zero cooldown instead of falling back to the default', () => {
     const result = normalizeAutomationTriggerInput(input({ globalCooldownMs: 0, userCooldownMs: 0 }));
     expect(result.globalCooldownMs).toBe(0);

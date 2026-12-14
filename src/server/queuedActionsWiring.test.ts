@@ -86,4 +86,31 @@ describe('a queued Action through the real automation wiring', () => {
     expect(media().current?.label).toBe('Play: dinosaur · ada');
     expect(emitted.filter(entry => entry.event === 'media:play')).toHaveLength(2);
   });
+
+  // C2: the old 30 s default global cooldown dropped this second alert outright. The
+  // Alerts queue is what keeps two subs from overlapping now.
+  test('a second sub inside 30 s queues behind the first instead of being dropped', async () => {
+    const action = createAction({
+      name: 'Sub alert', description: '', enabled: true,
+      steps: [{ type: 'show_text', enabled: true, delayMs: 0, payload: { template: '{actor} subscribed!', durationMs: 5000, style: 'banner' } }],
+    });
+    expect(action.queueId).toBe('alerts');
+    createAutomationTrigger({
+      kind: 'twitch_event', name: 'Subscription', moduleId: null, enabled: true,
+      // What a trigger made before C2 still has stored.
+      globalCooldownMs: 30_000, userCooldownMs: 60_000,
+      config: { eventKind: 'sub' }, actions: [{ actionId: action.id, position: 0, enabled: true }], conditions: [],
+    });
+
+    const dispatcher = getTriggerDispatcher();
+    const first = await dispatcher.handleTwitchEvent({ kind: 'sub', eventId: 's1', actor: 'Ada', login: 'ada' });
+    const second = await dispatcher.handleTwitchEvent({ kind: 'sub', eventId: 's2', actor: 'Bo', login: 'bo' });
+
+    expect(first).toHaveLength(1);
+    expect(second).toHaveLength(1);
+    expect(second[0]!.actions[0]!.queued).toMatchObject({ queueId: 'alerts' });
+    const alerts = getPlaybackEngine().snapshot().queues.find(queue => queue.id === 'alerts')!;
+    expect(alerts.current?.label).toBe('Sub alert · ada');
+    expect(alerts.waiting.map(item => item.label)).toEqual(['Sub alert · bo']);
+  });
 });
