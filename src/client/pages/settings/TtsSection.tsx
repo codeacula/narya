@@ -14,6 +14,7 @@ import {
   updateTtsSettings,
 } from '../../services/dashboard';
 import { errorMessage } from '../../errors';
+import { SettingsLink } from '../../ui/settingsLink';
 import { FormUnavailable, SettingsAnnouncer, SettingsStatus, SettingsToggleLabel, useSettingsForm } from './shared';
 import { formFace } from './listState';
 import { useDirtyGuard, useDraft } from '../../ui/dirtyGuard';
@@ -524,7 +525,7 @@ export function TtsSection() {
         </div>
 
         <div className="command-example">
-          Triggered via <code>!tts &lt;text&gt;</code> (broadcaster/mod/VIP) or per channel point reward. Audio plays through the <code>/overlay/sounds</code> browser source.
+          <code>!tts &lt;text&gt;</code> (broadcaster/mod/VIP) is the &ldquo;TTS&rdquo; trigger in <SettingsLink section="automation" />: change who can use it, add a cooldown, or turn it off there. Rewards and any other Action with a speak step use this voice too. Audio plays through the <code>/overlay/sounds</code> browser source.
         </div>
 
         <div className="llm-test-panel">
