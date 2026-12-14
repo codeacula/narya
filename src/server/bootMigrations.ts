@@ -1,5 +1,6 @@
 import { db } from './db';
 import { retireLegacySchema, type LegacyCleanupReport } from './legacySchema';
+import { migrateMonthsWording } from './monthsWording';
 import { migratePadsIntoManualTriggers } from './padMigration';
 import { migrateActionsIntoQueues, migrateMediaMuteIntoPause } from './queues';
 
@@ -23,6 +24,8 @@ export function runBootMigrations(): LegacyCleanupReport {
   // (once). After the queues and every migration that makes Actions, so nothing later
   // moves a pad into the Media queue: pads still play while Media is paused.
   migratePadsIntoManualTriggers();
+  // A new sub's banner said "for 1 months!": "{months} months" becomes {monthsText} (once).
+  migrateMonthsWording();
   // Last: drop the retired tables and columns the migrations above read, where they are
   // empty and their migration has run; keep and log any that are not (legacySchema.ts).
   return retireLegacySchema(db);

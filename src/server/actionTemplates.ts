@@ -40,6 +40,9 @@ function resolveToken(token: string, context: TemplateContext): string | undefin
     case 'amount': return scalar(context.amount);
     case 'tier': return scalar(context.tier);
     case 'months': return scalar(context.months);
+    // The count with its word, so a new sub (months 1) reads "1 month", never "1 months".
+    case 'monthsText':
+      return context.months === undefined ? undefined : `${context.months} ${context.months === 1 ? 'month' : 'months'}`;
     case 'category': return scalar(context.category);
     case 'module': return scalar(context.module);
     case 'role': return scalar(context.role);
@@ -216,6 +219,7 @@ function isKnownToken(token: string): boolean {
     case 'amount':
     case 'tier':
     case 'months':
+    case 'monthsText':
     case 'category':
     case 'module':
     // Supplied by the chat dispatcher only. Known-but-absent renders empty, so a

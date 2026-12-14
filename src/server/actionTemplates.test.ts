@@ -21,6 +21,19 @@ describe('renderActionTemplate', () => {
     expect(renderActionTemplate(template, {})).toBe('');
   });
 
+  // A new sub arrives with months 1, so "for {months} months!" read "for 1 months!".
+  // {monthsText} carries its own word: "1 month", "7 months".
+  test('{monthsText} is the month count with the word, singular for one', () => {
+    expect(renderActionTemplate('{actor} subscribed for {monthsText}!', { actor: 'Sorlus', months: 1 }))
+      .toBe('Sorlus subscribed for 1 month!');
+    expect(renderActionTemplate('{actor} subscribed for {monthsText}!', { actor: 'Sorlus', months: 7 }))
+      .toBe('Sorlus subscribed for 7 months!');
+  });
+
+  test('{monthsText} is known: absent months render it empty, not the literal token', () => {
+    expect(renderActionTemplate('[{monthsText}]', { actor: 'Sorlus' })).toBe('[]');
+  });
+
   test('coerces numeric fields, and keeps zero rather than blanking it', () => {
     expect(renderActionTemplate('{amount} bits, {months} months', { amount: 500, months: 0 }))
       .toBe('500 bits, 0 months');
