@@ -113,4 +113,46 @@ describe('a queued Action through the real automation wiring', () => {
     expect(alerts.current?.label).toBe('Sub alert · ada');
     expect(alerts.waiting.map(item => item.label)).toEqual(['Sub alert · bo']);
   });
+
+  // C3: the row says `queued` until the item ends; Stop all cuts it and puts it back, and
+  // the replay is what plays, once, and what the row then names.
+  test('the run row goes queued → played through a Stop all and Resume all, naming the replay', async () => {
+    const asset = createMediaAsset({ label: 'dinosaur', kind: 'video', sourceType: 'local', src: '/clips/dinosaur.mp4', volume: 1, enabled: true });
+    const action = createAction({
+      name: 'Play: dinosaur', description: '', enabled: true,
+      steps: [{ type: 'play_media', enabled: true, delayMs: 0, payload: { assetIds: [asset.id], selection: 'first' } }],
+    });
+    const trigger = createAutomationTrigger({
+      kind: 'reward', name: 'Dinosaur redeem', moduleId: null, enabled: true, globalCooldownMs: 0, userCooldownMs: 0,
+      config: { rewardId: 'reward-dino' }, actions: [{ actionId: action.id, position: 0, enabled: true }], conditions: [],
+    });
+    const row = () => db.prepare('select id, status, queue_item_ids as itemIds from automation_runs where trigger_id = ?')
+      .get(trigger.id) as { id: string; status: string; itemIds: string };
+    const media = () => getPlaybackEngine().snapshot().queues.find(queue => queue.id === 'media')!;
+
+    await getTriggerDispatcher().handleRewardRedemption({ eventId: 'r1', rewardId: 'reward-dino', rewardTitle: 'Dinosaur', actor: 'Sorlus', login: 'sorlus' });
+    const first = media().current!.id;
+    expect(row()).toMatchObject({ status: 'queued', itemIds: first });
+    expect(media().current!.runId).toBe(row().id);
+
+    getPlaybackEngine().stopAll();
+    const second = media().waiting[0]!.id;
+    expect(row()).toMatchObject({ status: 'queued', itemIds: second });
+    // The overlay's late ack for the cut play changes nothing.
+    getQueueParts().ack(`${first}-p1`);
+    expect(row().status).toBe('queued');
+
+    getPlaybackEngine().resumeAll();
+    await new Promise(resolve => setTimeout(resolve, 0));
+    const plays = emitted.filter(entry => entry.event === 'media:play');
+    expect(plays.map(entry => entry.queueItemId)).toEqual([`${first}-p1`, `${second}-p1`]);
+    getQueueParts().ack(`${second}-p1`);
+    await new Promise(resolve => setTimeout(resolve, 0));
+    expect(row()).toMatchObject({ status: 'played', itemIds: second });
+    // The shared engine keeps earlier tests' history behind these two.
+    expect(media().history.slice(0, 2).map(entry => [entry.id, entry.outcome, entry.runId])).toEqual([
+      [second, 'played', row().id],
+      [first, 'stopped', row().id],
+    ]);
+  });
 });

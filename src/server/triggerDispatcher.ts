@@ -3,11 +3,13 @@ import type {
   ActionRunStatus,
   ActionStepType,
   AlertEventKind,
+  AutomationRunStatus,
   AutomationTrigger,
   ChatMessage,
   ChatPhraseTriggerConfig,
   Counter,
   CounterAdjustMode,
+  PlaybackQueueOutcome,
   SlashCommandResponse,
   TemplateContext,
   TriggerGate,
@@ -151,7 +153,7 @@ const insertRun = db.prepare(`
   insert into automation_runs (id, trigger_id, dedupe_key, actor_login, status, detail, ran_at)
   values (?, ?, ?, ?, ?, ?, ?)
 `);
-const finishRun = db.prepare('update automation_runs set status = ?, detail = ? where id = ?');
+const finishRun = db.prepare('update automation_runs set status = ?, detail = ?, queue_item_ids = ? where id = ?');
 const lastRunAt = db.prepare('select ran_at as ranAt from automation_runs where trigger_id = ? order by ran_at desc limit 1');
 const lastUserRunAt = db.prepare(`
   select ran_at as ranAt from automation_runs
@@ -238,6 +240,68 @@ function successDetails(results: ActionRunResult[]): string {
 
 function tokenize(text: string): string[] {
   return text.split(/\s+/).filter(Boolean);
+}
+
+/**
+ * One Action of a run, as the run row tracks it: its result once runAction returns, and,
+ * for a queued one, its item (the latest id after a Stop all requeue) and how that item
+ * left its queue once it has. The item can settle before runAction's caller has the
+ * other Actions' results (a quick alert beside a slow LLM reply), so the slot holds the
+ * outcome until the row is written.
+ */
+type RunSlot = {
+  result: ActionRunResult | null;
+  itemId: string | null;
+  outcome: PlaybackQueueOutcome | null;
+  error: string | null;
+};
+
+const OUTCOME_WORDS: Record<PlaybackQueueOutcome, string> = {
+  played: 'played',
+  timed_out: 'timed out (no overlay reported it)',
+  skipped: 'skipped',
+  removed: 'removed from its queue',
+  cleared: 'cleared from its queue',
+  stopped: 'dropped with its deleted queue',
+  failed: 'failed',
+};
+
+function queuedSlots(slots: readonly RunSlot[]): RunSlot[] {
+  return slots.filter(slot => slot.result?.queued);
+}
+
+/**
+ * The run row's status (AutomationRunStatus): the Actions' roll-up when none queued;
+ * `queued` while an item still waits or plays; then how the item(s) left. A queued
+ * outcome beside Actions that ran at once and succeeded (or skipped) is that outcome;
+ * anything more mixed is `partial`, with each part in the detail.
+ */
+function runRowStatus(slots: readonly RunSlot[]): AutomationRunStatus {
+  const results = slots.flatMap(slot => (slot.result ? [slot.result] : []));
+  const queued = queuedSlots(slots);
+  if (queued.length === 0) return rollUpActions(results);
+  if (queued.some(slot => slot.outcome === null)) return 'queued';
+  const outcomes = new Set(queued.map(slot => slot.outcome!));
+  const others = slots.filter(slot => slot.result && !slot.result.queued).map(slot => slot.result!.status);
+  if (outcomes.size === 1 && others.every(status => status === 'succeeded' || status === 'skipped')) return [...outcomes][0]!;
+  return 'partial';
+}
+
+/** The run row's detail: queue-time problems, where each item waits, and how it left. */
+function runRowDetail(slots: readonly RunSlot[], prefix: string): string {
+  const results = slots.flatMap(slot => (slot.result ? [slot.result] : []));
+  const notes = queuedSlots(slots).map(slot => {
+    const queueName = slot.result!.queued!.queueName;
+    if (slot.outcome === null) return `Queued in ${queueName}.`;
+    if (slot.outcome === 'played') return '';
+    return `${queueName}: ${OUTCOME_WORDS[slot.outcome]}${slot.error ? ` (${slot.error})` : ''}.`;
+  });
+  return [prefix.trim(), summarizeResults(results), ...notes].filter(Boolean).join(' ').slice(0, MAX_DETAIL_LENGTH);
+}
+
+function runItemIds(slots: readonly RunSlot[]): string | null {
+  const ids = slots.flatMap(slot => (slot.itemId ? [slot.itemId] : []));
+  return ids.length > 0 ? ids.join(',') : null;
 }
 
 /** Logins are typed with an @ as often as not. */
@@ -442,8 +506,8 @@ export function createTriggerDispatcher(deps: TriggerDispatcherDeps): TriggerDis
     // A test writes no run row: automation_runs is the cooldown source, so a test
     // press would otherwise put the real trigger on cooldown with a fake viewer.
     if (!test && !claim(runId, trigger, eventId, actorLogin, at)) return gated('duplicate');
-    const finish = (status: ActionRunStatus, detail: string) => {
-      if (!test) finishRun.run(status, detail.slice(0, MAX_DETAIL_LENGTH), runId);
+    const finish = (status: AutomationRunStatus, detail: string, itemIds: string | null = null) => {
+      if (!test) finishRun.run(status, detail.slice(0, MAX_DETAIL_LENGTH), itemIds, runId);
     };
 
     // Per-viewer substitution: the override decides WHICH Action(s) this one claimed
@@ -453,12 +517,46 @@ export function createTriggerDispatcher(deps: TriggerDispatcherDeps): TriggerDis
     const list = overrideActionId ? [overrideActionId] : enabled.map(action => action.actionId);
     let detailPrefix = '';
 
+    // The run's Actions, as its row tracks them. A queued Action's item reports back
+    // when it leaves its queue (queueHooks), so the row moves from `queued` to how it
+    // ended; until `results` are final, a report is only recorded (written below).
+    let slots: RunSlot[] = [];
+    let written = false;
+    const writeRow = () => {
+      finish(runRowStatus(slots), runRowDetail(slots, detailPrefix), runItemIds(slots));
+    };
+    const runOne = (actionId: string): Promise<ActionRunResult> => {
+      const slot: RunSlot = { result: null, itemId: null, outcome: null, error: null };
+      slots.push(slot);
+      const options: RunActionOptions = test ? runOptions : {
+        ...runOptions,
+        runId,
+        queueHooks: {
+          settled: (itemId, outcome, error) => {
+            slot.itemId = itemId;
+            slot.outcome = outcome;
+            slot.error = error;
+            if (written && slots.includes(slot)) writeRow();
+          },
+          requeued: (_previousId, itemId) => {
+            slot.itemId = itemId;
+            if (written && slots.includes(slot)) writeRow();
+          },
+        },
+      };
+      return runAction(actionId, context, options).then(result => {
+        slot.result = result;
+        if (result.queued && slot.itemId === null) slot.itemId = result.queued.itemId;
+        return result;
+      });
+    };
+
     let results: ActionRunResult[];
     let status: ActionRunStatus;
     try {
       // Concurrent, mirroring the executor's own Promise.all over an Action's steps:
       // the trigger's actions all start together rather than queueing behind each other.
-      results = await Promise.all(list.map(id => runAction(id, context, runOptions)));
+      results = await Promise.all(list.map(runOne));
       status = rollUpActions(results);
 
       // In a test, an override that only "skipped" because its steps were dry runs
@@ -472,7 +570,9 @@ export function createTriggerDispatcher(deps: TriggerDispatcherDeps): TriggerDis
         // silently degraded to the generic one.
         const skipReason = detailOf(results[0]!);
         detailPrefix = `Override for ${actorLogin} skipped${skipReason ? ` (${skipReason})` : ''}; ran the base actions. `;
-        results = await Promise.all(enabled.map(action => runAction(action.actionId, context, runOptions)));
+        // The skipped override queued nothing, so only the fallback's Actions count.
+        slots = [];
+        results = await Promise.all(enabled.map(action => runOne(action.actionId)));
         status = rollUpActions(results);
       }
     } catch (error) {
@@ -483,7 +583,8 @@ export function createTriggerDispatcher(deps: TriggerDispatcherDeps): TriggerDis
       return { ran: { triggerId: trigger.id, status: 'failed', actions: failed } };
     }
 
-    finish(status, `${detailPrefix}${summarizeResults(results)}`);
+    written = true;
+    writeRow();
     return { ran: { triggerId: trigger.id, status, actions: results } };
   }
 

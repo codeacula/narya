@@ -1536,6 +1536,16 @@ export type ActionUpsert = {
  */
 export type ActionRunStatus = 'succeeded' | 'partial' | 'failed' | 'skipped';
 
+/**
+ * `automation_runs.status`: how a trigger's run ended. A run whose Actions ran at once is
+ * an ActionRunStatus. A run that put an item in a playback queue is `queued` until the
+ * item leaves its queue, then how it left (`played`, `skipped`, `removed`, `cleared`,
+ * `timed_out`, `failed`, or `stopped` for a deleted queue), so `succeeded` never means
+ * only "accepted". Mixed endings across a run's Actions read `partial`, with each in the
+ * detail. The row's `queue_item_ids` names the item(s), and each item carries the run id.
+ */
+export type AutomationRunStatus = ActionRunStatus | 'queued' | PlaybackQueueOutcome;
+
 export type ActionStepResult = {
   stepId: string;
   type: ActionStepType;

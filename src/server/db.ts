@@ -737,7 +737,7 @@ db.exec(`
     trigger_id text not null,
     dedupe_key text,
     actor_login text,
-    status text not null,               -- ActionRunStatus
+    status text not null,               -- AutomationRunStatus (shared/api.ts)
     detail text not null default '',
     ran_at text not null
   );
@@ -957,6 +957,7 @@ const allowedMigrationTables = new Set([
   'apps',
   'media_assets',
   'queues',
+  'automation_runs',
 ]);
 const allowedMigrationColumns = new Set([
   'account_user_id',
@@ -1006,6 +1007,8 @@ const allowedMigrationColumns = new Set([
   'queue_id',
   'show_in_commands',
   'held_by_stop_all',
+  'redemption_id',
+  'queue_item_ids',
 ]);
 const allowedMigrationDefinitions: Record<string, string> = {
   account_user_id: 'text',
@@ -1094,6 +1097,11 @@ const allowedMigrationDefinitions: Record<string, string> = {
   // Paused by Stop all rather than by the operator (playbackQueue.ts): Resume all
   // resumes exactly these, after a restart too.
   held_by_stop_all: 'integer not null default 0',
+  // The channel-point redemption a run handled (EventSub event.id), and the playback
+  // queue item(s) its queued Actions became, comma-separated (the latest id after a
+  // Stop all requeue).
+  redemption_id: 'text',
+  queue_item_ids: 'text',
 };
 
 function assertMigrationIdentifier(kind: 'table' | 'column', value: string) {
@@ -1206,6 +1214,10 @@ addColumnIfMissing('automation_triggers', 'conditions_json', "text not null defa
 addColumnIfMissing('automation_triggers', 'show_in_commands', 'integer not null default 1');
 // Stop all pauses queues and marks them, so Resume all resumes only those (queues.ts).
 addColumnIfMissing('queues', 'held_by_stop_all', 'integer not null default 0');
+// A run's redemption id and its queue item ids, so a queued run links to its item and
+// its row can move from `queued` to how the item ended (triggerDispatcher.ts).
+addColumnIfMissing('automation_runs', 'redemption_id', 'text');
+addColumnIfMissing('automation_runs', 'queue_item_ids', 'text');
 // One join row per existing trigger, position 0, copied from its legacy
 // action_id. `insert or ignore` is safe against a seed that already wrote a
 // join row for a trigger before this backfill runs.
