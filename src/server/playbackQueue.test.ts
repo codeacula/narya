@@ -521,6 +521,44 @@ describe('queue history', () => {
     expect(engine.reportError('never-issued', 'x')).toBe(false);
   });
 
+  test('a part error after another part reached the viewer is partial (delivered), not failed', () => {
+    const { engine, timers, item } = setup();
+    const acked = engine.enqueue('media', item('clip played, chat line failed'));
+    expect(engine.markDelivered(acked)).toBe(true);
+    engine.reportError(acked, 'send_chat: Twitch bot login is required.');
+    engine.finish(acked);
+    // Order does not matter: the error first, then the overlay's ack.
+    engine.enqueue('media', item('timed out after a banner', { durationMs: 1_000 }));
+    const timedOut = engine.snapshot().queues.find(entry => entry.id === 'media')!.current!.id;
+    engine.reportError(timedOut, 'tts: engine offline');
+    engine.markDelivered(timedOut);
+    timers.advance(1_000 + ITEM_TIMEOUT_GRACE_MS);
+    expect(history(engine, 'media').map(entry => [entry.label, entry.outcome, entry.error])).toEqual([
+      ['timed out after a banner', 'partial', 'tts: engine offline'],
+      ['clip played, chat line failed', 'partial', 'send_chat: Twitch bot login is required.'],
+    ]);
+    // Only a playing item can be delivered.
+    const waiting = engine.enqueue('media', item('playing'));
+    const behind = engine.enqueue('media', item('behind'));
+    expect(engine.markDelivered(waiting)).toBe(true);
+    expect(engine.markDelivered(behind)).toBe(false);
+    expect(engine.markDelivered('never-issued')).toBe(false);
+  });
+
+  test('delivered with no part error is simply played; a timeout with no error stays timed_out', () => {
+    const { engine, timers, item } = setup();
+    const played = engine.enqueue('media', item('ok'));
+    engine.markDelivered(played);
+    engine.finish(played);
+    const late = engine.enqueue('media', item('half acked', { durationMs: 1_000 }));
+    engine.markDelivered(late);
+    timers.advance(1_000 + ITEM_TIMEOUT_GRACE_MS);
+    expect(history(engine, 'media').map(entry => [entry.label, entry.outcome])).toEqual([
+      ['half acked', 'timed_out'],
+      ['ok', 'played'],
+    ]);
+  });
+
   test('a skip keeps its outcome even after a part error, and shows the error', () => {
     const { engine, item } = setup();
     const id = engine.enqueue('media', item('clip'));

@@ -877,8 +877,9 @@ export function createActionExecutor(deps: ActionExecutorDeps): ActionExecutor {
         } catch (error) {
           fail(entry, errorDetail(error));
         } finally {
-          // A part that never reached an overlay has nothing to ack it.
-          if (partId && !sent) port.parts.ack(partId);
+          // A part that never reached an overlay has nothing to ack it. Settled, not
+          // delivered: it does not count as the viewer having seen anything.
+          if (partId && !sent) port.parts.settle(partId);
         }
       });
       void Promise.all(runs).then(() => { port.parts.dispatched(itemId); });

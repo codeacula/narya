@@ -68,4 +68,25 @@ describe('queue parts', () => {
     expect(parts.ack('item-a-p1')).toBe(false);
     expect(parts.ack('item-b-p1')).toBe(true);
   });
+
+  test("an overlay's ack marks the item delivered before it can finish; a server-side settle never does", () => {
+    const events: string[] = [];
+    const parts = createQueueParts(itemId => { events.push(`finish ${itemId}`); }, itemId => { events.push(`delivered ${itemId}`); });
+    const [banner, speech] = parts.open('item-a', 2);
+    parts.dispatched('item-a');
+    // Speech was off: the server ends that part. Nothing reached the viewer from it.
+    expect(parts.settle(speech!)).toBe(true);
+    expect(events).toEqual([]);
+    // The banner's overlay reports it: delivered, then (last part) finished.
+    expect(parts.ack(banner!)).toBe(true);
+    expect(events).toEqual(['delivered item-a', 'finish item-a']);
+    // Settled and acked parts are both spent.
+    expect(parts.settle(speech!)).toBe(false);
+    expect(parts.ack(banner!)).toBe(false);
+
+    const [only] = parts.open('item-b', 1);
+    parts.dispatched('item-b');
+    parts.settle(only!);
+    expect(events).toEqual(['delivered item-a', 'finish item-a', 'finish item-b']);
+  });
 });

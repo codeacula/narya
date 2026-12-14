@@ -228,6 +228,29 @@ describe('a redeem\'s Twitch status', () => {
     expect(calls.map(call => [call.redemptionId, call.status])).toEqual([['redemption-1', 'FULFILLED'], ['redemption-2', 'CANCELED']]);
   });
 
+  // C4: partial delivery is delivery. The viewer saw the clip; the chat line failing
+  // (the bot signed out, say) must not refund them.
+  test('a queued item that partly played (a part reached the viewer, another failed) → FULFILLED, and the row says so', async () => {
+    const trigger = rewardTrigger('reward-1', [alertActionId]);
+    await redeem(redemptionDispatcher());
+    queued[0]!.hooks.settled('item-1', 'partial', 'send_chat: Twitch bot login is required.');
+    await flush();
+    expect(calls.map(call => call.status)).toEqual(['FULFILLED']);
+    expect(marks.map(mark => mark.status)).toEqual(['fulfilled']);
+    expect(row(trigger.id)).toMatchObject({
+      status: 'partial',
+      detail: 'Alerts: partly played (send_chat: Twitch bot login is required.).',
+    });
+  });
+
+  test('an Action with no queue that partly ran (partial) → FULFILLED, as before', async () => {
+    rewardTrigger('reward-1', [chatActionId]);
+    immediate.set(chatActionId, 'partial');
+    await redeem(redemptionDispatcher());
+    await flush();
+    expect(calls.map(call => call.status)).toEqual(['FULFILLED']);
+  });
+
   test('timed out → left UNFULFILLED, and the item says it was not confirmed', async () => {
     rewardTrigger('reward-1', [alertActionId]);
     await redeem(redemptionDispatcher());

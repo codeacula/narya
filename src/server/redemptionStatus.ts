@@ -35,7 +35,8 @@ export type RedemptionStatusUpdate = 'FULFILLED' | 'CANCELED';
 export type RedemptionPartEnd = 'delivered' | 'refund' | 'unconfirmed';
 
 export function partEndForOutcome(outcome: PlaybackQueueOutcome): RedemptionPartEnd {
-  if (outcome === 'played') return 'delivered';
+  // `partial`: one part failed but another reached the viewer, so it was delivered.
+  if (outcome === 'played' || outcome === 'partial') return 'delivered';
   if (outcome === 'timed_out') return 'unconfirmed';
   // skipped, removed, cleared, failed, and stopped (its queue was deleted): it never played.
   return 'refund';

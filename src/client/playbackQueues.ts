@@ -84,12 +84,14 @@ export const OUTCOME_LABELS: Record<PlaybackQueueOutcome, string> = {
   cleared: 'cleared',
   stopped: 'stopped',
   failed: 'failed',
+  partial: 'partly played',
 };
 
 /** Badge colour: good (it played), warn (nothing acked it), bad (it broke), off (you stopped it). */
 export const OUTCOME_TONES: Record<PlaybackQueueOutcome, 'good' | 'warn' | 'bad' | 'off'> = {
   played: 'good',
   timed_out: 'warn',
+  partial: 'warn',
   failed: 'bad',
   skipped: 'off',
   removed: 'off',

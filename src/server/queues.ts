@@ -318,7 +318,14 @@ export function getPlaybackEngine(): PlaybackEngine {
 
 /** The ack ids of what queued Actions put on the overlays (queueParts.ts). */
 export function getQueueParts(): QueueParts {
-  if (!parts) parts = createQueueParts(itemId => { getPlaybackEngine().finish(itemId); });
+  if (!parts) {
+    parts = createQueueParts(
+      itemId => { getPlaybackEngine().finish(itemId); },
+      // An overlay acked a part: the viewer got something, so a failed sibling part makes
+      // the item `partial` (delivered), not `failed` (refunded).
+      itemId => { getPlaybackEngine().markDelivered(itemId); },
+    );
+  }
   return parts;
 }
 
@@ -438,7 +445,11 @@ export function registerQueueRoutes(app: express.Express, options: QueueRouteOpt
     if (typeof itemId !== 'string' || !ITEM_ID.test(itemId)) {
       throw new HttpRouteError(400, 'itemId must be an item id.');
     }
-    if (!currentParts().ack(itemId)) current().finish(itemId);
+    // An overlay's ack is the viewer getting it: a whole-item ack marks it delivered first.
+    if (!currentParts().ack(itemId)) {
+      current().markDelivered(itemId);
+      current().finish(itemId);
+    }
     response.status(204).end();
   }));
 }

@@ -303,4 +303,60 @@ describe('a Narya reward\'s redeem through the real automation wiring', () => {
     await tick();
     expect(calls).toEqual([{ redemptionId: 'redemption-from-eventsub', rewardId: 'reward-dino', status: 'CANCELED' }]);
   });
+
+  // C4 (the C3 review's probe P6): the clip played, the chat line failed because the bot
+  // is not signed in. The viewer saw it, so it is fulfilled, not refunded.
+  describe('partial delivery', () => {
+    const realFetch = globalThis.fetch;
+    beforeEach(() => {
+      // Nothing here may reach Twitch: the bot has no login, so send_chat fails locally.
+      globalThis.fetch = (async (input: unknown) => {
+        throw new Error(`Unexpected fetch in test: ${String(input)}`);
+      }) as unknown as typeof fetch;
+    });
+    afterEach(() => { globalThis.fetch = realFetch; });
+
+    function dinoWithChatLine(queueId: string | null = null) {
+      const asset = createMediaAsset({ label: 'dinosaur', kind: 'video', sourceType: 'local', src: '/clips/dinosaur.mp4', volume: 1, enabled: true });
+      const steps = [
+        ...(queueId === 'alerts' ? [] : [{ type: 'play_media' as const, enabled: true, delayMs: 0, payload: { assetIds: [asset.id], selection: 'first' as const } }]),
+        { type: 'send_chat' as const, enabled: true, delayMs: 0, payload: { template: 'Rawr, {actor}!', sender: 'bot' as const } },
+      ];
+      const action = createAction({ name: 'Play: dinosaur', description: '', enabled: true, ...(queueId ? { queueId } : {}), steps });
+      const trigger = createAutomationTrigger({
+        kind: 'reward', name: 'Dinosaur redeem', moduleId: null, enabled: true, globalCooldownMs: 0, userCooldownMs: 0,
+        config: { rewardId: 'reward-dino' }, actions: [{ actionId: action.id, position: 0, enabled: true }], conditions: [],
+      });
+      return { action, trigger };
+    }
+    const runRow = (triggerId: string) => db.prepare('select status, detail from automation_runs where trigger_id = ?')
+      .get(triggerId) as { status: string; detail: string };
+    /** The failed send_chat step settles on its own schedule. */
+    const settle = async () => { for (let i = 0; i < 5; i++) await tick(); };
+
+    test('a clip that played with a failed chat line is partial, FULFILLED, and shows the failed step', async () => {
+      const { action, trigger } = dinoWithChatLine();
+      expect(action.queueId).toBe('media');
+      await redeem(1);
+      await settle();
+      const part = emitted.find(entry => entry.event === 'media:play')!.queueItemId!;
+      getQueueParts().ack(part); // the clip overlay reports it played
+      await settle();
+      expect(media().history[0]).toMatchObject({ outcome: 'partial', redemption: { status: 'fulfilled' } });
+      expect(media().history[0]!.error).toContain('send_chat');
+      expect(calls).toEqual([{ redemptionId: 'redemption-1', rewardId: 'reward-dino', status: 'FULFILLED' }]);
+      expect(runRow(trigger.id).status).toBe('partial');
+      expect(runRow(trigger.id).detail).toContain('Media: partly played (send_chat');
+    });
+
+    test('a failed item that delivered nothing is still refunded', async () => {
+      const { trigger } = dinoWithChatLine('alerts'); // just the chat line, queued in Alerts
+      await redeem(1);
+      await settle();
+      const alerts = getPlaybackEngine().snapshot().queues.find(queue => queue.id === 'alerts')!;
+      expect(alerts.history[0]).toMatchObject({ outcome: 'failed', redemption: { status: 'refunded' } });
+      expect(calls).toEqual([{ redemptionId: 'redemption-1', rewardId: 'reward-dino', status: 'CANCELED' }]);
+      expect(runRow(trigger.id).status).toBe('failed');
+    });
+  });
 });

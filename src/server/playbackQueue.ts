@@ -145,10 +145,17 @@ export type PlaybackEngine = {
   finish(itemId: string): boolean;
   /**
    * A part of the item failed to play (a step threw, the engine refused). Kept on the
-   * item; when it then ends on its own (finish or timeout) its outcome is `failed`.
+   * item; when it then ends on its own (finish or timeout) its outcome is `failed`, or
+   * `partial` when another part reached the viewer (markDelivered).
    * False when the id is not in any queue.
    */
   reportError(itemId: string, message: string): boolean;
+  /**
+   * An overlay reported a part of the playing item done: the viewer got something. An
+   * item that then ends with a failed part is `partial` (it counts as delivered, so its
+   * redeem is fulfilled), not `failed`. False unless the id is playing.
+   */
+  markDelivered(itemId: string): boolean;
   pause(queueId: string): boolean;
   resume(queueId: string): boolean;
   /** Ends the playing item and moves on. False when nothing was playing. */
@@ -240,6 +247,8 @@ type Entry = {
   startedAt: string | null;
   timer: unknown;
   errors: string[];
+  /** An overlay acked a part of this play: the viewer got something (markDelivered). */
+  delivered: boolean;
   /** The item's redemption as it stands now (setRedemption), carried onto a requeue. */
   redemption: PlaybackQueueRedemption | null;
 };
@@ -375,11 +384,15 @@ export function createPlaybackEngine(deps: PlaybackEngineDeps): PlaybackEngine {
 
   /**
    * An item that ends on its own (the overlay acked it, or it timed out) after a part
-   * failed is `failed`: the failure is the reason, not the ack or the timeout.
+   * failed is `failed`: the failure is the reason, not the ack or the timeout. Unless a
+   * part reached the viewer first: then it is `partial`, which counts as delivered (Code's
+   * rule, 2026-12: a clip that played is not refunded because its chat line failed).
    */
   function outcomeOf(entry: Entry, ending: Ending): PlaybackQueueOutcome {
-    if (ending === 'finished') return entry.errors.length > 0 ? 'failed' : 'played';
-    if (ending === 'timed_out') return entry.errors.length > 0 ? 'failed' : 'timed_out';
+    const broke = entry.delivered ? 'partial' : 'failed';
+    if (ending === 'finished') return entry.errors.length > 0 ? broke : 'played';
+    if (ending === 'timed_out') return entry.errors.length > 0 ? broke : 'timed_out';
+    if (ending === 'failed') return broke;
     return ending;
   }
 
@@ -532,6 +545,7 @@ export function createPlaybackEngine(deps: PlaybackEngineDeps): PlaybackEngine {
           startedAt: null,
           timer: null,
           errors: [],
+          delivered: false,
           redemption: item.redemption ? { ...item.redemption } : null,
         };
         lane(queueId).waiting.push(entry);
@@ -552,6 +566,17 @@ export function createPlaybackEngine(deps: PlaybackEngineDeps): PlaybackEngine {
             : target.waiting.find(candidate => candidate.id === itemId);
           if (!entry) continue;
           entry.errors.push(message.trim() || 'A part failed to play.');
+          return true;
+        }
+        return false;
+      });
+    },
+
+    markDelivered(itemId) {
+      return operate(() => {
+        for (const target of lanes.values()) {
+          if (target.current?.id !== itemId) continue;
+          target.current.delivered = true;
           return true;
         }
         return false;
@@ -645,6 +670,7 @@ export function createPlaybackEngine(deps: PlaybackEngineDeps): PlaybackEngine {
             startedAt: null,
             timer: null,
             errors: [],
+            delivered: false,
             redemption: cut.redemption,
           };
           target.waiting.unshift(again);

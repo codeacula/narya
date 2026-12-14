@@ -193,15 +193,18 @@ export type PlaybackQueueRedemption = {
  * - `stopped`: Stop all cut it while it played. It went back to the front of its queue
  *   (under a new id) and plays again when the queue is resumed, so this is not where it
  *   ended. A deleted queue's items also end `stopped`, for good.
- * - `failed`: it could not start, or a part failed to play (`error` says why)
+ * - `failed`: it could not start, or a part failed to play and nothing reached the
+ *   viewer (`error` says why)
+ * - `partial`: a part failed (`error` says which) but another reached the viewer (an
+ *   overlay acked it). It counts as delivered: its redeem is fulfilled, not refunded.
  */
-export type PlaybackQueueOutcome = 'played' | 'timed_out' | 'skipped' | 'removed' | 'cleared' | 'stopped' | 'failed';
+export type PlaybackQueueOutcome = 'played' | 'timed_out' | 'skipped' | 'removed' | 'cleared' | 'stopped' | 'failed' | 'partial';
 
 export type PlaybackQueueHistoryItem = PlaybackQueueItemView & {
   /** RFC3339 when it left the queue. */
   finishedAt: string;
   outcome: PlaybackQueueOutcome;
-  /** What went wrong, for `failed` (and any part error on another outcome). */
+  /** What went wrong, for `failed` and `partial` (and any part error on another outcome). */
   error: string | null;
 };
 

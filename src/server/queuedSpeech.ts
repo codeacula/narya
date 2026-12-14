@@ -43,11 +43,11 @@ export function speakInTtsQueue(
         .then(sent => {
           if (sent) return;
           if (live()) port.reportError?.(itemId, 'tts: not spoken, speech is turned off');
-          port.parts.ack(partId!);
+          port.parts.settle(partId!);
         }, (error: unknown) => {
           log('TTS: !tts command failed:', error);
           port.reportError?.(itemId, `tts: ${error instanceof Error && error.message ? error.message : String(error)}`);
-          port.parts.ack(partId!);
+          port.parts.settle(partId!);
         })
         .finally(() => { port.parts.dispatched(itemId); });
     },
